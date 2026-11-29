@@ -4826,3 +4826,32 @@ Places which state this:
 - `README.md`, the paragraph "The command which reports the outcome is repeated"
 - the wiki page `Configuration`, section "When the cluster says it is busy"
 
+### 111. A release raises main with a pull request
+
+Decided on 2026-11-29, after the release train `2.0.0`.
+
+The release builds every line from one commit and tags a commit with the released versions of
+VanillaBP. That commit was on no branch, and `main` kept `<revision>2.0.0-8.10-SNAPSHOT</revision>`
+and the snapshots of spi-for-java and the platform. After the release, the snapshots of this
+adapter had a version below the one on Maven Central. Every other repository of the train had a
+pull request `Merge release/<version> into main` to merge, and this one had none.
+
+Now the job `tag` of `deploy.yaml` opens that pull request too. Its branch `release/<version>`
+starts at the tagged commit, so `main` takes the released versions of VanillaBP with it, and one
+more commit raises the version in front of the line to the next patch. The line in `<revision>`
+stays: it names the current GA line, which only the rotation of the lines changes. A release which
+runs again replaces the branch and reuses the open pull request, as the other repositories do.
+
+The snapshot builds no longer name the version themselves. `line-matrix.yaml` and
+`deploy-to-github-packages.yaml` read the version in front of the line from the default
+`<revision>` of the parent POM and append their line. So the merged pull request raises the
+snapshots of every line at once, and no workflow has a version to forget.
+
+Places which state this:
+
+- `.github/workflows/deploy.yaml`, the steps after the tag
+- `.github/workflows/line-matrix.yaml` and `.github/workflows/deploy-to-github-packages.yaml`, the
+  step `The version main works on`
+- `pom.xml`, the comment on `<revision>`
+- `README.md`, the paragraphs about snapshots and about starting a release
+

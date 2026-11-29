@@ -290,6 +290,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # the pull request which raises main, see the last steps
+      pull-requests: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -304,7 +306,7 @@ jobs:
           git config user.name github-actions
           git config user.email github-actions@github.com
           # The lines were built with the released versions of VanillaBP, so the tag points at
-          # a commit which has them. That commit is on no branch, and main keeps its SNAPSHOTs.
+          # a commit which has them. The pull request of the last steps brings it onto main.
           if [ -s "$RUNNER_TEMP/release-versions/raised.patch" ]; then
             git apply "$RUNNER_TEMP/release-versions/raised.patch"
             { echo "Prepare release v$VERSION"; echo; cat "$RUNNER_TEMP/release-versions/raised-versions.txt"; } \
@@ -330,3 +332,39 @@ jobs:
           name: "v${{ inputs.release_version }}"
           generate_release_notes: true
           draft: true
+      # Decision 111: main moves on to the next patch, through a pull request like in every
+      # other repository of a release train. The branch starts at the tagged commit, so main
+      # takes the released versions of VanillaBP with it. Only the version in front of the
+      # line changes: '<revision>' keeps the GA line it names.
+      - name: Raise main to the next snapshot
+        env:
+          VERSION: "${{ inputs.release_version }}"
+        run: |
+          IFS='.' read -r major minor patch <<< "$VERSION"
+          next="${major}.${minor}.$((patch + 1))"
+          sed -i "s|<revision>[0-9][0-9.]*-\([^<]*\)</revision>|<revision>${next}-\1</revision>|" pom.xml
+          if git diff --quiet pom.xml; then
+            echo "The POM names no <revision> of the form 2.0.1-8.10-SNAPSHOT." >&2
+            exit 1
+          fi
+          git commit -a -m "Set next version ${next}"
+          if git ls-remote --exit-code --heads origin "release/$VERSION" > /dev/null; then
+            echo "::warning::Branch release/$VERSION exists already. This release replaces it with this build."
+            git push --force origin "HEAD:release/$VERSION"
+          else
+            git push origin "HEAD:release/$VERSION"
+          fi
+      - name: Open the pull request which raises main
+        env:
+          GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+          VERSION: "${{ inputs.release_version }}"
+        run: |
+          if [ -n "$(gh pr list --head "release/$VERSION" --state open --json number --jq '.[].number')" ]; then
+            echo "::warning::The pull request of release/$VERSION is open already. This release reuses it."
+            exit 0
+          fi
+          gh pr create \
+            --title "Merge release/$VERSION into main" \
+            --body "Automated PR to merge release branch: the released versions of VanillaBP and the next snapshot." \
+            --base main \
+            --head "release/$VERSION"

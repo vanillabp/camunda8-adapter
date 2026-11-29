@@ -168,7 +168,7 @@ jobs:
                 fi
                 # What that line was built against, written down by the matrix. The version
                 # in the POM does not say it: the platform publishes under the same
-                # '2.0.0-SNAPSHOT' several times a day, and the reader of this issue has to
+                # '2.0.1-SNAPSHOT' several times a day, and the reader of this issue has to
                 # be able to tell a break of the platform from a break of this adapter.
                 snapshot="$work/snapshot-${subject// /-}"
                 if gh run download "$RUN_ID" --name "platform-snapshot-${subject#line }" \
