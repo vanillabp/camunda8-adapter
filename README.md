@@ -232,9 +232,9 @@ hand the adapter that block while the application boots. `Camunda8StartupReportB
 `Camunda8StartupReportTest` check that. If this wiring broke, the finding would go into the
 plain log instead. There it is one line among many and reads like nothing happened.
 
-Snapshots carry the line as well: `2.0.0-8.8-SNAPSHOT`, `2.0.0-8.9-SNAPSHOT` and
-`2.0.0-8.10-SNAPSHOT`. So a project can try the line it will use before that line is released.
-A build without a profile produces the current GA line, `2.0.0-8.10-SNAPSHOT`. See decision 80.
+Snapshots carry the line as well: `2.0.1-8.8-SNAPSHOT`, `2.0.1-8.9-SNAPSHOT` and
+`2.0.1-8.10-SNAPSHOT`. So a project can try the line it will use before that line is released.
+A build without a profile produces the current GA line, `2.0.1-8.10-SNAPSHOT`. See decision 80.
 
 ### Which line to use, and moving to the next one
 
@@ -308,8 +308,8 @@ a Maven profile that selects the client pin, and with it the cluster the integra
 run against:
 
 ```bash
-mvn install                                          # current GA line, 2.0.0-8.10-SNAPSHOT
-mvn -Pline-8.8 -Drevision=2.0.0-8.8-SNAPSHOT clean install  # snapshot of the oldest line
+mvn install                                          # current GA line, 2.0.1-8.10-SNAPSHOT
+mvn -Pline-8.8 -Drevision=2.0.1-8.8-SNAPSHOT clean install  # snapshot of the oldest line
 mvn -Pline-8.8 -Drevision=2.1.0-8.8 clean install    # a release of the oldest line
 mvn -Pline-8.10 -Drevision=2.1.0-8.10-alpha1 clean install
 ```
@@ -527,7 +527,7 @@ A release of one line consists of:
 3. The API identity check green, so no line gained or lost a method.
 4. The line table of this README and of the wiki updated when a pin moved.
 5. The version property of every consumer pointed at the released coordinates. The
-   blueprints carry `camunda8-adapter.version`, which is `2.0.0-8.10-SNAPSHOT` today. The
+   blueprints carry `camunda8-adapter.version`, which names the snapshot of the GA line. The
    switch to the suffix already happened with the snapshots, so the release only drops
    `-SNAPSHOT`. `UPGRADE.md` describes the suffix for users. See decision 80.
 6. The consumers of the snapshot follow the current GA line too. The blueprints start a
@@ -544,12 +544,13 @@ A release of one line consists of:
 
 Every push to `main` publishes one snapshot per line to the snapshot repository of Maven
 Central, `https://central.sonatype.com/repository/maven-snapshots/`, which needs no login:
-`2.0.0-8.8-SNAPSHOT`, `2.0.0-8.9-SNAPSHOT` and `2.0.0-8.10-SNAPSHOT`. The job `snapshot` of
+`2.0.1-8.8-SNAPSHOT`, `2.0.1-8.9-SNAPSHOT` and `2.0.1-8.10-SNAPSHOT`. The job `snapshot` of
 `deploy-to-github-packages.yaml` reads the lines from the `line-*` profiles of the parent POM,
 the same way the line matrix does, and builds each one with `-Pline-<id>,central-portal
--Drevision=2.0.0-<id>-SNAPSHOT`. It skips the tests, because the pull request and the nightly
-matrix test every line. It still compiles every line against its own pin. Nothing publishes a
-plain `2.0.0-SNAPSHOT` any more. See decision 80.
+-Drevision=<version>-<id>-SNAPSHOT`. The version in front of the line comes from the default
+`<revision>` of the parent POM, the same in every workflow. It skips the tests, because the pull
+request and the nightly matrix test every line. It still compiles every line against its own pin.
+Nothing publishes a snapshot without a line any more. See decisions 80 and 111.
 
 A release is started by hand: run the workflow *Release* (`.github/workflows/deploy.yaml`) with
 the version, for example `2.0.0`. The version has no line in it. The workflow runs the line
@@ -558,7 +559,11 @@ after the other with the line appended to the version, `2.0.0-8.8`, `2.0.0-8.9` 
 `2.0.0-8.10`, through the profiles `release` and `central-portal` of `io.vanillabp:release-parent`,
 signed and with sources and javadoc. A red line stops the release before anything is published,
 and the job `ga-lines-verified` names the line. Afterwards the workflow tags the commit and drafts
-a GitHub release. The workflow is the one of the Business Cockpit's Camunda 8 adapter.
+a GitHub release. Last, it opens the pull request `Merge release/<version> into main`, as the
+release of every other repository of a train does. It brings the released versions of VanillaBP
+onto `main` and raises the version in front of the line to the next patch, for example from
+`2.0.0-8.10-SNAPSHOT` to `2.0.1-8.10-SNAPSHOT`. The snapshots of every line follow once it is
+merged. See decision 111. The workflow is the one of the Business Cockpit's Camunda 8 adapter.
 
 With the input `train`, for example `2.0`, nothing is uploaded. Every line keeps its bundle as an
 Actions artifact, one slot of the train per line, and `release-train.yaml` in
@@ -578,7 +583,7 @@ and the wiki.
 ## Dependencies
 
 All artifacts use the groupId `io.vanillabp`. Their version carries the
-release line, e.g. `2.1.0-8.9`. Snapshots carry it too, e.g. `2.0.0-8.10-SNAPSHOT` for the
+release line, e.g. `2.1.0-8.9`. Snapshots carry it too, e.g. `2.0.1-8.10-SNAPSHOT` for the
 current GA line, see [Release lines](#release-lines).
 
 ### Spring Boot
@@ -590,7 +595,7 @@ required VanillaBP platform integration:
 <dependency>
   <groupId>io.vanillabp</groupId>
   <artifactId>camunda8-adapter-spring-boot</artifactId>
-  <version>2.0.0-8.10-SNAPSHOT</version>
+  <version>2.0.0-8.10</version>
 </dependency>
 ```
 
@@ -666,12 +671,12 @@ Both VanillaBP and the adapter are Quarkus extensions, so both must be added exp
 <dependency>
   <groupId>io.vanillabp</groupId>
   <artifactId>vanillabp-quarkus-integration</artifactId>
-  <version>2.0.0-SNAPSHOT</version>
+  <version>2.0.0</version>
 </dependency>
 <dependency>
   <groupId>io.vanillabp</groupId>
   <artifactId>camunda8-adapter-quarkus</artifactId>
-  <version>2.0.0-8.10-SNAPSHOT</version>
+  <version>2.0.0-8.10</version>
 </dependency>
 ```
 
@@ -4162,9 +4167,9 @@ order): `spi-for-java`, then `adapter-platform-integration`. Then:
 mvn install
 ```
 
-That is the current GA line as `2.0.0-8.10-SNAPSHOT`, the same coordinates the registry has,
+That is the current GA line as `2.0.1-8.10-SNAPSHOT`, the same coordinates the registry has,
 and no property to remember. Another line is a profile, and its snapshot is a `-Drevision` as
-well, for example `-Pline-8.8 -Drevision=2.0.0-8.8-SNAPSHOT`. Without it, that build would carry
+well, for example `-Pline-8.8 -Drevision=2.0.1-8.8-SNAPSHOT`. Without it, that build would carry
 the version of the GA line. Another version is a `-Drevision` too, and `bin/api-identity.sh` compares the public
 API of the lines; see [Release lines](#release-lines).
 

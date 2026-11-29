@@ -39,7 +39,7 @@ mvn spotless:apply
 mvn install
 ```
 
-That builds the current GA (general availability) line as `2.0.0-8.10-SNAPSHOT`. Almost every change is
+That builds the current GA (general availability) line as `2.0.1-8.10-SNAPSHOT`. Almost every change is
 written against this line. Write `install`, not `install verify`. `install` already runs every phase
 of `verify`. Naming both runs two lifecycles per module and reports every compiler warning twice.
 
@@ -116,7 +116,7 @@ Every push to `main` of those two repositories publishes a snapshot there. The p
 `io.vanillabp:release-parent` names that repository. Reading it needs no login and no token.
 
 The snapshots of this adapter go to the same repository, one per release line, under the groupId
-`io.vanillabp`: `2.0.0-8.8-SNAPSHOT`, `2.0.0-8.9-SNAPSHOT` and `2.0.0-8.10-SNAPSHOT`. Every push
+`io.vanillabp`: `2.0.1-8.8-SNAPSHOT`, `2.0.1-8.9-SNAPSHOT` and `2.0.1-8.10-SNAPSHOT`. Every push
 to `main` publishes them. The old snapshots in the GitHub Packages registries
 `https://maven.pkg.github.com/camunda-community-hub/vanillabp-camunda8-adapter` and
 `https://maven.pkg.github.com/vanillabp/camunda8-adapter` carry the old groupId

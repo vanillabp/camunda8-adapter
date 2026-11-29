@@ -9,7 +9,7 @@ name: Build and publish snapshots
 # published in the registry, and whoever pushed last decided what the other repositories
 # compiled against.
 #
-# A push to main publishes one snapshot per release line, 2.0.0-<line>-SNAPSHOT, in the
+# A push to main publishes one snapshot per release line, <version>-<line>-SNAPSHOT, in the
 # job 'snapshot'. So a project can try any line before it is released, not only the current
 # GA line. The job 'publish' still builds and
 # tests the current GA line on that push, because the coverage report on GitHub Pages comes
@@ -184,7 +184,7 @@ jobs:
             | jq -R -s -c 'split("\n")[:-1]')
           echo "lines=${list}" >> "$GITHUB_OUTPUT"
           echo "Publishing lines: ${list}"
-  # One snapshot per line, 2.0.0-<line>-SNAPSHOT, built against the client pin of that
+  # One snapshot per line, <version>-<line>-SNAPSHOT, built against the client pin of that
   # line. It skips the tests: the pull request ran every line through the matrix of
   # checks.yaml, and the nightly matrix runs them again. What this job proves is that
   # every line still compiles against its own pin.
@@ -233,13 +233,24 @@ jobs:
             maven-lines-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
       - uses: ./.github/actions/forget-cached-snapshots
+      # The version in front of the line comes from the default '<revision>' of the POM, so it
+      # moves with the pull request a release opens. See decision 111 in the repository's
+      # DECISIONS.md.
+      - name: The version main works on
+        run: |
+          version=$(sed -n 's|.*<revision>\([0-9][0-9.]*\)-[^<]*</revision>.*|\1|p' pom.xml)
+          if [ -z "$version" ]; then
+            echo "The POM names no <revision> of the form 2.0.1-8.10-SNAPSHOT." >&2
+            exit 1
+          fi
+          echo "VERSION_ON_MAIN=${version}" >> "$GITHUB_ENV"
       # The profile 'publish-snapshots' sends the snapshot to GitHub Packages of this
       # repository and to the snapshot repository of Maven Central. spi-for-java and the
       # platform come from the place .github/maven/settings.xml names.
       - name: "Publish the snapshot of line ${{ matrix.line }}"
         timeout-minutes: 30
         run: mvn -s .github/maven/settings.xml ${VBP_SNAPSHOTS_PROFILE} --batch-mode --no-transfer-progress
-          -Pline-${{ matrix.line }},publish-snapshots -Drevision=2.0.0-${{ matrix.line }}-SNAPSHOT
+          -Pline-${{ matrix.line }},publish-snapshots -Drevision=${VERSION_ON_MAIN}-${{ matrix.line }}-SNAPSHOT
           -Dmaven.test.skip=true -DskipITs
           clean deploy
         env:

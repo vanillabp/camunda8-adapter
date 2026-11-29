@@ -124,6 +124,17 @@ jobs:
             maven-lines-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
       - uses: ./.github/actions/forget-cached-snapshots
+      # The version in front of the line comes from the default '<revision>' of the POM, so it
+      # moves with the pull request a release opens. See decision 111 in the repository's
+      # DECISIONS.md.
+      - name: The version main works on
+        run: |
+          version=$(sed -n 's|.*<revision>\([0-9][0-9.]*\)-[^<]*</revision>.*|\1|p' pom.xml)
+          if [ -z "$version" ]; then
+            echo "The POM names no <revision> of the form 2.0.1-8.10-SNAPSHOT." >&2
+            exit 1
+          fi
+          echo "VERSION_ON_MAIN=${version}" >> "$GITHUB_ENV"
       # The step which names the snapshot reads what is newer than this marker, so it names
       # only what Maven fetched tonight.
       - name: Mark the moment the build starts
@@ -135,7 +146,7 @@ jobs:
         # 'verify': install runs every phase verify has, and naming both compiled each
         # module twice for nothing.
         run: mvn -s .github/maven/settings.xml ${VBP_SNAPSHOTS_PROFILE} --batch-mode --no-transfer-progress
-          -Pline-${{ matrix.line }} -Drevision=2.0.0-${{ matrix.line }}-SNAPSHOT
+          -Pline-${{ matrix.line }} -Drevision=${VERSION_ON_MAIN}-${{ matrix.line }}-SNAPSHOT
           clean install
       # A nightly line going red used to leave nothing behind, so whoever read the matrix
       # in the morning saw which test failed and never why. The reports hold what the
@@ -170,7 +181,7 @@ jobs:
             || echo "Some containers were already going away, which is Ryuk doing the same work."
           exit 0
       # Which platform this line was built against. The step below says which cluster and
-      # which client it ran with, and this one says the other half. '2.0.0-SNAPSHOT' does not
+      # which client it ran with, and this one says the other half. A version like '2.0.1-SNAPSHOT' does not
       # say it: the platform publishes under that same string several times a day, and a
       # reader of a red line has to be able to tell a break of the platform from a break of
       # this adapter. It runs whatever the build did, because the red lines are the ones
