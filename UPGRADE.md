@@ -8,6 +8,46 @@ the same file exists for
 [VanillaBP itself](https://github.com/vanillabp/adapter-platform-integration/blob/main/UPGRADE.md)
 and for the [Camunda 7 adapter](https://github.com/vanillabp/camunda7-adapter/blob/main/UPGRADE.md).
 
+## Short version
+
+Most entries below describe something the start of your application tells you anyway. Its
+message names the cause and the way out. So the upgrade to 2.0 comes down to three steps.
+
+1. Swap the dependencies. The groupId is `io.vanillabp`, and the version ends in the line of your
+   cluster, for example `2.0.0-8.10`. See [the new names](#the-groupid-is-iovanillabp-and-the-artifacts-have-new-names)
+   and [the line in the version](#the-artifact-version-names-the-camunda-8-minor).
+2. Start the application. Do what each startup message says, and start again, until the
+   application comes up. An entry below which begins with "The start tells you this" is covered
+   this way.
+3. Check what no start can tell you. Each point links to its full entry.
+
+Your data and the workflows you bring with you:
+
+- [Finish or cancel open tasks on user tasks without `zeebe:userTask` before the upgrade.](#check-your-user-task-models-and-finish-what-is-open) Nothing can complete them afterwards.
+- [A task your cockpit showed while a check answered 404](#a-task-your-cockpit-showed-while-a-check-answered-404) came from the index or from that old task shape. 2.0 has neither.
+- [Task ids stored in hexadecimal](#a-task-id-is-decimal-and-version-1s-hexadecimal-ids-are-data-to-migrate) stay in your tables, and you convert them.
+- [The tables of release 1.6.3 and older](#two-tables-of-version-1-can-be-dropped-by-hand) are not read any more. Drop them by hand.
+- [Every process with a user task gets a new version](#your-user-task-models-get-one-new-process-version) at the first boot. Old workflows keep the old listeners.
+- [Old workflows do not report their end](#workflows-you-brought-with-you-end-in-silence-so-keep-the-old-service-task-for-now), so keep the old service task until they are over.
+
+Behaviour which changed without a message:
+
+- [A failed task is retried only where your model writes `retries`.](#a-failed-task-is-retried-only-where-your-model-writes-retries) This matters most if you come from 1.7.0 or older.
+- [A failed job waits ten seconds before the next attempt](#the-retrybackoff-task-header-of-a-model-is-read-again), and the `retryBackoff` header of a model is read again.
+- [For `allow-connectors` the most specific level wins in both directions.](#allow-connectors-moved-under-the-adapter) A module which says `false` turns it off.
+- [`report-errors-as-stack-trace` writes the causes first.](#report-errors-as-stack-trace-writes-the-causes-first) The incident text looks different.
+- [Completing a user task which is already ending rolls your transaction back.](#a-user-task-which-is-already-ending-rolls-the-completion-back) Catch `TaskNotFoundException`.
+- [`cancelUserTask` fails with a message.](#cancelusertask-has-no-command-on-the-cluster-yet) Use an interrupting boundary event instead.
+- [On Spring Boot a key of version 1 in an environment variable is ignored.](#every-key-of-version-1-and-where-it-went) Only keys in a configuration file are reported.
+- [Without an address the adapter connects to `localhost`.](#without-a-cluster-address-the-adapter-connects-to-localhost-on-the-port-of-the-line) On the 8.8 line that is port 8088.
+
+Your tests and your operation:
+
+- [Tests with `@CamundaSpringProcessTest` have to start their cluster before the application.](#a-test-on-camunda-process-test-starts-its-cluster-too-late-for-the-adapter)
+- [A start waits up to ten minutes for its cluster.](#a-start-waits-for-its-cluster-instead-of-failing-at-once) Set `startup-wait: PT0S` to fail fast.
+- [The outbox costs one transaction more per operation](#what-the-outbox-costs-where-version-1-sent-from-your-thread) and four threads of your connection pool.
+- [A restart takes a few seconds longer.](#a-restart-waits-a-few-seconds-longer-and-the-application-after-it-does-not) The shutdown waits for the workers.
+
 ## 2.0
 
 ### The groupId is `io.vanillabp`, and the artifacts have new names
@@ -85,6 +125,8 @@ availability). Camunda supports 8.8 until April 2027. Ending the line would mean
 which is still supported to upgrade before it can get the next fix.
 
 ### The cluster has to be one the adapter can search
+
+The start tells you this.
 
 The Camunda 8 adapter of 2.0 requires a cluster which answers searches. It says so while it
 deploys. It does not run on and then fail at questions it cannot answer. A cluster answers searches
@@ -282,6 +324,8 @@ Camunda 7 needs no such wait. It attaches its listener while the engine parses a
 definition, and that reaches every version the engine holds.
 
 ### Every key of version 1, and where it went
+
+The start tells you this, except for a key set as an environment variable on Spring Boot.
 
 Version 1 read the keys of this adapter below `vanillabp.workflow-modules.<m>.adapters.camunda8`,
 and some of them also below a workflow (`.workflows.<w>`) and a task (`.workflows.<w>.tasks.<t>`).
@@ -506,6 +550,9 @@ after ten seconds. Version 1 sent no backoff at all.
 
 ### A listener in your model has to be allowed now
 
+The start tells you this. Once it does, read the rest of this entry, because a served listener
+behaves differently from version 1.
+
 Version 1 served a listener with a `@WorkflowTask` method and documented this nowhere. From its
 release 1.7.0 to its last one, 1.10.0, it did so in one place only: a `zeebe:taskListener` of a
 `zeebe:userTask`, which needs a cluster of 8.8 or newer. The listener's `type` attribute was used as
@@ -628,6 +675,8 @@ section of the wiki carry the details.
 
 ### A handler asking for an item the model hands none over for ends the boot
 
+The start tells you this.
+
 `@MultiInstanceElement` reads the entry of the collection which the current round is on. Camunda 8
 gives that entry a name only if the model writes it into the `inputElement` of the element's
 `zeebe:loopCharacteristics`. That is the "Input element" field of the modeller. Version 1 left the
@@ -657,6 +706,8 @@ told about a round which never ran. The message names both elements. Rename one 
 
 ### A standard loop in your model ends the boot
 
+The start tells you this.
+
 Camunda 8 does not run a standard loop. An activity with `standardLoopCharacteristics` is meant to
 repeat while a condition holds. On Camunda 8 it deploys without a word, runs once, and the workflow
 moves on. Version 1 deployed such a model the same way. So a model which counts on the loop has
@@ -679,6 +730,8 @@ workflows are on it.
 
 ### An ad-hoc subprocess in your model ends the boot
 
+The start tells you this.
+
 Version 1 said nothing about the element. It neither executed it nor reported it. This version
 serves the flavour whose activities the model names through `zeebe:adHoc activeElementsCollection`.
 It also says two things about a model with an ad-hoc subprocess which version 1 kept quiet about.
@@ -698,6 +751,8 @@ your classes claims is not checked. Nothing at all is said about an element whic
 
 ### A process none of your classes claims
 
+The start tells you this.
+
 Version 1 ended the start if no `@WorkflowService` class declared a BPMN process. That included a
 process which only sits in the same file as yours. Version 2 does the same. But it offers a way out
 for a process which somebody else serves:
@@ -713,6 +768,8 @@ of every executable process. A message the process waits for needs a correlation
 model yourself, or the cluster rejects the whole file.
 
 ### Two workflow modules with the same BPMN process id end the boot
+
+The start tells you this.
 
 Two of your workflow modules may bring a BPMN process with the same id, as long as the cluster
 keeps the two modules apart. If it does not, the second definition takes the identifier from the
@@ -758,6 +815,8 @@ identifier. Either way the two processes never meet.
 
 ### Under `use-prefix` a value your model writes as FEEL is rewritten for you
 
+The start tells you the one case which needs a change.
+
 This applies only under that mode. And only where your model writes a FEEL expression instead of a
 plain name, at a place which this version prefixes. These places are the `processId` of a
 `zeebe:calledElement`, the `decisionId` of a `zeebe:calledDecision`, a message or signal name, an
@@ -787,6 +846,8 @@ expression returns `null`, together with the name of the variable it could not r
 
 ### A job type your model writes as an expression ends the boot
 
+The start tells you this.
+
 This is about one attribute value in two places: the `type` of a `zeebe:taskDefinition`, and the
 `type` of a listener you modelled. If that value starts with `=`, it is a FEEL expression and not a
 name. Then your application does not start, if one of your `@WorkflowService` classes claims the
@@ -810,6 +871,8 @@ A BPMN process which none of your classes claims is not checked.
 
 ### A form reference your model writes as an expression ends the boot
 
+The start tells you this.
+
 This is about the external form reference of a user task. If it starts with `=`, it is a FEEL
 expression and not a name. Then your application does not start, if one of your
 `@WorkflowService` classes claims the process.
@@ -828,6 +891,8 @@ and let your task list choose the form from the data of the workflow. A BPMN pro
 your classes claims is not checked.
 
 ### A start says which of your names the cluster already held
+
+The start tells you this.
 
 Version 1 compared the identifiers of a deployment with each other. It said nothing about the ones
 the cluster already held. This version asks the cluster about them, once per workflow module while
