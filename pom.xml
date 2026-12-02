@@ -442,6 +442,9 @@
         <configuration>
           <updatePomFile>true</updatePomFile>
           <flattenMode>oss</flattenMode>
+          <!-- Flatten 1.10.0 moved .flattened-pom.xml to target/. The published-POM tests of this
+               repository and of the platform read it from the module directory, as before. -->
+          <outputDirectory>${project.basedir}</outputDirectory>
           <pomElements>
             <!-- Where we deploy is nothing a user of the artifact can act on. The source POM
                  names no distributionManagement today, because the profile 'central-portal'
