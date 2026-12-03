@@ -167,7 +167,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           # the JDK the matrix tested with
-          java-version: 25.0.5+8
+          java-version: 25
           distribution: temurin
           server-id: vanillabp-central
           server-username-env-var: MAVEN_USERNAME

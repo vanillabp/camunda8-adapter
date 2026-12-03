@@ -72,7 +72,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
-          java-version: 25.0.5+8
+          java-version: 25
           distribution: temurin
       # The Maven repository of the newest run on main, read only. This workflow does not
       # run on main, and a cache written for a pull request can never be read by main.
@@ -99,7 +99,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
-          java-version: 25.0.5+8
+          java-version: 25
           distribution: temurin
       # The Maven repository of the newest run on main, read only. This workflow does not
       # run on main, and a cache written for a pull request can never be read by main.
