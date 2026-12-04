@@ -324,6 +324,11 @@ settings:
         reason: >-
           Cluster variables are a feature of the starter. VanillaBP passes the values of a workflow
           aggregate instead.
+      - names: [camunda.client.use-bare-object-mapper]
+        reason: >-
+          It decides whether the starter hands the application's Jackson ObjectMapper to the
+          client. The adapter does not use the starter and hands the client no mapper, so the
+          client always uses its own default JSON mapper. That is what this property switches to.
       - names:
           - camunda.client.auth.issuer
           - camunda.client.cloud.base-url
