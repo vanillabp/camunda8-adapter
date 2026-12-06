@@ -111,15 +111,17 @@
          names. Keep it at least at the H2 version of quarkus-bom. Running ahead of Quarkus
          does no harm, because Quarkus only checks for "at least". -->
     <h2.version.quarkus>2.5.252</h2.version.quarkus>
-    <!-- The Netty version the Quarkus platform manages, which is the one a Quarkus
-         application runs the adapter on. It is named here because this repository imports
-         the Spring Boot BOM first, so every module otherwise sees Spring Boot's newer
-         Netty - see quarkus/native-image-tests, which has to see what an application
-         sees. Raise it with the Quarkus version, never past it: Quarkus ships GraalVM
-         substitutions written against exactly this Netty, and a newer minor ends the
+    <!-- The Netty version the Quarkus BOM manages (netty-handler in quarkus-bom), which
+         is the one a Quarkus application runs the adapter on. Why it is pinned: this
+         repository imports both BOMs, the Spring Boot BOM first, so without the pin every
+         module, quarkus/native-image-tests included, sees Spring Boot's Netty 4.2. That
+         module has to see what an application sees, because Quarkus ships GraalVM
+         substitutions written against exactly its own Netty, and a newer minor ends the
          native build with "Could not find target method" while every JVM test stays
-         green. Renovate is turned off for io.netty for that reason. -->
-    <netty.version.quarkus>4.1.137.Final</netty.version.quarkus>
+         green. Keep it equal to the Quarkus BOM's version and raise it with
+         quarkus.version, never past it. Renovate is turned off for io.netty for that
+         reason. Remove it when the Quarkus modules import only the Quarkus BOM. -->
+    <netty.version.quarkus>4.1.140.Final</netty.version.quarkus>
     <!-- The version of every artifact, resolved into the published POMs by the
          flatten plugin. It names the line, because every line publishes a snapshot of its
          own. A plain 'mvn install' builds 2.0.1-8.10-SNAPSHOT of the current GA line, the
@@ -145,11 +147,6 @@
     <camunda8.version.line-8.8>8.8.48</camunda8.version.line-8.8>
     <camunda8.version.line-8.9>8.9.29</camunda8.version.line-8.9>
     <camunda8.version.line-8.10>8.10.12</camunda8.version.line-8.10>
-    <!-- optional: the adapter's own meters are published where the application brings
-         Micrometer (see MicrometerCamunda8Metrics). Pinned to the OLDER of both
-         platforms, like the platform integration does it (Quarkus 3.37.1 manages 1.16.6,
-         Spring Boot 4.1.0 manages 1.17.0) -->
-    <micrometer.version>1.18.0</micrometer.version>
     <protobuf.version>4.36.2</protobuf.version>
     <!-- the cluster the integration tests run against follows the pinned client: the
          client a build was compiled against IS the minimum cluster version of that
@@ -194,11 +191,6 @@
         <groupId>com.google.protobuf</groupId>
         <artifactId>protobuf-java</artifactId>
         <version>${protobuf.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>io.micrometer</groupId>
-        <artifactId>micrometer-core</artifactId>
-        <version>${micrometer.version}</version>
       </dependency>
       <dependency>
         <groupId>org.springframework.boot</groupId>
