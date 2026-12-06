@@ -144,7 +144,7 @@
          in .github/workflows/checks.yaml only says in the log that one moved. -->
     <camunda8.line>8.10</camunda8.line>
     <camunda8.version>${camunda8.version.line-8.10}</camunda8.version>
-    <camunda8.version.line-8.8>8.8.48</camunda8.version.line-8.8>
+    <camunda8.version.line-8.8>8.8.49</camunda8.version.line-8.8>
     <camunda8.version.line-8.9>8.9.29</camunda8.version.line-8.9>
     <camunda8.version.line-8.10>8.10.12</camunda8.version.line-8.10>
     <protobuf.version>4.36.2</protobuf.version>
