@@ -4895,3 +4895,70 @@ library on since.
 
 POMs written before this entry may still pin what a BOM manages. They are cleaned up in a change of
 their own. A new pin follows this entry from now on.
+
+### 113. A key which holds a time takes an ISO-8601 duration only, on every platform
+
+Proposed on 2026-12-07, for the patch release 2.0.1.
+
+**What was wrong.** The keys of this adapter which hold a time were bound as `java.time.Duration`,
+and each platform converted them in its own way. Spring Boot reads a number without a unit as
+milliseconds, and Quarkus reads it as seconds. Each of them also has a short form of its own, such
+as `10s`. So `vanillabp.adapters.c8.job-timeout: 1500` locked a job for a second and a half on
+Spring Boot and for twenty five minutes on Quarkus, and neither said a word.
+
+**What.** Every key of this adapter which holds a time accepts an ISO-8601 duration only, such as
+`PT10S`, `PT5M` or `P1D`, on Spring Boot and on Quarkus. The value is read as text, before the
+platform converts it, and checked with `IsoDuration` of the platform. Every other form ends the
+start, with all wrong values in one message, so one restart is enough. The messages are the
+platform's, word for word, because the platform reads its own keys the same way: a number without a unit gets the ISO form
+of both readings, a short form gets its ISO form, and any other text gets an example. The defaults
+stay the same and are written in the ISO form.
+
+The keys, and what each accepts at its lower end. A negative time is refused at every key, and so is
+a time which does not fit into a `long` of milliseconds.
+
+- `job-timeout` (all four levels): one millisecond. The client refuses a job timeout which is not
+  positive.
+- `retry-backoff` (all four levels): zero, which hands a failed job out again at once.
+- `async-task-lock-renewal`: one millisecond. A window of zero would never renew the lock.
+- `shutdown-grace`, `health-timeout`, `startup-wait`, `workflow-visibility-timeout` and
+  `ended-workflow-visibility-timeout`: zero, which switches the waiting respectively the check off.
+- `poll-interval`: one millisecond. A worker which polls at an interval of zero never sleeps.
+- `request-timeout`: one millisecond, as before. Below a second the start still warns.
+- `stream-timeout`, `keep-alive`, `auth.connect-timeout` and `auth.read-timeout`: one millisecond.
+  The client refuses each of them when it is not positive.
+
+The removed key `async-task-timeout` is left alone. It is read only to end the start with a message
+which names its new name.
+
+**How each platform reads the text.** The getters of `Camunda8AdapterConfiguration` keep their type
+`Duration`, so nothing which reads the configuration changes.
+
+- Spring Boot: the platform reads its own keys this way only while it binds its core model, and the
+  overlay of this adapter keeps Spring Boot's conversion there. So the adapter brings a bind handler
+  of its own, `Camunda8TimesWrittenAsIsoDurations`. It looks at every `Duration` while the overlay is
+  bound, at every level. A value which is no ISO-8601 duration is not bound at all, the overlay keeps
+  its default, and the bean method of the client registry ends the start before it reads the
+  overlay. The handler sits inside the platform's check for unread keys, which counts a refused key
+  as read.
+- Quarkus: the overlay mapping binds these keys as `String`, so SmallRye converts nothing. The
+  producer of the client registry walks the mapping and checks every value before anything parses
+  it.
+
+`Camunda8TimeKeys` in the core holds the list of keys and their lowest values for both platforms. A
+new key of this adapter which holds a time goes there, and its overlay field on Quarkus is a
+`String`.
+
+This changes only the values the keys accept. An application which wrote a number or a short form
+gets a message at its next start which shows what to write, and a copy and paste fixes it. That is
+why a patch release may do it.
+
+**Where it is cited.**
+
+- javadoc of `Camunda8TimeKeys` (core) and `Camunda8TimesWrittenAsIsoDurations` (Spring Boot and
+  Quarkus)
+- `README.md`, the section "A key which holds a time takes an ISO-8601 duration"
+- tests: `Camunda8TimeKeysTest` (core), `Camunda8TimesNotWrittenAsIsoDurationsEndTheStartTest` and
+  `Camunda8TimesWrittenAsIsoDurationsTest` (Spring Boot), `Camunda8TimesNotWrittenAsIsoDurationsEndTheStartTest`
+  (Quarkus)
+

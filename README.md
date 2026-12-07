@@ -698,6 +698,42 @@ The adapter ID (`myengine` above) identifies an adapter *instance*; the same BPM
 may be configured multiple times with different IDs (the central migration scenario:
 e.g. an old on-prem cluster and a new SaaS cluster side by side).
 
+### A key which holds a time takes an ISO-8601 duration
+
+Write every time as an ISO-8601 duration, such as `PT10S`, `PT5M` or `P1D`. Spring Boot reads a
+number without a unit as milliseconds and Quarkus reads it as seconds, and each of them has a short
+form of its own, such as `10s`. So the same line could mean a thousand times more or less,
+depending on the platform. The adapter reads these keys as text, before the platform converts
+them, and any other form ends the start. The message names every such key and the ISO form to
+write, so the fix is a copy and paste:
+
+```
+A key which holds a time takes an ISO-8601 duration only, such as 'PT10S', 'PT5M' or 'P7D'. Spring Boot and Quarkus read the other forms differently, so VanillaBP reads none of them. Change these values:
+  'vanillabp.adapters.c8.job-timeout' is 1500, a number without a unit. Spring Boot reads such a number as milliseconds and Quarkus as seconds, so VanillaBP reads neither. Write an ISO-8601 duration: 'PT1.5S' if you meant 1500 milliseconds, or 'PT25M' if you meant 1500 seconds.
+  'vanillabp.adapters.c8.request-timeout' is '10s'. Write it as an ISO-8601 duration: 'PT10S'.
+```
+
+The table lists the keys and the levels they are read at. A negative time is refused at every key,
+and so is a time which does not fit into a `long` of milliseconds.
+
+|                     Key                     |             Levels              |                    Lowest value                     |
+|---------------------------------------------|---------------------------------|-----------------------------------------------------|
+| `job-timeout`                               | adapter, module, workflow, task | `PT0.001S`, the client refuses zero                 |
+| `retry-backoff`                             | adapter, module, workflow, task | `PT0S`, hands a failed job out again at once        |
+| `async-task-lock-renewal`                   | adapter                         | `PT0.001S`, zero would never renew the lock         |
+| `shutdown-grace`                            | adapter                         | `PT0S`, closes without waiting                      |
+| `health-timeout`                            | adapter                         | `PT0S`, switches the health check off               |
+| `startup-wait`                              | adapter                         | `PT0S`, switches the waiting off                    |
+| `workflow-visibility-timeout`               | adapter                         | `PT0S`, switches the waiting off                    |
+| `ended-workflow-visibility-timeout`         | adapter                         | `PT0S`, switches the waiting off                    |
+| `poll-interval`                             | adapter                         | `PT0.001S`, a worker has to sleep between two polls |
+| `request-timeout`                           | adapter                         | `PT0.001S`, and below `PT1S` the start warns        |
+| `stream-timeout`, `keep-alive`              | adapter                         | `PT0.001S`, the client refuses zero                 |
+| `auth.connect-timeout`, `auth.read-timeout` | adapter                         | `PT0.001S`, the client refuses zero                 |
+
+The platform's own keys follow the same rule, and its messages use the same words. Decision 113 in
+[`DECISIONS.md`](./DECISIONS.md) explains why.
+
 ### What the IDE knows about the keys
 
 The Spring Boot module ships `META-INF/spring-configuration-metadata.json`. An IDE reads it to
@@ -716,7 +752,8 @@ see decision 82 in [`DECISIONS.md`](./DECISIONS.md):
   one, the entry names the key to write instead.
 
 So a new key needs its field in the overlay of both platforms and an entry in the hand-written
-file. `EveryKeyIsKnownToTheIdeTest` fails when the entry is missing, when an entry describes a key
+file. A key which holds a time also goes into `Camunda8TimeKeys`, and its field in the Quarkus
+overlay is a `String`, see [above](#a-key-which-holds-a-time-takes-an-iso-8601-duration). `EveryKeyIsKnownToTheIdeTest` fails when the entry is missing, when an entry describes a key
 nobody reads, and when a type or a default differs from the code. Only an entry deprecated with
 level `error` may describe a key which nothing binds.
 

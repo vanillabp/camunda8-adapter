@@ -102,7 +102,7 @@
     <coverage.rule>90</coverage.rule>
     <lombok.version>1.18.48</lombok.version>
     <spi-for-java.version>2.0.0</spi-for-java.version>
-    <adapter-platform.version>2.0.0</adapter-platform.version>
+    <adapter-platform.version>2.0.1-SNAPSHOT</adapter-platform.version>
     <springboot.version>4.1.3</springboot.version>
     <quarkus.version>3.40.2</quarkus.version>
     <!-- The H2 version the Quarkus modules test with. This repository imports the Spring
@@ -214,6 +214,11 @@
       <dependency>
         <groupId>io.vanillabp</groupId>
         <artifactId>vanillabp-adapter-spi</artifactId>
+        <version>${adapter-platform.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.vanillabp.adapter</groupId>
+        <artifactId>migration-adapter</artifactId>
         <version>${adapter-platform.version}</version>
       </dependency>
       <dependency>

@@ -17,6 +17,12 @@
       <groupId>io.vanillabp</groupId>
       <artifactId>vanillabp-adapter-spi</artifactId>
     </dependency>
+    <!-- for IsoDuration, so a key which holds a time is read and refused in the same words
+         as the keys of the platform -->
+    <dependency>
+      <groupId>io.vanillabp.adapter</groupId>
+      <artifactId>migration-adapter</artifactId>
+    </dependency>
     <dependency>
       <groupId>io.camunda</groupId>
       <artifactId>camunda-client-java</artifactId>

@@ -17,6 +17,7 @@ import io.vanillabp.camunda8.wiring.Camunda8Connectors;
 import io.vanillabp.camunda8.wiring.Camunda8FetchVariables;
 import io.vanillabp.camunda8.wiring.Camunda8Listeners;
 import io.vanillabp.integration.adapter.migration.config.DeploymentFailurePolicy;
+import io.vanillabp.integration.adapter.migration.config.IsoDuration;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Disposes;
@@ -41,6 +42,8 @@ import jakarta.inject.Singleton;
  * adapter which is nowhere first priority and whose deployment-failure policy is
  * 'warn'.</li>
  * <li>The clients of completely configured adapters are built eagerly.</li>
+ * <li>A key which holds a time and is not written as an ISO-8601 duration ends the boot
+ * ({@link Camunda8TimesWrittenAsIsoDurations}).</li>
  * </ul>
  * When the application shuts down, the {@link #close(Camunda8ClientFactoryRegistry)
  * disposer} closes the registry and with it all clients.
@@ -74,6 +77,9 @@ public class Camunda8ClientProducer {
         .getConfig()
         .unwrap(SmallRyeConfig.class)
         .getConfigMapping(VanillaBpCamunda8Properties.class);
+    // the keys which hold a time are bound as text. Every one which is no ISO-8601 duration is
+    // reported here, before anything reads it as a duration
+    Camunda8TimesWrittenAsIsoDurations.check(overlay);
 
     final Map<String, Camunda8AdapterConfiguration> configurations = new HashMap<>();
     properties
@@ -128,31 +134,32 @@ public class Camunda8ClientProducer {
     keys.region().ifPresent(configuration::setRegion);
     keys.clientId().ifPresent(configuration::setClientId);
     keys.clientSecret().ifPresent(configuration::setClientSecret);
-    keys.jobTimeout().ifPresent(configuration::setJobTimeout);
-    keys.retryBackoff().ifPresent(configuration::setRetryBackoff);
+    keys.jobTimeout().map(IsoDuration::parse).ifPresent(configuration::setJobTimeout);
+    keys.retryBackoff().map(IsoDuration::parse).ifPresent(configuration::setRetryBackoff);
     keys.reportErrorsAsStackTrace().ifPresent(configuration::setReportErrorsAsStackTrace);
-    keys.asyncTaskLockRenewal().ifPresent(configuration::setAsyncTaskLockRenewal);
+    keys.asyncTaskLockRenewal().map(IsoDuration::parse).ifPresent(configuration::setAsyncTaskLockRenewal);
     // bound only so the removed key can be REJECTED with a guiding message. Otherwise
     // SmallRye would only say "does not map to any root"
     keys.asyncTaskTimeout().ifPresent(configuration::setAsyncTaskTimeout);
     keys.asyncTaskMaxAgeAction().ifPresent(configuration::setAsyncTaskMaxAgeAction);
-    keys.shutdownGrace().ifPresent(configuration::setShutdownGrace);
-    keys.healthTimeout().ifPresent(configuration::setHealthTimeout);
-    keys.startupWait().ifPresent(configuration::setStartupWait);
-    keys.workflowVisibilityTimeout().ifPresent(configuration::setWorkflowVisibilityTimeout);
-    keys.endedWorkflowVisibilityTimeout().ifPresent(configuration::setEndedWorkflowVisibilityTimeout);
+    keys.shutdownGrace().map(IsoDuration::parse).ifPresent(configuration::setShutdownGrace);
+    keys.healthTimeout().map(IsoDuration::parse).ifPresent(configuration::setHealthTimeout);
+    keys.startupWait().map(IsoDuration::parse).ifPresent(configuration::setStartupWait);
+    keys.workflowVisibilityTimeout().map(IsoDuration::parse).ifPresent(configuration::setWorkflowVisibilityTimeout);
+    keys.endedWorkflowVisibilityTimeout().map(IsoDuration::parse)
+        .ifPresent(configuration::setEndedWorkflowVisibilityTimeout);
     keys.jobLease().ifPresent(configuration::setJobLease);
     keys.aggregateIdAsBusinessId().ifPresent(configuration::setAggregateIdAsBusinessId);
     keys.probeOpenUserTasks().ifPresent(configuration::setProbeOpenUserTasks);
     keys.workerThreads().ifPresent(configuration::setWorkerThreads);
     keys.workerThreadsBound().ifPresent(configuration::setWorkerThreadsBound);
     keys.maxJobsActive().ifPresent(configuration::setMaxJobsActive);
-    keys.pollInterval().ifPresent(configuration::setPollInterval);
-    keys.requestTimeout().ifPresent(configuration::setRequestTimeout);
+    keys.pollInterval().map(IsoDuration::parse).ifPresent(configuration::setPollInterval);
+    keys.requestTimeout().map(IsoDuration::parse).ifPresent(configuration::setRequestTimeout);
     keys.streamEnabled().ifPresent(configuration::setStreamEnabled);
-    keys.streamTimeout().ifPresent(configuration::setStreamTimeout);
+    keys.streamTimeout().map(IsoDuration::parse).ifPresent(configuration::setStreamTimeout);
     keys.maxMessageSize().ifPresent(configuration::setMaxMessageSize);
-    keys.keepAlive().ifPresent(configuration::setKeepAlive);
+    keys.keepAlive().map(IsoDuration::parse).ifPresent(configuration::setKeepAlive);
     keys.maxHttpConnections().ifPresent(configuration::setMaxHttpConnections);
     keys.overrideAuthority().ifPresent(configuration::setOverrideAuthority);
     toAuthConfiguration(keys.auth(), configuration.getAuth());
@@ -177,8 +184,8 @@ public class Camunda8ClientProducer {
     keys.audience().ifPresent(auth::setAudience);
     keys.scope().ifPresent(auth::setScope);
     keys.credentialsCachePath().ifPresent(auth::setCredentialsCachePath);
-    keys.connectTimeout().ifPresent(auth::setConnectTimeout);
-    keys.readTimeout().ifPresent(auth::setReadTimeout);
+    keys.connectTimeout().map(IsoDuration::parse).ifPresent(auth::setConnectTimeout);
+    keys.readTimeout().map(IsoDuration::parse).ifPresent(auth::setReadTimeout);
     keys.keystorePath().ifPresent(auth::setKeystorePath);
     keys.keystorePassword().ifPresent(auth::setKeystorePassword);
     keys.keystoreKeyPassword().ifPresent(auth::setKeystoreKeyPassword);

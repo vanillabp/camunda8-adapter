@@ -10,6 +10,7 @@ import java.io.InputStream;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -31,6 +32,7 @@ import org.springframework.util.ClassUtils;
 
 import io.vanillabp.camunda8.Camunda8Adapter;
 import io.vanillabp.camunda8.springboot.client.VanillaBpCamunda8Properties;
+import io.vanillabp.integration.adapter.migration.config.IsoDuration;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -216,6 +218,36 @@ public class EveryKeyIsKnownToTheIdeTest {
               .convert(entry.getDefaultValue(), ClassUtils.resolvePrimitiveIfNecessary(property.getPropertyType())),
           "the default of '%s' in the metadata".formatted(name));
     });
+
+  }
+
+  @Test
+  @DisplayName("a time in the metadata is written as an ISO-8601 duration, the only form the adapter accepts")
+  public void everyTimeIsAnIsoDuration() {
+
+    final var notIso = new TreeSet<String>();
+    metadata.forEach((
+        name,
+        entry) -> {
+      if (!Duration.class.getName().equals(entry.getType()) || !name
+          .startsWith(DESCRIBED_ADAPTER_LEVEL) || isNoLongerSupported(entry)) {
+        return;
+      }
+      if ((entry.getDefaultValue() != null) && IsoDuration
+          .whatIsWrongWith(name, entry.getDefaultValue().toString(), IsoDuration.Lowest.ZERO)
+          .isPresent()) {
+        notIso.add(name
+            + " (default)");
+      }
+      if (!entry.getDescription().contains("Write an ISO-8601 duration")) {
+        notIso.add(name
+            + " (description)");
+      }
+    });
+    assertTrue(
+        notIso.isEmpty(),
+        "these keys hold a time, so their default is an ISO-8601 duration and their description says so: "
+            + notIso);
 
   }
 
