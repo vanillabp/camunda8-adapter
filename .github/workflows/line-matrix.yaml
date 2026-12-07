@@ -16,15 +16,6 @@ name: Release lines
 # resolved, and the step 'Which platform snapshot this line built against' prints it: without
 # that, a red line does not tell a break of the platform from a break of this adapter.
 "on":
-  schedule:
-    # Early enough to be green or red before anybody starts working. GitHub queues a
-    # scheduled run rather than starting it at the given time, and the wait is long:
-    # asked for 03:00 UTC, the runs of the 10th and 11th of September 2026 started at
-    # 07:58 and 07:54, which is mid-morning in Berlin and right when somebody is
-    # pushing to this repository. So the time here is two hours earlier than the hour
-    # it should run at, and the minute is a crooked one because GitHub's queue is
-    # longest on the hour.
-    - cron: "23 0 * * *"
   workflow_dispatch:
   # so the checks of a pull request can run the matrix, and so the release workflow can
   # gate on it before it publishes anything
@@ -289,12 +280,12 @@ jobs:
       # A called workflow sees the event and the branch of its caller, so a pull request and
       # a release do not get past this condition.
       - name: Keep our own snapshots out of the Maven cache
-        if: matrix.line == fromJSON(needs.discover.outputs.lines)[0] && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+        if: matrix.line == fromJSON(needs.discover.outputs.lines)[0] && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.workflow == 'Release lines')) && github.ref == 'refs/heads/main'
         uses: ./.github/actions/forget-cached-snapshots
       # The key comes from the restore step, because the build has added copies of the POMs
       # under target, and hashFiles would read a different key here than at the start.
       - uses: actions/cache/save@v6
-        if: matrix.line == fromJSON(needs.discover.outputs.lines)[0] && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+        if: matrix.line == fromJSON(needs.discover.outputs.lines)[0] && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.workflow == 'Release lines')) && github.ref == 'refs/heads/main'
         with:
           path: ~/.m2/repository
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
