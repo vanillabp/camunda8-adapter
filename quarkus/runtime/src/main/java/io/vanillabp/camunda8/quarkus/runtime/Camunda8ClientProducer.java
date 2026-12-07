@@ -73,13 +73,13 @@ public class Camunda8ClientProducer {
   public Camunda8ClientFactoryRegistry camunda8ClientFactoryRegistry(
       final MigrationAdapterProperties properties) {
 
-    final var overlay = ConfigProvider
+    final var config = ConfigProvider
         .getConfig()
-        .unwrap(SmallRyeConfig.class)
-        .getConfigMapping(VanillaBpCamunda8Properties.class);
-    // the keys which hold a time are bound as text. Every one which is no ISO-8601 duration is
-    // reported here, before anything reads it as a duration
-    Camunda8TimesWrittenAsIsoDurations.check(overlay);
+        .unwrap(SmallRyeConfig.class);
+    final var overlay = config.getConfigMapping(VanillaBpCamunda8Properties.class);
+    // the keys which hold a time are bound as text. Every one which is empty or no ISO-8601
+    // duration is reported here, before anything reads it as a duration
+    Camunda8TimesWrittenAsIsoDurations.check(overlay, config);
 
     final Map<String, Camunda8AdapterConfiguration> configurations = new HashMap<>();
     properties

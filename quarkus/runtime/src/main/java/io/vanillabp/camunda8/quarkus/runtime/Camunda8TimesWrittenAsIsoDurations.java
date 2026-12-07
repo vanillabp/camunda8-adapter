@@ -5,7 +5,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiConsumer;
+import java.util.function.UnaryOperator;
 
+import io.smallrye.config.SmallRyeConfig;
 import io.vanillabp.camunda8.client.Camunda8TimeKeys;
 import io.vanillabp.integration.adapter.migration.config.IsoDuration;
 
@@ -28,23 +30,41 @@ final class Camunda8TimesWrittenAsIsoDurations {
 
   private final List<String> problems = new ArrayList<>();
 
-  private Camunda8TimesWrittenAsIsoDurations() {
+  private final UnaryOperator<String> writtenValueOf;
+
+  private Camunda8TimesWrittenAsIsoDurations(
+      final UnaryOperator<String> writtenValueOf) {
+
+    this.writtenValueOf = writtenValueOf;
+
   }
 
   /**
-   * Ends the start if a key of this adapter which holds a time is not written as an ISO-8601
-   * duration.
+   * Ends the start if a key of this adapter which holds a time is empty or not written as an
+   * ISO-8601 duration.
+   * <p>
+   * SmallRye drops an empty value: the mapping holds an empty Optional, as if the key were not
+   * written, and the default would win without a word. Spring Boot hands the empty text over,
+   * and the start ends. So for a key which the mapping holds no text for, this check asks the
+   * configuration for the value as it was written. An empty value in a properties file, in a
+   * YAML file (<code>key: ""</code>) and in an environment variable is seen that way. A YAML
+   * key without any value (<code>key:</code>) is no value to SmallRye at all, so it counts as
+   * not written.
    *
    * @param overlay What SmallRye bound below <code>vanillabp</code> for this adapter
+   * @param config The configuration which bound it
    * @throws IllegalStateException Naming every such key and what to write instead
    */
   static void check(
-      final VanillaBpCamunda8Properties overlay) {
+      final VanillaBpCamunda8Properties overlay,
+      final SmallRyeConfig config) {
 
     if (overlay == null) {
       return;
     }
-    final var check = new Camunda8TimesWrittenAsIsoDurations();
+    final var check = new Camunda8TimesWrittenAsIsoDurations(key -> config
+        .getConfigValue(key)
+        .getRawValue());
     eachOf(PREFIX
         + ".adapters", overlay.adapters(), check::adapter);
     eachOf(PREFIX
@@ -121,11 +141,15 @@ final class Camunda8TimesWrittenAsIsoDurations {
       final String lastStep,
       final Optional<String> text) {
 
-    if ((text == null) || text.isEmpty()) {
+    final var key = "%s.%s".formatted(section, lastStep);
+    final var written = (text != null) && text.isPresent()
+        ? text.get()
+        : writtenValueOf.apply(key);
+    if (written == null) {
       return;
     }
     Camunda8TimeKeys
-        .whatIsWrongWith("%s.%s".formatted(section, lastStep), lastStep, text.get())
+        .whatIsWrongWith(key, lastStep, written)
         .ifPresent(problems::add);
 
   }

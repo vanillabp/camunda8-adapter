@@ -96,6 +96,41 @@ public class Camunda8TimesNotWrittenAsIsoDurationsEndTheStartTest {
 
   }
 
+  @Test
+  @DisplayName("an empty time ends the start and names the default which removing the key keeps")
+  public void emptyTimesEndTheStart() {
+
+    final var message = whatTheStartSays(
+        "vanillabp.adapters.c8.job-timeout=",
+        "vanillabp.adapters.c8.health-timeout=",
+        "vanillabp.adapters.c8.poll-interval=",
+        WORKFLOW_LEVEL
+            + ".job-timeout=");
+
+    assertTrue(
+        message.contains(
+            "'vanillabp.adapters.c8.job-timeout' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key "
+                + "to keep the default 'PT5M'."),
+        message);
+    assertTrue(
+        message.contains(
+            "'vanillabp.adapters.c8.health-timeout' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the "
+                + "key to keep the default 'PT2S'."),
+        message);
+    // the client's default applies, which the adapter does not name
+    assertTrue(
+        message.contains(
+            "'vanillabp.adapters.c8.poll-interval' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key."),
+        message);
+    // the key takes the value of the wider level
+    assertTrue(
+        message.contains("'"
+            + WORKFLOW_LEVEL
+            + ".job-timeout' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key."),
+        message);
+
+  }
+
   private static String whatTheStartSays(
       final String... properties) {
 

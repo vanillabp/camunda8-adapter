@@ -4931,6 +4931,17 @@ a time which does not fit into a `long` of milliseconds.
 The removed key `async-task-timeout` is left alone. It is read only to end the start with a message
 which names its new name.
 
+An empty value, or one of blanks only, is refused at every one of these keys, on both platforms, in
+the platform's words. Somebody who clears a value may expect to switch something off, and would get
+the default instead. Where the key has a default in the adapter section `vanillabp.adapters.<id>`,
+the message names it: "'vanillabp.adapters.c8.job-timeout' is empty. Write an ISO-8601 duration
+such as 'PT5S', or remove the key to keep the default 'PT5M'." `job-timeout`, `retry-backoff`,
+`async-task-lock-renewal`, `shutdown-grace`, `health-timeout`, `startup-wait`, both visibility
+timeouts and `request-timeout` have such a default. Where the client's default applies
+(`poll-interval`, `stream-timeout`, `keep-alive` and the `auth` timeouts), and at a workflow module, a
+workflow or a task, where a key takes the value of the wider level, the message ends with "or remove
+the key." `Camunda8TimeKeys` holds the defaults and passes them to `IsoDuration` of the platform.
+
 **How each platform reads the text.** The getters of `Camunda8AdapterConfiguration` keep their type
 `Duration`, so nothing which reads the configuration changes.
 
@@ -4943,7 +4954,13 @@ which names its new name.
   as read.
 - Quarkus: the overlay mapping binds these keys as `String`, so SmallRye converts nothing. The
   producer of the client registry walks the mapping and checks every value before anything parses
-  it.
+  it. SmallRye drops an empty value, and the mapping then holds an empty Optional as for a key
+  nobody wrote. So for such a key the walk asks the configuration for the value as it was written,
+  `getConfigValue(key).getRawValue()`. It is the empty text for an empty value in a properties file,
+  for `""` in YAML and for an empty environment variable, and `null` for a key nobody wrote. A YAML
+  key without any value (`key:`) is no value to SmallRye at all, so Quarkus treats it as not written.
+  No key of the overlay has a `@WithDefault`, because SmallRye would refuse an empty value of such a
+  key in words of its own.
 
 `Camunda8TimeKeys` in the core holds the list of keys and their lowest values for both platforms. A
 new key of this adapter which holds a time goes there, and its overlay field on Quarkus is a
@@ -4960,5 +4977,5 @@ why a patch release may do it.
 - `README.md`, the section "A key which holds a time takes an ISO-8601 duration"
 - tests: `Camunda8TimeKeysTest` (core), `Camunda8TimesNotWrittenAsIsoDurationsEndTheStartTest` and
   `Camunda8TimesWrittenAsIsoDurationsTest` (Spring Boot), `Camunda8TimesNotWrittenAsIsoDurationsEndTheStartTest`
-  (Quarkus)
+  and `Camunda8EmptyTimesEndTheStartTest` (Quarkus)
 

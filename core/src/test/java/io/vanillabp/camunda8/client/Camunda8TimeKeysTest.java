@@ -3,7 +3,9 @@ package io.vanillabp.camunda8.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -71,6 +73,55 @@ public class Camunda8TimeKeysTest {
             .whatIsWrongWith("vanillabp.adapters.c8.job-timeout", "job-timeout", "PT0.001S")
             .isEmpty(),
         "one millisecond is the shortest time accepted");
+
+  }
+
+  @Test
+  @DisplayName("an empty time names the default of the adapter section, and only there")
+  public void anEmptyTimeNamesTheDefaultOfTheAdapterSection() {
+
+    final var defaults = Map
+        .of(
+            "job-timeout", "PT5M",
+            "retry-backoff", "PT10S",
+            "async-task-lock-renewal", "PT1H",
+            "shutdown-grace", "PT20S",
+            "health-timeout", "PT2S",
+            "startup-wait", "PT10M",
+            "workflow-visibility-timeout", "PT10S",
+            "ended-workflow-visibility-timeout", "PT3S",
+            "request-timeout", "PT10S");
+    defaults
+        .forEach((
+            lastStep,
+            theDefault) -> assertEquals(
+                "'vanillabp.adapters.c8.%s' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default '%s'."
+                    .formatted(lastStep, theDefault),
+                Camunda8TimeKeys
+                    .whatIsWrongWith("vanillabp.adapters.c8."
+                        + lastStep, lastStep, "")
+                    .orElseThrow()));
+    assertEquals(Duration.ofMinutes(5), Camunda8TimeKeys
+        .defaultOf("vanillabp.adapters.\"c8.eu\".job-timeout", "job-timeout")
+        .orElseThrow(), "an id with a dot, written in quotes");
+
+    // the client's default applies to these, and a wider level to the scoped keys
+    for (final var key : List
+        .of(
+            "vanillabp.adapters.c8.poll-interval",
+            "vanillabp.adapters.c8.stream-timeout",
+            "vanillabp.adapters.c8.keep-alive",
+            "vanillabp.adapters.c8.auth.connect-timeout",
+            "vanillabp.adapters.c8.auth.read-timeout",
+            "vanillabp.workflow-modules.m.adapters.c8.job-timeout",
+            "vanillabp.workflow-modules.m.workflows.W.tasks.t.adapters.c8.retry-backoff")) {
+      final var lastStep = key.substring(key.lastIndexOf('.') + 1);
+      assertEquals(
+          "'%s' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key.".formatted(key),
+          Camunda8TimeKeys
+              .whatIsWrongWith(key, lastStep, " ")
+              .orElseThrow());
+    }
 
   }
 

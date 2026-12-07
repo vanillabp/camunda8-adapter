@@ -731,6 +731,20 @@ and so is a time which does not fit into a `long` of milliseconds.
 | `stream-timeout`, `keep-alive`              | adapter                         | `PT0.001S`, the client refuses zero                 |
 | `auth.connect-timeout`, `auth.read-timeout` | adapter                         | `PT0.001S`, the client refuses zero                 |
 
+An empty value ends the start too, on both platforms. Somebody who clears a value may expect to
+switch something off, and would get the default instead. The message tells them to remove the key,
+and names the default they then get where the adapter section has one:
+
+```
+'vanillabp.adapters.c8.job-timeout' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'PT5M'.
+```
+
+Where the client's default applies (`poll-interval`, `stream-timeout`, `keep-alive` and the `auth`
+timeouts), or a key at a workflow module, a workflow or a task takes the value of a wider level, the
+message ends with "or remove the key." On Quarkus, SmallRye drops an empty value, so the check asks
+the configuration for the value as it was written. A YAML key without any value (`key:`) is no
+value to SmallRye at all, and Quarkus treats it as not written.
+
 The platform's own keys follow the same rule, and its messages use the same words. Decision 113 in
 [`DECISIONS.md`](./DECISIONS.md) explains why.
 

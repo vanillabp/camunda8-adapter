@@ -1,8 +1,11 @@
 package io.vanillabp.camunda8.client;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 
+import io.vanillabp.camunda8.wiring.Camunda8JobTimeoutResolver;
+import io.vanillabp.camunda8.wiring.Camunda8RetryBackoffResolver;
 import io.vanillabp.integration.adapter.migration.config.IsoDuration;
 
 /**
@@ -60,6 +63,27 @@ public final class Camunda8TimeKeys {
           Map.entry("connect-timeout", IsoDuration.Lowest.ONE_MILLISECOND),
           Map.entry("read-timeout", IsoDuration.Lowest.ONE_MILLISECOND));
 
+  /**
+   * The default of every key which has one of this adapter, by its last step. Only the adapter
+   * section <code>vanillabp.adapters.&lt;id&gt;</code> has these defaults. At a workflow module,
+   * a workflow or a task, a key takes the value of the wider level instead. The keys the adapter
+   * passes on to the client are not here, because the client's default applies to them.
+   */
+  private static final Map<String, Duration> DEFAULTS_OF_THE_ADAPTER_SECTION = Map
+      .ofEntries(
+          Map.entry("job-timeout", Camunda8JobTimeoutResolver.DEFAULT_JOB_TIMEOUT),
+          Map.entry("retry-backoff", Camunda8RetryBackoffResolver.DEFAULT_RETRY_BACKOFF),
+          Map.entry("async-task-lock-renewal", Camunda8AdapterConfiguration.DEFAULT_ASYNC_TASK_LOCK_RENEWAL),
+          Map.entry("shutdown-grace", Camunda8AdapterConfiguration.DEFAULT_SHUTDOWN_GRACE),
+          Map.entry("health-timeout", Camunda8AdapterConfiguration.DEFAULT_HEALTH_TIMEOUT),
+          Map.entry("startup-wait", Camunda8AdapterConfiguration.DEFAULT_STARTUP_WAIT),
+          Map.entry("workflow-visibility-timeout", Camunda8AdapterConfiguration.DEFAULT_WORKFLOW_VISIBILITY_TIMEOUT),
+          Map.entry("ended-workflow-visibility-timeout",
+              Camunda8AdapterConfiguration.DEFAULT_ENDED_WORKFLOW_VISIBILITY_TIMEOUT),
+          Map.entry("request-timeout", Camunda8AdapterConfiguration.DEFAULT_REQUEST_TIMEOUT));
+
+  private static final String ADAPTER_SECTIONS = "vanillabp.adapters.";
+
   private Camunda8TimeKeys() {
     // static helper
   }
@@ -91,7 +115,45 @@ public final class Camunda8TimeKeys {
       final String lastStep,
       final String text) {
 
-    return lowestOf(lastStep).flatMap(lowest -> IsoDuration.whatIsWrongWith(key, text, lowest));
+    return lowestOf(lastStep)
+        .flatMap(lowest -> IsoDuration.whatIsWrongWith(key, text, lowest, defaultOf(key, lastStep).orElse(null)));
+
+  }
+
+  /**
+   * The value a key of this adapter which holds a time has when it is not written. The message
+   * about an empty value names it.
+   *
+   * @param key The full name of the key, as the developer writes it
+   * @param lastStep The last step of the key in its dashed form
+   * @return The default, empty if the key takes the value of a wider level or the client's
+   *         default
+   */
+  public static Optional<Duration> defaultOf(
+      final String key,
+      final String lastStep) {
+
+    if (!isInAnAdapterSection(key, lastStep)) {
+      return Optional.empty();
+    }
+    return Optional.ofNullable(DEFAULTS_OF_THE_ADAPTER_SECTION.get(lastStep));
+
+  }
+
+  /**
+   * Whether the key stands right in <code>vanillabp.adapters.&lt;id&gt;</code>, and not in one
+   * of its sections such as <code>auth</code>. An id which contains a dot is written in quotes.
+   */
+  private static boolean isInAnAdapterSection(
+      final String key,
+      final String lastStep) {
+
+    if (!key.startsWith(ADAPTER_SECTIONS) || !key.endsWith("."
+        + lastStep)) {
+      return false;
+    }
+    final var id = key.substring(ADAPTER_SECTIONS.length(), key.length() - lastStep.length() - 1);
+    return (id.startsWith("\"") && id.endsWith("\"") && (id.length() > 1)) || (!id.isEmpty() && !id.contains("."));
 
   }
 
