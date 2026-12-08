@@ -310,6 +310,7 @@ public class Camunda8JobTimeoutOverlayTest {
             .adapters()
             .get("c8")
             .asyncTaskLockRenewal()
+            .map(Duration::parse)
             .orElseThrow());
     // and so is the grace a shutdown grants its handlers
     Assertions.assertEquals(
@@ -318,6 +319,7 @@ public class Camunda8JobTimeoutOverlayTest {
             .adapters()
             .get("c8")
             .shutdownGrace()
+            .map(Duration::parse)
             .orElseThrow());
     Assertions.assertEquals(
         Duration.ofSeconds(5),
@@ -336,6 +338,7 @@ public class Camunda8JobTimeoutOverlayTest {
             .adapters()
             .get("c8")
             .startupWait()
+            .map(Duration::parse)
             .orElseThrow());
     Assertions.assertEquals(
         Duration.ofSeconds(30),
@@ -351,6 +354,21 @@ public class Camunda8JobTimeoutOverlayTest {
   }
 
 
+  /**
+   * What the adapter id built its client from. The keys which hold a time are bound as text and
+   * read into this configuration.
+   */
+  private static io.vanillabp.camunda8.client.Camunda8AdapterConfiguration configurationOfC8() {
+
+    return Arc
+        .container()
+        .instance(Camunda8ClientFactoryRegistry.class)
+        .get()
+        .getFactory("c8")
+        .getConfiguration();
+
+  }
+
   @Test
   public void everyWorkerAndClientKeyIsBoundAndReachesTheClient() {
 
@@ -359,12 +377,12 @@ public class Camunda8JobTimeoutOverlayTest {
     Assertions.assertEquals("virtual", keys.workerThreads().orElseThrow());
     Assertions.assertEquals(6, keys.workerThreadsBound().orElseThrow());
     Assertions.assertEquals(24, keys.maxJobsActive().orElseThrow());
-    Assertions.assertEquals(Duration.ofMillis(250), keys.pollInterval().orElseThrow());
-    Assertions.assertEquals(Duration.ofSeconds(20), keys.requestTimeout().orElseThrow());
+    Assertions.assertEquals(Duration.ofMillis(250), configurationOfC8().getPollInterval());
+    Assertions.assertEquals(Duration.ofSeconds(20), configurationOfC8().getRequestTimeout());
     Assertions.assertTrue(keys.streamEnabled().orElseThrow());
-    Assertions.assertEquals(Duration.ofMinutes(30), keys.streamTimeout().orElseThrow());
+    Assertions.assertEquals(Duration.ofMinutes(30), configurationOfC8().getStreamTimeout());
     Assertions.assertEquals(8388608, keys.maxMessageSize().orElseThrow());
-    Assertions.assertEquals(Duration.ofSeconds(30), keys.keepAlive().orElseThrow());
+    Assertions.assertEquals(Duration.ofSeconds(30), configurationOfC8().getKeepAlive());
     Assertions.assertEquals(64, keys.maxHttpConnections().orElseThrow());
     Assertions.assertEquals("gateway.internal", keys.overrideAuthority().orElseThrow());
     Assertions

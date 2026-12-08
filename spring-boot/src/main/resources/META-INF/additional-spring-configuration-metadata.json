@@ -95,12 +95,12 @@
     {
       "name": "vanillabp.adapters.camunda8.auth.connect-timeout",
       "type": "java.time.Duration",
-      "description": "How long connecting to the authorization server may take. Default: the client's 5 seconds."
+      "description": "How long connecting to the authorization server may take. Default: the client's 5 seconds. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
       "name": "vanillabp.adapters.camunda8.auth.read-timeout",
       "type": "java.time.Duration",
-      "description": "How long reading the token response may take. Default: the client's 5 seconds."
+      "description": "How long reading the token response may take. Default: the client's 5 seconds. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
       "name": "vanillabp.adapters.camunda8.auth.keystore-path",
@@ -195,12 +195,12 @@
     {
       "name": "vanillabp.adapters.camunda8.job-timeout",
       "type": "java.time.Duration",
-      "description": "How long a job stays locked for the worker which took it. It is also read per workflow module, per workflow and per task, and the most specific value wins: 'vanillabp.workflow-modules.<module>.workflows.<workflow>.tasks.<task-definition>.adapters.<id>.job-timeout'. Default: 5 minutes."
+      "description": "How long a job stays locked for the worker which took it. It is also read per workflow module, per workflow and per task, and the most specific value wins: 'vanillabp.workflow-modules.<module>.workflows.<workflow>.tasks.<task-definition>.adapters.<id>.job-timeout'. Default: 5 minutes. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
       "name": "vanillabp.adapters.camunda8.retry-backoff",
       "type": "java.time.Duration",
-      "description": "How long the cluster waits before it hands out a failed job again. It is also read per workflow module, per workflow and per task, and the most specific value wins: 'vanillabp.workflow-modules.<module>.workflows.<workflow>.tasks.<task-definition>.adapters.<id>.retry-backoff'. Default: 10 seconds."
+      "description": "How long the cluster waits before it hands out a failed job again. It is also read per workflow module, per workflow and per task, and the most specific value wins: 'vanillabp.workflow-modules.<module>.workflows.<workflow>.tasks.<task-definition>.adapters.<id>.retry-backoff'. Default: 10 seconds. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
       "name": "vanillabp.adapters.camunda8.report-errors-as-stack-trace",
@@ -242,8 +242,8 @@
     {
       "name": "vanillabp.adapters.camunda8.async-task-lock-renewal",
       "type": "java.time.Duration",
-      "description": "How long the lock of a job is extended which a @TaskId handler left open. It also sets how often the lock is renewed. Keep it well below 'vanillabp.delivery.retention'.",
-      "defaultValue": "1h"
+      "description": "How long the lock of a job is extended which a @TaskId handler left open. It also sets how often the lock is renewed. Keep it well below 'vanillabp.delivery.retention'. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "defaultValue": "PT1H"
     },
     {
       "name": "vanillabp.adapters.camunda8.async-task-max-age-action",
@@ -265,20 +265,20 @@
     {
       "name": "vanillabp.adapters.camunda8.shutdown-grace",
       "type": "java.time.Duration",
-      "description": "How long the shutdown of this adapter waits for the handlers which are still running. It is the budget of the whole shutdown, not of one workflow module.",
-      "defaultValue": "20s"
+      "description": "How long the shutdown of this adapter waits for the handlers which are still running. It is the budget of the whole shutdown, not of one workflow module. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "defaultValue": "PT20S"
     },
     {
       "name": "vanillabp.adapters.camunda8.health-timeout",
       "type": "java.time.Duration",
-      "description": "How long the health check waits for the cluster to answer. '0s' switches the check off, and the health then reports UNKNOWN.",
-      "defaultValue": "2s"
+      "description": "How long the health check waits for the cluster to answer. 'PT0S' switches the check off, and the health then reports UNKNOWN. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "defaultValue": "PT2S"
     },
     {
       "name": "vanillabp.adapters.camunda8.startup-wait",
       "type": "java.time.Duration",
-      "description": "How long the start waits for its cluster to answer. '0s' switches the waiting off.",
-      "defaultValue": "10m"
+      "description": "How long the start waits for its cluster to answer. 'PT0S' switches the waiting off. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup.",
+      "defaultValue": "PT10M"
     },
     {
       "name": "vanillabp.adapters.camunda8.worker-threads",
@@ -298,12 +298,12 @@
     {
       "name": "vanillabp.adapters.camunda8.poll-interval",
       "type": "java.time.Duration",
-      "description": "How long a worker waits between two activation requests. Default: the client's 100 milliseconds."
+      "description": "How long a worker waits between two activation requests. Default: the client's 100 milliseconds. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
       "name": "vanillabp.adapters.camunda8.request-timeout",
       "type": "java.time.Duration",
-      "description": "How long a request to the cluster may take. For an activation request it is also the long-polling window. Default: the client's 10 seconds."
+      "description": "How long a request to the cluster may take. For an activation request it is also the long-polling window. Default: the client's 10 seconds. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
       "name": "vanillabp.adapters.camunda8.stream-enabled",
@@ -313,7 +313,7 @@
     {
       "name": "vanillabp.adapters.camunda8.stream-timeout",
       "type": "java.time.Duration",
-      "description": "How long a job stream stays open before the client opens it again. Only used with 'stream-enabled'. Default: the client's."
+      "description": "How long a job stream stays open before the client opens it again. Only used with 'stream-enabled'. Default: the client's. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
       "name": "vanillabp.adapters.camunda8.max-message-size",
@@ -323,7 +323,7 @@
     {
       "name": "vanillabp.adapters.camunda8.keep-alive",
       "type": "java.time.Duration",
-      "description": "The keep-alive interval of the client's connections. Default: the client's."
+      "description": "The keep-alive interval of the client's connections. Default: the client's. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
       "name": "vanillabp.adapters.camunda8.max-http-connections",
@@ -338,12 +338,12 @@
     {
       "name": "vanillabp.adapters.camunda8.workflow-visibility-timeout",
       "type": "java.time.Duration",
-      "description": "How long a workflow of this cluster may stay invisible to the query API after it started. Raise it for a slow exporter, '0s' switches the waiting off. Default: 10 seconds."
+      "description": "How long a workflow of this cluster may stay invisible to the query API after it started. Raise it for a slow exporter, 'PT0S' switches the waiting off. Default: 10 seconds. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
       "name": "vanillabp.adapters.camunda8.ended-workflow-visibility-timeout",
       "type": "java.time.Duration",
-      "description": "The same window for a workflow the engine has already forgotten, where only its end has to reach the query API. '0s' answers at once. Default: 3 seconds."
+      "description": "The same window for a workflow the engine has already forgotten, where only its end has to reach the query API. 'PT0S' answers at once. Default: 3 seconds. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
       "name": "vanillabp.adapters.camunda8.aggregate-id-as-business-id",

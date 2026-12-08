@@ -356,6 +356,13 @@ key in a form which cannot be taken apart again without guessing. On Quarkus suc
 the start, with the message of Quarkus, which names the key but not what became of it. On Spring
 Boot it is ignored.
 
+The keys which hold a time (`job-timeout`, `retry-backoff`, `poll-interval`, `request-timeout` and
+`stream-timeout`, and the keys which are new in 2.0) take an ISO-8601 duration only, such as
+`PT5M`. Version 1 left the value to Spring Boot, which also read `300000` as milliseconds and `5m`
+as five minutes. Such a value now ends the start. The message names the key and the ISO form to
+write, for example `PT5M` for `5m`, so you can copy it from there. A value which already is an
+ISO-8601 duration needs nothing.
+
 ### `report-errors-as-stack-trace` writes the causes first
 
 Version 1.9.1 added `report-errors-as-stack-trace`. With `true`, the incident of a failed job

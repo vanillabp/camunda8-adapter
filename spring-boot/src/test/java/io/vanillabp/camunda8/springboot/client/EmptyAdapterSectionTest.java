@@ -2,6 +2,7 @@ package io.vanillabp.camunda8.springboot.client;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Set;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -210,12 +211,13 @@ public class EmptyAdapterSectionTest {
                   .getConfiguration()
                   .getRestAddress()
                   .toString());
-          // the platform's advisor keeps the keys of empty sections, the adapter brings none of its own
+          // the platform's advisor keeps the keys of empty sections. The adapter brings only the one
+          // which reads its keys which hold a time
           Assertions.assertEquals(
-              1,
+              Set.of("vanillaBpEmptySectionsKeepTheirKeys", "camunda8TimesWrittenAsIsoDurations"),
               context
                   .getBeansOfType(ConfigurationPropertiesBindHandlerAdvisor.class)
-                  .size());
+                  .keySet());
 
         });
 

@@ -23,6 +23,7 @@ import io.vanillabp.camunda8.wiring.Camunda8FetchVariables;
 import io.vanillabp.camunda8.wiring.Camunda8JobTimeoutResolver;
 import io.vanillabp.camunda8.wiring.Camunda8Listeners;
 import io.vanillabp.camunda8.wiring.Camunda8RetryBackoffResolver;
+import io.vanillabp.integration.adapter.migration.config.IsoDuration;
 
 /**
  * The Camunda 8 adapter's OVERLAY of the shared <code>vanillabp.*</code> configuration
@@ -133,6 +134,7 @@ public interface VanillaBpCamunda8Properties {
     final var scoped = scopedKeysMostSpecificFirst(workflowModuleId, bpmnProcessId, taskDefinition, adapterId)
         .map(Camunda8ScopedKeys::jobTimeout)
         .flatMap(Optional::stream)
+        .map(IsoDuration::parse)
         .findFirst();
     if (scoped.isPresent()) {
       return scoped.get();
@@ -141,6 +143,7 @@ public interface VanillaBpCamunda8Properties {
     return adapter != null
         ? adapter
             .jobTimeout()
+            .map(IsoDuration::parse)
             .orElse(Camunda8JobTimeoutResolver.DEFAULT_JOB_TIMEOUT)
         : Camunda8JobTimeoutResolver.DEFAULT_JOB_TIMEOUT;
 
@@ -224,11 +227,12 @@ public interface VanillaBpCamunda8Properties {
     final var perTask = taskLevelKeys(workflowModuleId, bpmnProcessId, taskDefinition, adapterId);
     if ((perTask != null) && perTask.retryBackoff().isPresent()) {
       return new Camunda8RetryBackoffResolver.Configured(
-          perTask.retryBackoff().get(), true);
+          IsoDuration.parse(perTask.retryBackoff().get()), true);
     }
     final var scoped = scopedKeysMostSpecificFirst(workflowModuleId, bpmnProcessId, taskDefinition, adapterId)
         .map(Camunda8ScopedKeys::retryBackoff)
         .flatMap(Optional::stream)
+        .map(IsoDuration::parse)
         .findFirst();
     if (scoped.isPresent()) {
       return new Camunda8RetryBackoffResolver.Configured(scoped.get(), false);
@@ -238,6 +242,7 @@ public interface VanillaBpCamunda8Properties {
         adapter != null
             ? adapter
                 .retryBackoff()
+                .map(IsoDuration::parse)
                 .orElse(Camunda8RetryBackoffResolver.DEFAULT_RETRY_BACKOFF)
             : Camunda8RetryBackoffResolver.DEFAULT_RETRY_BACKOFF, false);
 
@@ -650,19 +655,23 @@ public interface VanillaBpCamunda8Properties {
     /**
      * The worker's job timeout (how long a job stays locked). This is the adapter level of
      * the resolution where the most specific level wins.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The job timeout
+     * @return The job timeout as written, checked before it is read
      */
-    Optional<Duration> jobTimeout();
+    Optional<String> jobTimeout();
 
     /**
      * How long the cluster waits before it hands a FAILED job out again. This is the
      * adapter level of the resolution where the most specific level wins. Default: ten
      * seconds.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The backoff of a failed job
+     * @return The backoff of a failed job as written, checked before it is read
      */
-    Optional<Duration> retryBackoff();
+    Optional<String> retryBackoff();
 
     /**
      * Whether the incident of a failed job carries the whole stack trace. This is the
@@ -685,10 +694,12 @@ public interface VanillaBpCamunda8Properties {
     /**
      * The window the lock of a job left open by a <code>&#64;TaskId</code> handler is
      * renewed in.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The renewal window
+     * @return The renewal window as written, checked before it is read
      */
-    Optional<Duration> asyncTaskLockRenewal();
+    Optional<String> asyncTaskLockRenewal();
 
     /**
      * The key which used to carry a dormancy horizon of days. It is bound only so the boot
@@ -702,26 +713,32 @@ public interface VanillaBpCamunda8Properties {
      * How long the shutdown of a workflow module waits for the handlers this adapter still
      * runs. After that the client is closed, even if they still run. Default: 20
      * seconds.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The grace period
+     * @return The grace period as written, checked before it is read
      */
-    Optional<Duration> shutdownGrace();
+    Optional<String> shutdownGrace();
 
     /**
      * How long the health check waits for the cluster to answer its topology request.
      * <code>PT0S</code> switches the check off.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The timeout
+     * @return The timeout as written, checked before it is read
      */
-    Optional<Duration> healthTimeout();
+    Optional<String> healthTimeout();
 
     /**
      * How long the start waits for a cluster which does not answer yet. <code>PT0S</code>
      * switches the waiting off. Default: ten minutes.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The wait
+     * @return The wait as written, checked before it is read
      */
-    Optional<Duration> startupWait();
+    Optional<String> startupWait();
 
     /**
      * What this adapter does with a task the core reports as older than
@@ -735,19 +752,23 @@ public interface VanillaBpCamunda8Properties {
      * How long a workflow this cluster holds may stay invisible to the query API which the
      * awareness probe searches. The exporter which feeds that API runs behind the engine.
      * Zero switches the waiting off. Default: 10 seconds.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The visibility window
+     * @return The visibility window as written, checked before it is read
      */
-    Optional<Duration> workflowVisibilityTimeout();
+    Optional<String> workflowVisibilityTimeout();
 
     /**
      * The same window for a workflow the engine no longer holds. In this case only the END
      * of the workflow is still on its way into the read model. Zero switches the waiting
      * off. Default: 3 seconds.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The visibility window of an ended workflow
+     * @return The visibility window of an ended workflow as written, checked before it is read
      */
-    Optional<Duration> endedWorkflowVisibilityTimeout();
+    Optional<String> endedWorkflowVisibilityTimeout();
 
     /**
      * Whether the jobs this adapter holds from the activation to the answer are activated
@@ -804,18 +825,22 @@ public interface VanillaBpCamunda8Properties {
     /**
      * How long a worker waits between two activation requests. Default: the client's
      * 100 milliseconds.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The poll interval
+     * @return The poll interval as written, checked before it is read
      */
-    Optional<Duration> pollInterval();
+    Optional<String> pollInterval();
 
     /**
      * How long a request to the cluster may take. For an activation request this is also
      * the long-polling window. Default: the client's 10 seconds.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The request timeout
+     * @return The request timeout as written, checked before it is read
      */
-    Optional<Duration> requestTimeout();
+    Optional<String> requestTimeout();
 
     /**
      * Whether the cluster pushes jobs to the workers instead of only answering their
@@ -828,10 +853,12 @@ public interface VanillaBpCamunda8Properties {
     /**
      * How long a job stream stays open before the client re-opens it. Default: the
      * client's.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The stream timeout
+     * @return The stream timeout as written, checked before it is read
      */
-    Optional<Duration> streamTimeout();
+    Optional<String> streamTimeout();
 
     /**
      * The client's maximum inbound message size in bytes. Default: the client's.
@@ -842,10 +869,12 @@ public interface VanillaBpCamunda8Properties {
 
     /**
      * The keep-alive interval of the client's connections. Default: the client's.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The keep-alive interval
+     * @return The keep-alive interval as written, checked before it is read
      */
-    Optional<Duration> keepAlive();
+    Optional<String> keepAlive();
 
     /**
      * How many HTTP connections the REST transport may open. Default: the client's.
@@ -952,17 +981,21 @@ public interface VanillaBpCamunda8Properties {
     /**
      * How long connecting to the authorization server may take. Default: the client's 5
      * seconds.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The connect timeout
+     * @return The connect timeout as written, checked before it is read
      */
-    Optional<Duration> connectTimeout();
+    Optional<String> connectTimeout();
 
     /**
      * How long reading the token response may take. Default: the client's 5 seconds.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The read timeout
+     * @return The read timeout as written, checked before it is read
      */
-    Optional<Duration> readTimeout();
+    Optional<String> readTimeout();
 
     /**
      * The keystore holding the client certificate the AUTHORIZATION SERVER asks for.
@@ -1110,17 +1143,21 @@ public interface VanillaBpCamunda8Properties {
 
     /**
      * The worker's job timeout (lock duration) at this level.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The job timeout
+     * @return The job timeout as written, checked before it is read
      */
-    Optional<Duration> jobTimeout();
+    Optional<String> jobTimeout();
 
     /**
      * How long the cluster waits before it hands a FAILED job out again, at this level.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
      *
-     * @return The backoff of a failed job
+     * @return The backoff of a failed job as written, checked before it is read
      */
-    Optional<Duration> retryBackoff();
+    Optional<String> retryBackoff();
 
     /**
      * Whether the incident of a failed job carries the whole stack trace, at this level. It

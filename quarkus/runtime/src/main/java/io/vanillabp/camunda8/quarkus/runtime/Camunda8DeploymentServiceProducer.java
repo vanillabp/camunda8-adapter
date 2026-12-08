@@ -11,6 +11,7 @@ import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.deployment.Camunda8DeploymentService;
 import io.vanillabp.camunda8.observability.Camunda8Metrics;
 import io.vanillabp.camunda8.wiring.Camunda8JobTimeoutResolver;
+import io.vanillabp.integration.adapter.migration.config.IsoDuration;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
 import io.vanillabp.integration.adapter.migration.workflowtask.WorkflowTaskRegistry;
 import io.vanillabp.integration.adapter.spi.AdapterDeploymentService;
@@ -109,6 +110,8 @@ public class Camunda8DeploymentServiceProducer {
           final var asyncTaskLockRenewal = adapterKeys != null
               ? adapterKeys
                   .asyncTaskLockRenewal()
+                  // the registry this producer depends on has checked the text already
+                  .map(IsoDuration::parse)
                   .orElse(Camunda8AdapterConfiguration.DEFAULT_ASYNC_TASK_LOCK_RENEWAL)
               : Camunda8AdapterConfiguration.DEFAULT_ASYNC_TASK_LOCK_RENEWAL;
           final var clientFactory = clientFactoryRegistry.getFactory(adapterId);

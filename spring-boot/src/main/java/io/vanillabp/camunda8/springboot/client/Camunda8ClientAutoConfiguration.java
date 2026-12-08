@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -48,6 +49,8 @@ import lombok.extern.slf4j.Slf4j;
  * <li>The clients of completely configured adapters are built eagerly.</li>
  * <li>A key of version 1 which this version does not read ends the boot
  * ({@link Camunda8VersionOneKeys}).</li>
+ * <li>A key which holds a time and is not written as an ISO-8601 duration ends the boot
+ * ({@link Camunda8TimesWrittenAsIsoDurations}).</li>
  * <li>An <code>allow-connectors</code> or <code>allow-listeners</code> at task level ends the boot,
  * because nothing reads it there.</li>
  * </ul>
@@ -66,6 +69,21 @@ public class Camunda8ClientAutoConfiguration {
   }
 
   /**
+   * Reads the keys of this adapter which hold a time as text while the overlay is bound. It is
+   * static, so Spring Boot can use it before this configuration class exists.
+   *
+   * @param environment Where the values of the keys are found
+   * @return The advisor, which the registry asks for what it found
+   */
+  @Bean
+  public static Camunda8TimesWrittenAsIsoDurations camunda8TimesWrittenAsIsoDurations(
+      final Environment environment) {
+
+    return new Camunda8TimesWrittenAsIsoDurations(environment);
+
+  }
+
+  /**
    * Builds the one registry of this application, with a client factory per configured adapter id
    * of type <code>camunda8</code>. The ids come from the platform's own properties, and the
    * adapter's overlay is read per id.
@@ -75,13 +93,16 @@ public class Camunda8ClientAutoConfiguration {
    * @param overlay The adapter's own view of the same tree
    * @param environment Where the keys of version 1 are looked for, which this version does
    *          not read and which therefore end the boot
+   * @param timesWrittenAsIsoDurations What the binding of the overlay found about the keys
+   *          which hold a time
    * @return The registry, with every completely configured client already built
    */
   @Bean(destroyMethod = "close")
   public Camunda8ClientFactoryRegistry camunda8ClientFactoryRegistry(
       final VanillaBpConfigurationProperties coreProperties,
       final VanillaBpCamunda8Properties overlay,
-      final Environment environment) {
+      final Environment environment,
+      final ObjectProvider<Camunda8TimesWrittenAsIsoDurations> timesWrittenAsIsoDurations) {
 
     final var adapterIds = coreProperties
         .adapterTypes()
@@ -93,6 +114,9 @@ public class Camunda8ClientAutoConfiguration {
     // a key of version 1 which this version does not read would change nothing in silence.
     // It is refused first, because a later message may be about the very value it meant to set
     Camunda8VersionOneKeys.refuseKeysOfVersionOne(adapterIds, propertyNames(environment));
+    // a time which is no ISO-8601 duration was not bound, and the overlay holds the default
+    // instead. So it is reported before anything reads the overlay
+    timesWrittenAsIsoDurations.ifAvailable(Camunda8TimesWrittenAsIsoDurations::check);
 
     final Map<String, Camunda8AdapterConfiguration> configurations = new HashMap<>();
     adapterIds
