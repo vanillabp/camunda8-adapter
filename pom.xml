@@ -133,7 +133,7 @@
          repository's DECISIONS.md. The snapshots of the other lines take the version in
          front of the line from here, and a release raises it with a pull request. See
          decision 111 in the repository's DECISIONS.md. -->
-    <revision>2.0.1-8.10-SNAPSHOT</revision>
+    <revision>2.0.2-8.10-SNAPSHOT</revision>
     <!-- The release line this build produces: the Camunda client it is compiled against
          and, because a client is only promised against clusters of its own version and
          newer, the lowest cluster version the artifacts accept. Every line is built from
