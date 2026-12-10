@@ -103,7 +103,7 @@
     <lombok.version>1.18.48</lombok.version>
     <spi-for-java.version>2.0.0</spi-for-java.version>
     <adapter-platform.version>2.0.1</adapter-platform.version>
-    <springboot.version>4.1.3</springboot.version>
+    <springboot.version>4.2.0</springboot.version>
     <quarkus.version>3.40.2</quarkus.version>
     <!-- The H2 version the Quarkus modules test with. This repository imports the Spring
          Boot BOM before the Quarkus BOM, so those modules would otherwise get Spring Boot's
