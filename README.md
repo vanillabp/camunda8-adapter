@@ -478,9 +478,10 @@ wave of stories pays that once and not once per story. Whoever opened the wave w
 starts on a red line at once.
 
 In front of the matrix stands `orphaned-javadoc-check`, which runs
-`bin/check-orphaned-javadoc.sh` over the sources. Javadoc keeps only the last comment block
-before an element. It silently drops every earlier one, and no build says so. The check answers
-in seconds, so nobody waits out the matrix to hear about a comment.
+[`check-orphaned-javadoc.sh`](https://github.com/vanillabp/maven-release-parent#shared-build-files)
+over the sources. Javadoc keeps only the last comment block before an element. It silently drops
+every earlier one, and no build says so. The check answers in seconds, so nobody waits out the
+matrix to hear about a comment.
 
 `checks.yaml` still says in its log whether a pull request moves a client pin, in the job
 `pin-change`. It gates nothing any more. It is there because a client patch which merges itself

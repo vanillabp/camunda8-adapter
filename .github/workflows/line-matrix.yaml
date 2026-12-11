@@ -91,7 +91,7 @@ jobs:
       # the 3.9 the snapshot and the release jobs use, and the lines test with the Maven they
       # are published with.
       - name: Use Maven 3.9
-        uses: ./.github/actions/use-maven
+        uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
       - uses: actions/setup-java@v6
         with:
           java-version: 25
@@ -114,7 +114,7 @@ jobs:
             maven-lines-${{ hashFiles('**/pom.xml') }}-
             maven-lines-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
-      - uses: ./.github/actions/forget-cached-snapshots
+      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
       # The version in front of the line comes from the default '<revision>' of the POM, so it
       # moves with the pull request a release opens. See decision 111 in the repository's
       # DECISIONS.md.
@@ -281,7 +281,7 @@ jobs:
       # a release do not get past this condition.
       - name: Keep our own snapshots out of the Maven cache
         if: matrix.line == fromJSON(needs.discover.outputs.lines)[0] && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.workflow == 'Release lines')) && github.ref == 'refs/heads/main'
-        uses: ./.github/actions/forget-cached-snapshots
+        uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
       # The key comes from the restore step, because the build has added copies of the POMs
       # under target, and hashFiles would read a different key here than at the start.
       - uses: actions/cache/save@v6
@@ -307,7 +307,7 @@ jobs:
       - uses: actions/checkout@v7
       # the Maven of the lines above
       - name: Use Maven 3.9
-        uses: ./.github/actions/use-maven
+        uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
       - uses: actions/setup-java@v6
         with:
           java-version: 25
@@ -321,7 +321,7 @@ jobs:
             maven-lines-${{ hashFiles('**/pom.xml') }}-
             maven-lines-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
-      - uses: ./.github/actions/forget-cached-snapshots
+      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
       # the deployment module of the extension is named explicitly: an extension's
       # augmentation part is not a dependency of the application, so '-am' alone would
       # leave it to be resolved from the registry - and the build steps under test live

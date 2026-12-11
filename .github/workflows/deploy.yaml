@@ -128,7 +128,7 @@ jobs:
       # ships 3.10 now, so the release brings its own 3.9. Remove this step once a plugin
       # version stages a clean bundle under Maven 3.10.
       - name: Use Maven 3.9
-        uses: ./.github/actions/use-maven
+        uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
       - uses: actions/setup-java@v6
         with:
           # the JDK the matrix tested with
@@ -149,7 +149,7 @@ jobs:
             maven-lines-${{ hashFiles('**/pom.xml') }}-
             maven-lines-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
-      - uses: ./.github/actions/forget-cached-snapshots
+      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
       # A release train builds the bundle of each release and keeps it as an Actions
       # artifact. The bundles of the train which are already there go into the local Maven
       # repository, so this build finds the versions which are not on Maven Central yet, the

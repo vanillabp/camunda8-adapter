@@ -77,8 +77,10 @@ Otherwise the documentation shows a constructor without parameters, which does n
 
 Two javadoc blocks in a row are a gap which neither tool sees. Javadoc keeps the last block before
 an element and silently drops the earlier ones. A comment somebody wrote and kept up to date then
-appears nowhere. `bin/check-orphaned-javadoc.sh` finds this case. A block it reports describes
-something, usually the element next to it. Move it back there instead of deleting it.
+appears nowhere.
+[`check-orphaned-javadoc.sh`](https://github.com/vanillabp/maven-release-parent#shared-build-files)
+finds this case. A block it reports describes something, usually the element next to it. Move it
+back there instead of deleting it.
 
 Because of the per-line source trees, this check runs per line. Each line has its own
 `Camunda8BusinessId`, `Camunda8JobLease` and `Camunda8CancelListeners`. A build sees only the tree
@@ -188,22 +190,28 @@ may have taken the decision number you used. Once a pull request is merged, a `s
 Java file can no longer be corrected on GitHub:
 
 ```bash
-bin/check-decision-numbers.sh
+script=$(curl -fsSL https://raw.githubusercontent.com/vanillabp/maven-release-parent/main/.github/scripts/check-decision-numbers.sh) && bash -c "$script"
 ```
 
-After you have corrected a number, `bin/check-decision-citations.sh` says whether every citation of
-a decision still points at an entry of `DECISIONS.md`. The *Checks* workflow runs it on every pull
-request.
+All VanillaBP repositories share this script. It lives in
+[maven-release-parent](https://github.com/vanillabp/maven-release-parent#shared-build-files). The
+other check scripts run with the same command and their own name.
+
+After you have corrected a number,
+[`check-decision-citations.sh`](https://github.com/vanillabp/maven-release-parent#shared-build-files)
+says whether every citation of a decision still points at an entry of `DECISIONS.md`. The *Checks*
+workflow runs it on every pull request.
 
 Two workflows run on a pull request. *Build and publish snapshots* builds and tests the current GA
 line. From a branch it publishes nothing. *Checks* runs everything which needs no cluster, the API
 identity of the lines included. It also calls the matrix, which builds every release line against
 that line's cluster. The matrix takes about forty minutes. So watch it while it runs, and start on a
-red line at once. A red preview line does not block your pull request. The job summary of the
-matrix says which lines decided the result. Before the matrix runs `orphaned-javadoc-check`. It runs
-`bin/check-orphaned-javadoc.sh` and answers in seconds, because a comment which javadoc drops is not
-worth forty minutes of waiting. A red check is a finding about your change. Read the log and fix
-what it says. Do not push again just to see whether it goes away.
+red line at once. A red preview line does not block your pull request. The job summary of the matrix
+says which lines decided the result. Before the matrix runs `orphaned-javadoc-check`. It runs
+[`check-orphaned-javadoc.sh`](https://github.com/vanillabp/maven-release-parent#shared-build-files)
+and answers in seconds, because a comment which javadoc drops is not worth forty minutes of waiting.
+A red check is a finding about your change. Read the log and fix what it says. Do not push again
+just to see whether it goes away.
 
 If this is somebody's first pull request in the repository, a maintainer approves the first run of
 the workflows. A pull request from a fork builds and tests like any other, because the
