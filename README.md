@@ -466,7 +466,7 @@ preview line builds there like every other line, and its job is red where it bro
 decides neither of the two checks: a defect of the alpha cluster it pins must not stop somebody
 who needs a fix on a released line. Instead the preview line gets an issue of its own, and the
 job summary of the matrix names the lines which decided the run. A release still waits for every
-line, a preview one included. See decision 42.
+line, a preview one included. See decisions 42 and 114.
 
 Since 8.10 went GA there is no preview line, so every line of the matrix decides a pull request.
 Which line is the preview one is read from the `camunda8.line.preview` property of a `line-*`
@@ -478,9 +478,10 @@ wave of stories pays that once and not once per story. Whoever opened the wave w
 starts on a red line at once.
 
 In front of the matrix stands `orphaned-javadoc-check`, which runs
-`bin/check-orphaned-javadoc.sh` over the sources. Javadoc keeps only the last comment block
-before an element. It silently drops every earlier one, and no build says so. The check answers
-in seconds, so nobody waits out the matrix to hear about a comment.
+[`check-orphaned-javadoc.sh`](https://github.com/vanillabp/maven-release-parent#shared-build-files)
+over the sources. Javadoc keeps only the last comment block before an element. It silently drops
+every earlier one, and no build says so. The check answers in seconds, so nobody waits out the
+matrix to hear about a comment.
 
 `checks.yaml` still says in its log whether a pull request moves a client pin, in the job
 `pin-change`. It gates nothing any more. It is there because a client patch which merges itself
@@ -521,9 +522,11 @@ A release of one line consists of:
 1. `mvn -Pline-<id> -Drevision=<version>-<id> deploy` from the release commit, once per
    live line, all from the same commit. A preview line publishes as a pre-release with
    `-alpha<n>` appended.
-2. Every current line green in the full matrix, run by the release itself rather than looked
-   up from last night. The release makes its first job a call of `line-matrix.yaml`, and every
-   job which builds or publishes a line comes after it. No input skips it. See decision 31.
+2. Every current line green in the full matrix, on the commit which is released. The release runs
+   no tests. Its first job asks GitHub whether a run of `line-matrix.yaml` was green on that commit.
+   Every job which builds or publishes a line comes after it, and no input skips it. The commit can
+   be on any branch, a hotfix branch for example. If the matrix has not run on that commit, start it
+   with `gh workflow run line-matrix.yaml --ref <branch>`. It publishes nothing. See decision 114.
 3. The API identity check green, so no line gained or lost a method.
 4. The line table of this README and of the wiki updated when a pin moved.
 5. The version property of every consumer pointed at the released coordinates. The
@@ -552,18 +555,17 @@ the same way the line matrix does, and builds each one with `-Pline-<id>,central
 request and the nightly matrix test every line. It still compiles every line against its own pin.
 Nothing publishes a snapshot without a line any more. See decisions 80 and 111.
 
-A release is started by hand: run the workflow *Release* (`.github/workflows/deploy.yaml`) with
-the version, for example `2.0.0`. The version has no line in it. The workflow runs the line
-matrix as its first job, as point 2 above asks. Once every line is green, it builds one line
-after the other with the line appended to the version, `2.0.0-8.8`, `2.0.0-8.9` and
-`2.0.0-8.10`, through the profiles `release` and `central-portal` of `io.vanillabp:release-parent`,
-signed and with sources and javadoc. A red line stops the release before anything is published,
-and the job `ga-lines-verified` names the line. Afterwards the workflow tags the commit and drafts
-a GitHub release. Last, it opens the pull request `Merge release/<version> into main`, as the
-release of every other repository of a train does. It brings the released versions of VanillaBP
-onto `main` and raises the version in front of the line to the next patch, for example from
-`2.0.0-8.10-SNAPSHOT` to `2.0.1-8.10-SNAPSHOT`. The snapshots of every line follow once it is
-merged. See decision 111. The workflow is the one of the Business Cockpit's Camunda 8 adapter.
+A release is started by hand: run the workflow *Release 🚀* (`.github/workflows/deploy.yaml`) with
+the version, for example `2.0.0`. The version has no line in it. The job `commit-is-green` comes
+first. It stops the release before anything is built unless every line was tested green, as point 2
+above asks. Then the workflow builds one line after the other with the line appended to the version,
+`2.0.0-8.8`, `2.0.0-8.9` and `2.0.0-8.10`, through the profiles `release` and `central-portal` of
+`io.vanillabp:release-parent`, signed and with sources and javadoc. Afterwards the workflow tags the
+commit and drafts a GitHub release. Last, it opens the pull request `Merge release/<version> into
+main`, or into the hotfix branch it was started on. The release of every other repository of a train
+does the same. It brings the released versions of VanillaBP onto that branch and raises the version
+in front of the line to the next patch, for example from `2.0.0-8.10-SNAPSHOT` to
+`2.0.1-8.10-SNAPSHOT`. The snapshots of every line follow once it is merged. See decision 111.
 
 With the input `train`, for example `2.0`, nothing is uploaded. Every line keeps its bundle as an
 Actions artifact, one slot of the train per line, and `release-train.yaml` in

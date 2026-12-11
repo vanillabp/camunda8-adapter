@@ -1291,6 +1291,11 @@ Decision 42 replaces the first rule below: a pull request runs the matrix too, s
 every line. The two rules which this entry was written for still stand: the release gate and the
 issue for a red night. The workflows cite them here.
 
+*Changed on 2026-12-11 by decision 114:* a release still waits for every current line, but it no
+longer runs the matrix itself. It reads on GitHub whether the matrix was green on its commit. So
+the paragraphs below about the first rule are superseded where they say that the release calls the
+matrix. The rule about the issue still holds.
+
 A pull request builds the current GA line and tests it against that line's cluster. Every other
 line waits for the nightly matrix. Only a pull request which moves a client pin runs the matrix
 itself, because a build of line 8.9 never compiles the pin of line 8.8. See
@@ -1793,6 +1798,9 @@ of the whole matrix, not the name `lines-verified`. So the release keeps waiting
 line.
 
 *Until the first pre-release of the next release there is no preview line, see decision 52.*
+
+*Changed on 2026-12-11 by decision 114:* the release no longer runs the matrix itself. It still waits
+for every line, the preview line included.
 
 ### 43. On the preview line no test creates a Camunda-managed user task on a shared cluster
 
@@ -4147,7 +4155,8 @@ message in `Camunda8Connectors` and `WIKI:` in `wiki-line-table.yaml` still poin
 stays on `maintenance/1.x` in the Camunda Community Hub and releases from there under the old
 groupId.
 
-**Addendum:** see decision 101.
+**Addendum:** see decision 101. Decision 114 replaces the sentences which say that the release runs
+the line matrix first, and the job `ga-lines-verified`.
 
 ### 96. Clusters under test run without request flow control
 
@@ -4978,4 +4987,44 @@ why a patch release may do it.
 - tests: `Camunda8TimeKeysTest` (core), `Camunda8TimesNotWrittenAsIsoDurationsEndTheStartTest` and
   `Camunda8TimesWrittenAsIsoDurationsTest` (Spring Boot), `Camunda8TimesNotWrittenAsIsoDurationsEndTheStartTest`
   and `Camunda8EmptyTimesEndTheStartTest` (Quarkus)
+
+### 114. A release runs no tests, it reads on GitHub that every line was green on its commit
+
+Decided on 2026-12-11. It replaces the part of decision 31 which runs the line matrix inside the
+release. The rule of decision 31 stays: a release waits for every current line, the preview line
+included.
+
+A release runs no tests, so it takes minutes instead of hours. The commit which is released must
+have passed all tests before. It can be on any branch, so a hotfix is released the same way. The
+same holds in every VanillaBP repository, and `release-versions.sh commit-is-green` of
+`vanillabp/maven-release-parent` is the check.
+
+Here only a run of `line-matrix.yaml` counts. The build of `main` tests the current GA line and just
+compiles the others. A run of the night counts, and so does one which somebody started by hand. If
+there is none, the release stops and says how to start one:
+
+```bash
+gh workflow run line-matrix.yaml -R vanillabp/camunda8-adapter --ref <branch>
+```
+
+That run also builds the native image and starts it. Otherwise a hotfix branch would go out
+without that test, because the push to `main` is what runs it. A matrix which a pull request calls
+leaves the native image out, because the pull request builds it already.
+
+Nothing else on the commit may be red or still running. Every other job of the release needs the
+job which asks, and no input skips it. The release builds the commit it was started on, and the
+pull request with the next snapshot goes to the branch it was started on. Decision 111 names `main`,
+which is the usual case.
+
+This gives up one thing. Decision 31 ran the matrix inside the release so that the tests met the
+snapshots of that very moment. Now they met the snapshots of the moment the matrix ran. The release
+itself builds against the released versions of `spi-for-java` and of the platform, which the matrix
+has not tested in either case.
+
+Places which state this:
+
+- `.github/workflows/deploy.yaml`, the job `commit-is-green`
+- `.github/workflows/line-matrix.yaml`, the job `native-build`
+- `.github/workflows/line-matrix.yaml` and `.github/workflows/checks.yaml`, in comments
+- `README.md`, the sections "What CI runs" and "Release and CI plumbing"
 

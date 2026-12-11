@@ -1,13 +1,14 @@
 name: Release lines
 # What a night of this matrix found is not left in the list of runs: a line which went red
 # gets a GitHub issue, opened by release-lines-issue.yaml, and a release waits for every
-# current line of this matrix. Both are decision 31 in the repository's DECISIONS.md.
+# current line of this matrix. See decisions 31 and 114 in the repository's DECISIONS.md.
 #
 # The preview line is built here like every other line, and it decides nothing: neither
 # 'lines-verified' below nor the pull request which called this. A cluster defect of an alpha
 # must not stop a fix for a released line, and that is decision 42 in the repository's
-# DECISIONS.md. A release waits for it all the same, because the gate of a release is the call
-# of this whole workflow, and a red line fails that call whichever line it is.
+# DECISIONS.md. A release waits for it all the same, because a release asks for a green run of
+# this whole workflow on its commit, and a red line makes the run red whichever line it is. On a
+# hotfix branch somebody starts this workflow by hand before the release. It publishes nothing.
 #
 # This matrix is also the nightly build against the platform snapshot. It resolves the newest
 # platform snapshot every night and it reports a red line as an issue, so a second
@@ -17,8 +18,7 @@ name: Release lines
 # that, a red line does not tell a break of the platform from a break of this adapter.
 "on":
   workflow_dispatch:
-  # so the checks of a pull request can run the matrix, and so the release workflow can
-  # gate on it before it publishes anything
+  # so the checks of a pull request can run the matrix
   workflow_call:
     outputs:
       broken-ga-lines:
@@ -91,7 +91,7 @@ jobs:
       # the 3.9 the snapshot and the release jobs use, and the lines test with the Maven they
       # are published with.
       - name: Use Maven 3.9
-        uses: ./.github/actions/use-maven
+        uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
       - uses: actions/setup-java@v6
         with:
           java-version: 25
@@ -114,7 +114,7 @@ jobs:
             maven-lines-${{ hashFiles('**/pom.xml') }}-
             maven-lines-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
-      - uses: ./.github/actions/forget-cached-snapshots
+      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
       # The version in front of the line comes from the default '<revision>' of the POM, so it
       # moves with the pull request a release opens. See decision 111 in the repository's
       # DECISIONS.md.
@@ -281,7 +281,7 @@ jobs:
       # a release do not get past this condition.
       - name: Keep our own snapshots out of the Maven cache
         if: matrix.line == fromJSON(needs.discover.outputs.lines)[0] && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.workflow == 'Release lines')) && github.ref == 'refs/heads/main'
-        uses: ./.github/actions/forget-cached-snapshots
+        uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
       # The key comes from the restore step, because the build has added copies of the POMs
       # under target, and hashFiles would read a different key here than at the start.
       - uses: actions/cache/save@v6
@@ -290,8 +290,69 @@ jobs:
           path: ~/.m2/repository
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
 
-  # One name that never changes, so branch protection and the release workflow have something to
-  # require while the matrix grows and shrinks with the lines.
+  # The one test which cannot run in a JVM: the adapter has to build into a native image and to
+  # start as one. A pull request and a push to main run it in deploy-to-github-packages.yaml, so a
+  # matrix which a pull request called leaves it out. A night and a run started by hand have it,
+  # because a release reads such a run as the proof that all tests passed. See decision 114 in
+  # the repository's DECISIONS.md.
+  #
+  # Its name must not begin with 'line (', see the job 'line'.
+  native-build:
+    if: github.workflow == 'Release lines'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      # the Maven of the lines above
+      - name: Use Maven 3.9
+        uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
+      - uses: actions/setup-java@v6
+        with:
+          java-version: 25
+          distribution: temurin
+      # read only, the first line writes it
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-lines-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}
+          restore-keys: |
+            maven-lines-${{ hashFiles('**/pom.xml') }}-
+            maven-lines-
+      # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
+      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # the deployment module of the extension is named explicitly: an extension's
+      # augmentation part is not a dependency of the application, so '-am' alone would
+      # leave it to be resolved from the registry - and the build steps under test live
+      # in exactly that module
+      - name: Build what the application needs
+        run: mvn -s .github/maven/settings.xml ${VBP_SNAPSHOTS_PROFILE} --batch-mode --no-transfer-progress -DskipTests
+          -pl quarkus/deployment,quarkus/native-image-tests -am install
+        env:
+          CI: false
+      # 'verify' and not 'package': the image is built in the package phase, and the
+      # integration test which starts the binary against a cluster runs after it
+      - name: Build the native image and run the binary
+        run: mvn -s .github/maven/settings.xml ${VBP_SNAPSHOTS_PROFILE} --batch-mode --no-transfer-progress
+          -pl quarkus/native-image-tests -Dnative verify
+        env:
+          CI: false
+      # what the binary printed is in this file, and for a failing boot it is the only
+      # place it can be read afterwards
+      - name: Upload the log of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-image-application-log
+          path: |
+            quarkus/native-image-tests/target/native-image-application.log
+            quarkus/native-image-tests/target/failsafe-reports/**
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # One name that never changes, so branch protection has something to require while the matrix
+  # grows and shrinks with the lines.
   #
   # It is decided by the GA lines. The preview line is built and its job is red where it broke,
   # and a red one is in the summary of 'ga-lines' below and in an issue of its own, so nothing
@@ -299,9 +360,9 @@ jobs:
   # defect of the cluster it pins must not stop somebody who needs a fix on a released line. See
   # decision 42 in the repository's DECISIONS.md.
   #
-  # A release waits for more than this name, the preview line included. Its gate is the call of
-  # this whole workflow, and a red line fails that call, which is decision 31 in the repository's
-  # DECISIONS.md.
+  # A release waits for more than this name, the preview line included. It asks for a green run
+  # of this whole workflow, and a red line makes the run red, which is decision 114 in the
+  # repository's DECISIONS.md.
   #
   # It reads what 'ga-lines' counted rather than the result of the matrix, because the result of
   # the matrix cannot tell a red GA line from a red alpha. That reading answers the other half

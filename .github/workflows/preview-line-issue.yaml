@@ -36,8 +36,8 @@ name: Preview line issue
 #
 # The issue is not written inside the matrix, because writing one needs 'issues: write',
 # and a called workflow may not ask for more than its caller was granted. The matrix is
-# called by the pull-request checks and by the release gate, so asking for that permission
-# in there would make every pull request red. The caller grants it, for this one job.
+# called by the pull-request checks, so asking for that permission in there would make
+# every pull request red. The caller grants it, for this one job.
 #
 # Green stays green. A pull request whose GA lines are fine may not go red over this, so
 # the step below carries 'continue-on-error'. The clearest case is a pull request from a
