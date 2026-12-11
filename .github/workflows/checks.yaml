@@ -423,7 +423,7 @@ jobs:
   # it does not decide this check: that line is built against an alpha which is rewritten
   # under us, and a defect of the alpha may cost a night, it may not cost a pull request.
   # It gets an issue of its own instead, written by the job below, the night opens one for
-  # 'main', and a release still waits for every line, which is decision 31 in the
+  # 'main', and a release still waits for every line, which is decision 114 in the
   # repository's DECISIONS.md.
   line-pins-verified:
     if: always()
@@ -454,8 +454,8 @@ jobs:
   # the matrix.
   #
   # 'issues: write' is granted here and nowhere else in this file. The matrix above is
-  # called by the release gate too, and a called workflow may not ask for more than its
-  # caller was granted, so the permission has to sit on the caller.
+  # called with less, and a called workflow may not ask for more than its caller was
+  # granted, so the permission has to sit on the caller.
   preview-line-issue:
     if: always()
     needs: lines

@@ -22,9 +22,8 @@ name: Release lines issue
 #
 # 'workflow_run' fires for a RUN of the matrix. A matrix called by another workflow is not
 # a run of its own, it is jobs inside the caller's run, so the pull-request checks never
-# arrive here, and neither will the release gate of decision 31. That is right: their
-# result is read by the person who opened the pull request or dispatched the release, and
-# an issue would tell them nothing they are not already looking at.
+# arrive here. That is right: their result is read by the person who opened the pull
+# request, and an issue would tell them nothing they are not already looking at.
 "on":
   workflow_run:
     workflows: ["Release lines"]
