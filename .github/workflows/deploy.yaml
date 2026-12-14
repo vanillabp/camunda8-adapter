@@ -11,8 +11,8 @@ name: Release 🚀
 # and release-train.yaml in vanillabp/maven-release-parent uploads the bundles of all
 # repositories of the train as one deployment. A dry run of that workflow is the rehearsal.
 #
-# The release runs no tests. Its first job asks GitHub whether the line matrix was green on this
-# commit, every other job comes after it, and no input skips it. The commit can be on any branch,
+# The release runs no tests. Its first job checks the inputs and asks GitHub whether the line
+# matrix was green on this commit, every other job comes after it, and no input skips it. The commit can be on any branch,
 # a hotfix branch for example. See decision 114 in the repository's DECISIONS.md.
 "on":
   workflow_dispatch:
@@ -37,11 +37,17 @@ env:
   # release-versions.sh from main of maven-release-parent, so a fix of the script reaches every
   # repository at once.
   RELEASE_VERSIONS_SH: "https://raw.githubusercontent.com/vanillabp/maven-release-parent/main/.github/scripts/release-versions.sh"
+  # The inputs reach the scripts below as environment variables only. GitHub puts an
+  # expression into a script before the shell reads it, so an input with shell syntax in it
+  # would run as code.
+  VERSION: "${{ inputs.release_version }}"
+  TRAIN: "${{ inputs.train }}"
 jobs:
   # The first job. A release needs a green run of the line matrix on its commit, which tests every
   # line against its own cluster, the preview line included. The build of main is not enough: it
   # tests the current GA line and only compiles the others. Nothing else on the commit may be red
   # or running. Every other job needs this one, so a refused commit skips them all.
+  # Before that, the job checks the inputs.
   commit-is-green:
     runs-on: ubuntu-latest
     permissions:
@@ -50,6 +56,19 @@ jobs:
       checks: read
       statuses: read
     steps:
+      # Before everything else, because the inputs become the names of a branch, a tag and an
+      # artifact. The version has to be three numbers: every line appends its own suffix, and
+      # the next snapshot is calculated from it.
+      - name: Check the inputs
+        run: |
+          if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::The version to release has to be three numbers with dots between them, for example 2.0.0. Every line appends its own suffix."
+            exit 1
+          fi
+          if [ -n "$TRAIN" ] && ! [[ "$TRAIN" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+            echo "::error::The name of the release train may have letters, digits, dots, underscores and hyphens only, for example P2.0.1_BC1.0.0."
+            exit 1
+          fi
       - uses: actions/checkout@v7
       - name: Refuse a commit which has not passed all tests
         env:
@@ -62,23 +81,11 @@ jobs:
     needs: commit-is-green
     runs-on: ubuntu-latest
     steps:
-      - name: The version this release publishes
-        env:
-          VERSION: "${{ inputs.release_version }}"
-        run: |
-          # A line is appended to the version, so the input must not carry one itself.
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "'${VERSION}' is no version of the form 2.0.0. Every line appends its own." >&2
-            exit 1
-          fi
-          echo "Version ${VERSION}"
       - uses: actions/checkout@v7
       # A version on Maven Central never changes. Below that line nobody can use the version
       # of any line yet, so the job 'tag' may move the tag when a release of the same version
       # runs again.
       - name: Refuse a version which Maven Central has already
-        env:
-          VERSION: "${{ inputs.release_version }}"
         run: |
           curl -fsSL -o "$RUNNER_TEMP/release-versions.sh" "$RELEASE_VERSIONS_SH"
           lines=$(sed -n 's|.*<id>line-\([0-9][^<]*\)</id>.*|\1|p' pom.xml)
@@ -157,7 +164,6 @@ jobs:
       - name: Read the bundles of the release train
         if: inputs.train != ''
         env:
-          TRAIN: "${{ inputs.train }}"
           LINE: "${{ matrix.line }}"
           # reads the Actions artifacts of the other repositories, which GITHUB_TOKEN cannot
           GH_TOKEN: "${{ secrets.VANILLABP_USER_TOKEN }}"
@@ -173,8 +179,6 @@ jobs:
       # decides the Camunda version only, so every line gets the same versions. The job 'tag'
       # puts them into the commit it tags.
       - name: Use the released versions of VanillaBP
-        env:
-          TRAIN: "${{ inputs.train }}"
         run: |
           curl -fsSL -o "$RUNNER_TEMP/release-versions.sh" "$RELEASE_VERSIONS_SH"
           bash "$RUNNER_TEMP/release-versions.sh" raise "$TRAIN"
@@ -204,10 +208,11 @@ jobs:
         # so a line which hangs holds every line after it.
         timeout-minutes: 60
         run: mvn --batch-mode --no-transfer-progress -DskipTests -DskipITs
-          -Pline-${{ matrix.line }},release,central-portal
-          -Drevision=${{ inputs.release_version }}-${{ matrix.line }}
+          "-Pline-$LINE,release,central-portal"
+          "-Drevision=$VERSION-$LINE"
           $TRAIN_ARGS clean deploy
         env:
+          LINE: "${{ matrix.line }}"
           # builds the bundle and does not upload it
           TRAIN_ARGS: "${{ inputs.train != '' && '-Dcentral.skip.upload=true' || '' }}"
           # maven-gpg-plugin 3.2 reads the passphrase from this variable
@@ -219,7 +224,7 @@ jobs:
       # before a train carries it.
       - name: "What line ${{ matrix.line }} published"
         env:
-          VERSION: "${{ inputs.release_version }}-${{ matrix.line }}"
+          LINE: "${{ matrix.line }}"
         run: |
           set -euo pipefail
           bundle=target/central-publishing/central-bundle.zip
@@ -230,14 +235,12 @@ jobs:
               exit 1
             fi
           fi
-          echo "Line ${{ matrix.line }} as ${VERSION}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Line $LINE as $VERSION-$LINE" >> "$GITHUB_STEP_SUMMARY"
       - name: Pack the bundle for the release train
         if: inputs.train != ''
         env:
-          TRAIN: "${{ inputs.train }}"
           LINE: "${{ matrix.line }}"
-          VERSION: "${{ inputs.release_version }}-${{ matrix.line }}"
-        run: bash "$RUNNER_TEMP/release-train.sh" pack "$TRAIN" "$LINE" "$VERSION"
+        run: bash "$RUNNER_TEMP/release-train.sh" pack "$TRAIN" "$LINE" "$VERSION-$LINE"
       - name: Keep the bundle for the release train
         if: inputs.train != ''
         uses: actions/upload-artifact@v7
@@ -288,11 +291,8 @@ jobs:
             git tag -a "$VERSION" -m "Release $VERSION, all lines"
             git push origin "$VERSION"
           fi
-        env:
-          TRAIN: "${{ inputs.train }}"
-          VERSION: "${{ inputs.release_version }}"
       - name: Create the GitHub release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: "${{ inputs.release_version }}"
           name: "v${{ inputs.release_version }}"
@@ -304,8 +304,6 @@ jobs:
       # commit, so that branch takes the released versions of VanillaBP with it. Only the version
       # in front of the line changes: '<revision>' keeps the GA line it names.
       - name: Set the next snapshot
-        env:
-          VERSION: "${{ inputs.release_version }}"
         run: |
           IFS='.' read -r major minor patch <<< "$VERSION"
           next="${major}.${minor}.$((patch + 1))"
@@ -324,7 +322,6 @@ jobs:
       - name: Open the pull request with the next snapshot
         env:
           GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
-          VERSION: "${{ inputs.release_version }}"
         run: |
           if [ -n "$(gh pr list --head "release/$VERSION" --base "$GITHUB_REF_NAME" --state open --json number --jq '.[].number')" ]; then
             echo "::warning::The pull request of release/$VERSION is open already. This release reuses it."
