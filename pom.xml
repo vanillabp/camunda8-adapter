@@ -77,7 +77,16 @@
          profile 'central-portal', which does not read it, so such a module also names itself
          in 'central.publishing.excluded', see the plugin below. -->
     <maven.deploy.skip>false</maven.deploy.skip>
-    <central.publishing.excluded>none</central.publishing.excluded>
+    <!-- The module whose artifactId this property holds stays off Maven Central. A module
+         which is not published sets it to '${project.artifactId}' in its own properties.
+         This parent writes its own artifactId here, so the parent POM stays off Maven
+         Central too. Nothing needs it there: each published POM is flattened and names no
+         parent, see flatten-maven-plugin below. Every file on Central comes with a signature
+         and two checksums, and Sonatype limits how many files the namespace may publish in
+         a month. A module inherits this name, which is not its own name, so the module is
+         still published. The name is written out because '${project.artifactId}' would not
+         work here: each module would resolve it to its own name and leave itself out. -->
+    <central.publishing.excluded>camunda8-adapter-parent</central.publishing.excluded>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     <version.java>21</version.java>
     <jacoco.version>0.8.16</jacoco.version>
