@@ -1084,6 +1084,10 @@ The platform's own rule ranks above this one: a mechanism which is the same for 
 to `adapter-platform-integration` and not here. This decision is about what belongs to Camunda 8
 and so cannot live there.
 
+**Addendum:** the module `published-pom` is gone. Its class `PublishedPom` was not about Camunda 8,
+and the platform's `test-utils` holds the same check now, so the published-POM test takes it from
+there. `test-support` is the one module of test code this adapter still publishes.
+
 See [What an extension of the pipeline is told](./core/README.md#what-an-extension-of-the-pipeline-is-told).
 
 ### 29. The tenant is named per workflow module, and only there
