@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import io.vanillabp.camunda8.Camunda8ReleaseLine;
-import io.vanillabp.camunda8.test.PublishedPom;
+import io.vanillabp.integration.test.utils.PublishedPom;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -27,14 +27,13 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * The same POM also says where the artifact comes from, and it used to say where we deploy
  * it. Decision 40 is about that half.
  * <p>
- * What the assertions know sits in {@link PublishedPom} of the module 'published-pom'. The
- * Camunda 8 adapter of the Business Cockpit is built the same way and checks the same
- * promise. This test is the caller which names the artifact and the versions expected of it.
+ * What the assertions know sits in {@link PublishedPom} of the platform's 'test-utils', which
+ * is written for every repository that publishes flattened POMs. This test is the caller which
+ * names the artifact and the versions expected of it.
  * <p>
  * It also names the release line, because a failure has to say which line it came from. Our
  * own versions carry the line, but a build given another version with '-Drevision' need not.
- * The module cannot fill that in. It knows the line it was built for, not the line a caller is
- * testing.
+ * 'test-utils' cannot fill that in, because it knows nothing about release lines.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class Camunda8PublishedPomTest {

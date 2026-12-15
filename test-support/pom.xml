@@ -28,11 +28,7 @@
        with the adapter's other artifacts and on the same release line, because the cluster
        a test needs follows the client the line pins. Another repository which builds a
        Camunda 8 adapter takes it from here, and a change to it reaches that repository with
-       the next snapshot of this line.
-
-       What a published POM has to promise is read by 'camunda8-adapter-published-pom',
-       which is a module of its own so that a test asking only that question keeps
-       Testcontainers off its classpath. -->
+       the next snapshot of this line. -->
 
   <build>
     <resources>

@@ -338,15 +338,13 @@ it a client older than the code it runs. Since then, `Camunda8PublishedPomTest` 
 published POM on every line and compares the client version in it with the client the build was
 compiled against.
 
-What that test knows about a published POM sits in `PublishedPom`, published as
-`io.vanillabp:camunda8-adapter-published-pom` from the module
-`published-pom`. The Business Cockpit's Camunda 8 adapter makes the same promise and calls the
-same assertions, so neither repository keeps a copy which could drift. The module has no
-dependencies at all, because the class only reads a file and throws an `AssertionError`. A
-caller says with `inTheRun(...)` which run it is asking about, and every failure message repeats
-it. The reason: a version like `2.0.0-8.9-SNAPSHOT` names the line by itself, but a version
-given with `-Drevision` does not have to. And this module knows the line it was built for, not
-the line the caller is testing.
+What that test knows about a published POM sits in `PublishedPom` of the platform's
+`io.vanillabp:test-utils`. Every repository which publishes flattened POMs can call the same
+assertions, so no repository keeps a copy which could drift. The class needs nothing but the JDK,
+because it only reads a file and throws an `AssertionError`. A caller says with `inTheRun(...)`
+which run it is asking about, and every failure message repeats it. The reason: a version like
+`2.0.0-8.9-SNAPSHOT` names the line by itself, but a version given with `-Drevision` does not have
+to. And `test-utils` knows nothing about the release lines of this adapter.
 
 Nothing else of ours reaches an application either, and that is the point of dropping the
 parent. What this repository pins for its own build is chosen for the newest line, and a
@@ -3486,9 +3484,9 @@ separation `by-adapter` deploys into, and `ClusterLog.FILE` for the file a red b
 An extension of this adapter takes the artifact as a test dependency and meets the cluster the
 adapter is tested against.
 
-The module holds the cluster and nothing else. `PublishedPom` used to sit beside it and moved
-into `published-pom`, because Testcontainers is an honest dependency of a cluster and dead
-weight on the classpath of a module which only reads a file. No module ever wanted both.
+The module holds the cluster and nothing else. `PublishedPom`, which only reads a file, comes from
+the platform's `test-utils`, so a module which checks its published POM gets no Testcontainers on
+its classpath.
 
 The module `spring-boot` runs its classes against ONE cluster, and what a test leaves running
 there reaches the next one: the workers of the next application are served the jobs of a
