@@ -45,6 +45,22 @@
         <type>pom</type>
         <scope>import</scope>
       </dependency>
+      <!-- Two test libraries which the tests use directly, so they declare them, but which the
+           Quarkus BOM does not manage. Each one comes along with a library the BOM does manage,
+           and its version is the one that library brings: json-path is released together with
+           rest-assured, and quarkus-junit-internal brings shrinkwrap-api. Keep them at those
+           versions when Quarkus moves, and remove a pin once the Quarkus BOM manages the
+           library. Renovate leaves them alone for that reason. -->
+      <dependency>
+        <groupId>io.rest-assured</groupId>
+        <artifactId>json-path</artifactId>
+        <version>6.0.1</version>
+      </dependency>
+      <dependency>
+        <groupId>org.jboss.shrinkwrap</groupId>
+        <artifactId>shrinkwrap-api</artifactId>
+        <version>1.2.6</version>
+      </dependency>
     </dependencies>
   </dependencyManagement>
 

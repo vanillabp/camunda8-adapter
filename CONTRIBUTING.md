@@ -144,6 +144,35 @@ managed version, scope and exclusions into a dependency, but not the optional fl
 publish says nothing at all about that dependency. Lombok reached the runtime classpath of
 every application that way, here and in the platform.
 
+## Declaring dependencies
+
+A module declares every library its code uses. It does not count on another dependency to bring
+the library along. That works until the other dependency drops it. Then a module nobody touched
+breaks, at `testCompile` or in the javadoc gate, because javadoc reads the annotations of every
+class it resolves.
+
+`mvn dependency:analyze` lists two kinds of findings, and they need different answers.
+
+- **Used undeclared dependencies.** Declare each one in the module which uses it, with the scope
+  it needs: `test` when only the tests use it. The version comes from the platform BOM, or from
+  the place [decision 112](./DECISIONS.md) names for it. The core leaves a few libraries of the
+  Camunda client undeclared on purpose: their version differs per release line and belongs to the
+  client. Its POM says which ones and why.
+- **Unused declared dependencies.** Read them, do not obey them. The plugin reads bytecode. So it
+  calls a dependency unused when it is needed only at run time, by javadoc, by an annotation
+  processor or by a Quarkus extension. Remove a dependency only when you know why it is there and
+  why that reason is gone. A dependency kept against the plugin gets a comment which says why.
+
+Whoever removes a dependency runs the compiler AND the javadoc gate, on every release line,
+because the javadoc gate finds what the compiler does not:
+
+```bash
+for line in 8.8 8.9 8.10; do mvn -B -Pline-$line clean package -Dmaven.test.skip=true -DskipITs; done
+```
+
+The build does not bind `dependency:analyze-only` with `failOnWarning`. It would fail on every
+dependency of the second kind until each one was excluded by name.
+
 ## How we write
 
 Most people who read this repository read English as a second language, and so does the maintainer.

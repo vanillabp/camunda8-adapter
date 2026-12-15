@@ -60,6 +60,11 @@
       "enabled": false
     },
     {
+      "description": "json-path and shrinkwrap-api are test libraries which the Quarkus BOM does not manage. Each one follows a library which the BOM does manage (rest-assured and quarkus-junit-internal), so it is raised by hand together with Quarkus, never on its own.",
+      "matchPackageNames": ["io.rest-assured:json-path", "org.jboss.shrinkwrap:shrinkwrap-api"],
+      "enabled": false
+    },
+    {
       "description": "The client pins are maintained by the custom managers above, one per line. Renovate's own maven manager sees the same dependency a second time through the dependencyManagement entry and would open a second pull request for a property one of those managers already owns.",
       "matchManagers": ["maven"],
       "matchPackageNames": ["io.camunda:camunda-client-java"],

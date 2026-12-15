@@ -202,6 +202,16 @@
         <version>${adapter-platform.version}</version>
       </dependency>
       <dependency>
+        <groupId>io.vanillabp</groupId>
+        <artifactId>vanillabp-extension-spi</artifactId>
+        <version>${adapter-platform.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.vanillabp</groupId>
+        <artifactId>vanillabp-integration-spi</artifactId>
+        <version>${adapter-platform.version}</version>
+      </dependency>
+      <dependency>
         <groupId>io.vanillabp.adapter</groupId>
         <artifactId>migration-adapter</artifactId>
         <version>${adapter-platform.version}</version>
@@ -229,6 +239,18 @@
       <dependency>
         <groupId>io.camunda</groupId>
         <artifactId>camunda-client-java</artifactId>
+        <version>${camunda8.version}</version>
+      </dependency>
+      <!-- two more artifacts of the Camunda client, released with it under the same version. The
+           client brings them along; the modules which use them directly declare them -->
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-bpmn-model</artifactId>
+        <version>${camunda8.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-gateway-protocol-impl</artifactId>
         <version>${camunda8.version}</version>
       </dependency>
       <dependency>
