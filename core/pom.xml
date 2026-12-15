@@ -54,14 +54,6 @@
       <artifactId>junit-jupiter</artifactId>
       <scope>test</scope>
     </dependency>
-    <!-- for one test and not for a cluster: PublishedPom knows what the POM of a Camunda 8
-         adapter has to promise, and the Business Cockpit's adapter asks the same of its
-         own artifacts. The module holds that one class and needs nothing but the JDK -->
-    <dependency>
-      <groupId>io.vanillabp</groupId>
-      <artifactId>camunda8-adapter-published-pom</artifactId>
-      <scope>test</scope>
-    </dependency>
   </dependencies>
 
   <build>
