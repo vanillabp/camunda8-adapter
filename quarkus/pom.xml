@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>io.vanillabp</groupId>
+    <artifactId>camunda8-adapter-parent</artifactId>
+    <version>${revision}</version>
+  </parent>
+
+  <artifactId>camunda8-adapter-quarkus-parent</artifactId>
+  <packaging>pom</packaging>
+  <name>VanillaBP Camunda 8 adapter - Quarkus parent</name>
+  <description>Parent of the Quarkus modules of the VanillaBP Camunda 8 adapter. It imports the Quarkus BOM, so these modules build with the versions Quarkus chose.</description>
+
+  <!-- The Quarkus modules below build here, and they name this POM as their parent. The root
+       POM imports no platform BOM, because the Spring Boot modules inherit it too. A library
+       which the Quarkus BOM manages gets no version of ours in these modules. See decision 112
+       in the repository's DECISIONS.md.
+
+       The property stands in this file, next to the import which uses it, so whoever raises
+       Quarkus finds both in one place. The Quarkus plugins and the extension processor take
+       the same version. -->
+  <modules>
+    <module>runtime</module>
+    <module>deployment</module>
+    <module>integration-tests</module>
+    <module>native-image-tests</module>
+  </modules>
+
+  <properties>
+    <quarkus.version>3.40.2</quarkus.version>
+    <!-- this parent POM stays off Maven Central, see 'central.publishing.excluded' in the
+         root POM. Its modules inherit the name, which is not theirs, so they are still
+         published -->
+    <central.publishing.excluded>camunda8-adapter-quarkus-parent</central.publishing.excluded>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>io.quarkus</groupId>
+        <artifactId>quarkus-bom</artifactId>
+        <version>${quarkus.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>io.quarkus</groupId>
+          <artifactId>quarkus-extension-maven-plugin</artifactId>
+          <version>${quarkus.version}</version>
+        </plugin>
+        <plugin>
+          <groupId>io.quarkus</groupId>
+          <artifactId>quarkus-maven-plugin</artifactId>
+          <version>${quarkus.version}</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+  </build>
+</project>

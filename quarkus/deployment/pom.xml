@@ -4,9 +4,9 @@
 
   <parent>
     <groupId>io.vanillabp</groupId>
-    <artifactId>camunda8-adapter-parent</artifactId>
+    <artifactId>camunda8-adapter-quarkus-parent</artifactId>
     <version>${revision}</version>
-    <relativePath>../../pom.xml</relativePath>
+    <relativePath>../pom.xml</relativePath>
   </parent>
 
   <artifactId>camunda8-adapter-quarkus-deployment</artifactId>

@@ -4,8 +4,9 @@
 
   <parent>
     <groupId>io.vanillabp</groupId>
-    <artifactId>camunda8-adapter-parent</artifactId>
+    <artifactId>camunda8-adapter-spring-boot-parent</artifactId>
     <version>${revision}</version>
+    <relativePath>../spring-boot-parent/pom.xml</relativePath>
   </parent>
 
   <artifactId>camunda8-adapter-election-integration-test</artifactId>

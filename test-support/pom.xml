@@ -12,6 +12,23 @@
   <name>VanillaBP Camunda 8 adapter - Test support</name>
   <description>The Camunda 8 cluster an integration test of this adapter, or of an extension of it, runs against.</description>
 
+  <!-- This module is shared: the integration tests of both platforms use it. So it inherits no
+       platform BOM, and the version below is a pin of our own. It is the OLDER of the two
+       versions which the Spring Boot BOM and the Quarkus BOM manage. Raise it when the older of
+       the two BOMs raises it, and only then. Renovate leaves this file alone for that reason,
+       and SharedModulesTakeTheOlderBomVersionTest in the coverage gate fails when the version
+       here is not the older one. See decision 112 in the repository's DECISIONS.md. -->
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <!-- Spring Boot manages 2.0.5, Quarkus 2.0.5 -->
+        <groupId>org.testcontainers</groupId>
+        <artifactId>testcontainers</artifactId>
+        <version>2.0.5</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
   <dependencies>
     <!-- the only one: these classes start containers and write what the containers
          printed. No JUnit, no Camunda client, no VanillaBP - what a test does WITH the
