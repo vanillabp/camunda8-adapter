@@ -119,10 +119,11 @@ jobs:
       # line which fetches everything from Maven Central looks the same as one which found it
       # all in the cache, until Central starts to answer with 429. So the files in the Maven
       # repository are counted here and again at the end of the job, and the summary of the
-      # job shows the difference.
+      # job shows the difference. The artifacts of this repository are left out of both
+      # counts, because 'install' puts them there and nothing downloads them.
       - name: Count the files of the Maven repository before the build
         run: |
-          before=$(find ~/.m2/repository -type f 2>/dev/null | wc -l)
+          before=$(find ~/.m2/repository -type f -not -path '*/io/vanillabp/camunda8*' 2>/dev/null | wc -l)
           echo "MAVEN_FILES_BEFORE=${before}" >> "$GITHUB_ENV"
       # The version in front of the line comes from the default '<revision>' of the POM, so it
       # moves with the pull request a release opens. See decision 111 in the repository's
@@ -268,22 +269,23 @@ jobs:
         run: |
           cat test-support/target/classes/camunda8-cluster.properties
           cat core/target/classes/META-INF/vanillabp/adapter-camunda8.properties
-      # After the build, the last step of this job which runs Maven.
+      # This step runs after the build, because the build is the last step of this job which
+      # runs Maven.
       - name: What this line downloaded into the Maven repository
         if: always()
         env:
           LINE: "${{ matrix.line }}"
         run: |
-          after=$(find ~/.m2/repository -type f 2>/dev/null | wc -l)
+          after=$(find ~/.m2/repository -type f -not -path '*/io/vanillabp/camunda8*' 2>/dev/null | wc -l)
           before="${MAVEN_FILES_BEFORE:-0}"
           {
-            echo "### Maven repository of line ${LINE}"
+            echo "### Maven repository of line ${LINE}, without its own artifacts"
             echo
-            echo "| from the cache | at the end | added by this job |"
+            echo "| from the cache | at the end | downloaded by this job |"
             echo "| ---: | ---: | ---: |"
             echo "| ${before} | ${after} | $((after - before)) |"
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "Line ${LINE} started with ${before} files in the Maven repository and ended with ${after}."
+          echo "Line ${LINE} started with ${before} files in the Maven repository and ended with ${after}, not counting its own artifacts."
       # What this line did, written down for the job 'ga-lines' below. A matrix cannot
       # hand one result per line to another job: every job of it writes the same output
       # and the last one to finish overwrites the rest. So each line leaves a file named
