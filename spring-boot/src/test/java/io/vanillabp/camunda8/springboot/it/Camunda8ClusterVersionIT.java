@@ -41,7 +41,7 @@ public class Camunda8ClusterVersionIT extends TestOnTheSharedCluster {
         .close();
 
     // only what this test logged. The last assertion asks for a warning which is NOT there,
-    // and the view of the class would also cover whatever a later test of it prints
+    // and the view of the class also holds what the tests before this one printed
     final var logged = output.getAllOfThisTest();
     final var expected = "and client %s of adapter release line %s have the same minor version"
         .formatted(Camunda8ReleaseLine.clientVersion(), Camunda8ReleaseLine.id());
