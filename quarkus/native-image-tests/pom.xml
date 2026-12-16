@@ -4,9 +4,9 @@
 
   <parent>
     <groupId>io.vanillabp</groupId>
-    <artifactId>camunda8-adapter-parent</artifactId>
+    <artifactId>camunda8-adapter-quarkus-parent</artifactId>
     <version>${revision}</version>
-    <relativePath>../../pom.xml</relativePath>
+    <relativePath>../pom.xml</relativePath>
   </parent>
 
   <artifactId>camunda8-adapter-quarkus-native-image-tests</artifactId>
@@ -32,36 +32,10 @@
     <skipITs>true</skipITs>
   </properties>
 
-  <dependencyManagement>
-    <dependencies>
-      <!-- H2 comes from the Quarkus platform here. The parent imports the Spring Boot BOM
-           first, which would give this module Spring Boot's H2, and Quarkus stops at startup
-           on an H2 older than its own. See h2.version.quarkus in the root POM. -->
-      <dependency>
-        <groupId>com.h2database</groupId>
-        <artifactId>h2</artifactId>
-        <version>${h2.version.quarkus}</version>
-      </dependency>
-      <!-- Netty comes from the Quarkus platform here, and it has to: an application
-           imports the Quarkus BOM, so that is the Netty version it runs the adapter's
-           gRPC client on, and Quarkus' Netty extension substitutes classes of exactly
-           that version. The parent of this repository imports the Spring Boot BOM before
-           the Quarkus one, which lifts Netty to the Spring Boot version for every module
-           - right for the Spring Boot modules, wrong for a module which has to reproduce
-           what a Quarkus application sees. With the newer Netty the image build ends in
-           'Could not find target method: Target_io_netty_handler_ssl_JdkSslClientContext'
-           before it starts. Follows the Quarkus platform, not Renovate's newest. -->
-      <dependency>
-        <groupId>io.netty</groupId>
-        <artifactId>netty-bom</artifactId>
-        <version>${netty.version.quarkus}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
-    </dependencies>
-  </dependencyManagement>
-
   <dependencies>
+    <!-- dependency:analyze calls most of the Quarkus extensions below unused, because no class
+         names a class of them. They are kept: an extension does its work when Quarkus builds and
+         starts the application, not through a class the tests name -->
     <dependency>
       <groupId>io.vanillabp</groupId>
       <artifactId>vanillabp-quarkus-integration</artifactId>
@@ -96,6 +70,8 @@
       <scope>provided</scope>
     </dependency>
 
+    <!-- dependency:analyze calls this unused, because no test class names a class of it. It is
+         kept for the JUnit engine, which runs the tests and which no test class names either -->
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
@@ -116,6 +92,42 @@
       <artifactId>testcontainers</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- The code of this module uses each library below directly. So it declares them, and does
+         not count on another dependency to bring them along. See "Declaring dependencies" in
+         CONTRIBUTING.md. -->
+    <dependency>
+      <groupId>io.vanillabp</groupId>
+      <artifactId>spi-for-java</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.vanillabp</groupId>
+      <artifactId>vanillabp-integration-spi</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-narayana-jta</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>jakarta.enterprise</groupId>
+      <artifactId>jakarta.enterprise.cdi-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>jakarta.inject</groupId>
+      <artifactId>jakarta.inject-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>jakarta.persistence</groupId>
+      <artifactId>jakarta.persistence-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter-api</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
@@ -132,7 +144,6 @@
       <plugin>
         <groupId>io.quarkus</groupId>
         <artifactId>quarkus-maven-plugin</artifactId>
-        <version>${quarkus.version}</version>
         <extensions>true</extensions>
         <executions>
           <execution>

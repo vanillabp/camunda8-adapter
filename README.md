@@ -369,11 +369,12 @@ on every line.
 
 What a line did need so far is a dependency pin and not code. Each client brings generated
 protobuf code (gencode), and protobuf refuses a runtime older than its gencode. A newer runtime
-is fine. The Spring Boot BOM (bill of materials) manages a protobuf version of its own, and an
-imported BOM beats a transitive dependency. So the parent POM manages `protobuf-java` itself,
-before that import, at a version high enough for every pinned client: the `protobuf-java`
-version which the POM of the newest client names. That number is never older than the gencode
-of any client, so one number covers all three lines.
+is fine. The Spring Boot BOM (bill of materials) and the Quarkus BOM each manage a protobuf
+version of their own, and an imported BOM beats a transitive dependency. So the root POM manages
+`protobuf-java` itself, and an entry of the root POM beats every BOM a module imports. The
+version is high enough for every pinned client: the `protobuf-java` version which the POM of the
+newest client names. That number is never older than the gencode of any client, so one number
+covers all three lines.
 
 The number cannot be derived. A `dependencyManagement` version has to be written down before the
 client is resolved, so Maven cannot take it out of the client's own POM. What the build can do
@@ -585,6 +586,11 @@ and the wiki.
 All artifacts use the groupId `io.vanillabp`. Their version carries the
 release line, e.g. `2.1.0-8.9`. Snapshots carry it too, e.g. `2.0.1-8.10-SNAPSHOT` for the
 current GA line, see [Release lines](#release-lines).
+
+Import the BOM of your platform first: `spring-boot-dependencies`, or `spring-boot-starter-parent`
+as your parent, or `quarkus-bom`. Then import `vanillabp-bom`, which keeps the VanillaBP modules
+consistent. The versions of your platform BOM then win over the versions our POMs name, see
+[decision 39](./DECISIONS.md).
 
 ### Spring Boot
 
@@ -4193,13 +4199,12 @@ answer, one level lower:
   deflate responses, and adding one of those libraries to the application does not change
   that.
 
-Netty's version here is the Quarkus platform's, and that took a build to notice. This repository
-imports the Spring Boot BOM before the Quarkus one, so every module sees Spring Boot's newer
-Netty. That is right for the Spring Boot modules. It is wrong for a module reproducing what a
-Quarkus application sees, because Quarkus' Netty substitutions do not match it (`Could not find
-target method: Target_io_netty_handler_ssl_JdkSslClientContext`, before the analysis even
-starts). `quarkus/native-image-tests` pins `netty-bom` to `netty.version.quarkus` of the parent
-POM, which follows the Quarkus version and never leads it.
+Netty's version here is the Quarkus platform's, and that took a build to notice. Quarkus' Netty
+substitutions match only the Netty of its own BOM. With Spring Boot's newer Netty the image build
+stops with `Could not find target method: Target_io_netty_handler_ssl_JdkSslClientContext`,
+before the analysis even starts. The Quarkus modules import only the Quarkus BOM, through
+`quarkus/pom.xml`, so `quarkus/native-image-tests` sees the Netty a Quarkus application sees,
+without a pin of its own.
 
 Held by `quarkus/native-image-tests` (`Camunda8NativeImageIT#theNativeBinaryRunsAWorkflow`) and
 the `native-build` job of the publishing workflow: the module builds an image AND runs the

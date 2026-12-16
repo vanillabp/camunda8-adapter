@@ -4,9 +4,9 @@
 
   <parent>
     <groupId>io.vanillabp</groupId>
-    <artifactId>camunda8-adapter-parent</artifactId>
+    <artifactId>camunda8-adapter-quarkus-parent</artifactId>
     <version>${revision}</version>
-    <relativePath>../../pom.xml</relativePath>
+    <relativePath>../pom.xml</relativePath>
   </parent>
 
   <artifactId>camunda8-adapter-quarkus-integration-tests</artifactId>
@@ -23,20 +23,10 @@
     <maven.javadoc.skip>true</maven.javadoc.skip>
   </properties>
 
-  <dependencyManagement>
-    <dependencies>
-      <!-- H2 comes from the Quarkus platform here. The parent imports the Spring Boot BOM
-           first, which would give this module Spring Boot's H2, and Quarkus stops at startup
-           on an H2 older than its own. See h2.version.quarkus in the root POM. -->
-      <dependency>
-        <groupId>com.h2database</groupId>
-        <artifactId>h2</artifactId>
-        <version>${h2.version.quarkus}</version>
-      </dependency>
-    </dependencies>
-  </dependencyManagement>
-
   <dependencies>
+    <!-- dependency:analyze calls most of the Quarkus extensions below unused, because no class
+         names a class of them. They are kept: an extension does its work when Quarkus builds and
+         starts the application, not through a class the tests name -->
     <dependency>
       <groupId>io.vanillabp</groupId>
       <artifactId>vanillabp-quarkus-integration</artifactId>
@@ -116,6 +106,66 @@
     <dependency>
       <groupId>org.testcontainers</groupId>
       <artifactId>testcontainers</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- The code of this module uses each library below directly. So it declares them, and does
+         not count on another dependency to bring them along. See "Declaring dependencies" in
+         CONTRIBUTING.md. -->
+    <dependency>
+      <groupId>io.vanillabp</groupId>
+      <artifactId>camunda8-adapter</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.vanillabp</groupId>
+      <artifactId>spi-for-java</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.vanillabp</groupId>
+      <artifactId>vanillabp-integration-spi</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.camunda</groupId>
+      <artifactId>camunda-client-java</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>jakarta.enterprise</groupId>
+      <artifactId>jakarta.enterprise.cdi-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>jakarta.inject</groupId>
+      <artifactId>jakarta.inject-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>jakarta.persistence</groupId>
+      <artifactId>jakarta.persistence-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>jakarta.transaction</groupId>
+      <artifactId>jakarta.transaction-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>jakarta.ws.rs</groupId>
+      <artifactId>jakarta.ws.rs-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.rest-assured</groupId>
+      <artifactId>json-path</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.jboss.shrinkwrap</groupId>
+      <artifactId>shrinkwrap-api</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter-api</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
       <scope>test</scope>
     </dependency>
   </dependencies>

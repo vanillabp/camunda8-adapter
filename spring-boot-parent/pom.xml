@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>io.vanillabp</groupId>
+    <artifactId>camunda8-adapter-parent</artifactId>
+    <version>${revision}</version>
+  </parent>
+
+  <artifactId>camunda8-adapter-spring-boot-parent</artifactId>
+  <packaging>pom</packaging>
+  <name>VanillaBP Camunda 8 adapter - Spring Boot parent</name>
+  <description>Parent of the Spring Boot modules of the VanillaBP Camunda 8 adapter. It imports the Spring Boot BOM, so these modules build with the versions Spring Boot chose.</description>
+
+  <!-- This POM aggregates nothing. It is a parent only: the Spring Boot modules name it by
+       relativePath. The root POM imports no platform BOM, because the Quarkus modules inherit
+       it too. A library which the Spring Boot BOM manages gets no version of ours in these
+       modules. See decision 112 in the repository's DECISIONS.md.
+
+       The property stands in this file, next to the import which uses it, so whoever raises
+       Spring Boot finds both in one place. -->
+
+  <properties>
+    <spring-boot.version>4.1.3</spring-boot.version>
+    <!-- this parent POM stays off Maven Central, see 'central.publishing.excluded' in the
+         root POM. Its modules inherit the name, which is not theirs, so they are still
+         published -->
+    <central.publishing.excluded>camunda8-adapter-spring-boot-parent</central.publishing.excluded>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-dependencies</artifactId>
+        <version>${spring-boot.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+</project>

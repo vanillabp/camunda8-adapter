@@ -1722,6 +1722,27 @@ against. It is one number, at least the gencode version of the newest pinned cli
 application really resolves is a table in the README, together with the one case where an
 application has to pin protobuf itself.
 
+**Addendum:** With the move to one platform BOM per module, the published POMs named, as resolved
+versions, the versions each module was built and tested against. A platform module named those of
+its own platform BOM. A shared module named its pins, which were the older of the two BOM versions
+(decision 112). An application which imported the BOM of its platform, Spring Boot or Quarkus, kept
+the versions of that BOM: in Maven a managed version beats every version which a dependency brings
+along, so VanillaBP forced no version on a library which the application's BOM managed. That was how
+"None of it may reach an application through us" was meant for these libraries. The rule stayed
+fully true for what only our build needs: Lombok in scope `provided`, the protobuf pin and the test
+libraries. An application without the BOM of its platform got the versions we tested against, for
+example `httpcore5` 5.4.3 from the Quarkus BOM next to the client's `httpclient5` 5.6.5. That was
+why the README asked users to import the BOM of their platform. The VanillaBP BOM stayed the way to
+keep the VanillaBP modules of an application consistent. Maven picks a managed version in a fixed
+order: an entry in the application's own `dependencyManagement` always wins, an entry inherited from
+the parent wins over every import, and of two imported BOMs the one declared first wins. So the
+README recommended the BOM of the platform first, imported or as `spring-boot-starter-parent` for
+the parent, and the VanillaBP BOM after it. `vanillabp-bom` managed only VanillaBP artifacts, so the
+order mattered only if a VanillaBP BOM ever managed a third-party library; then the platform won.
+The client of each line stayed the exception this decision was written for. Its version was still
+written per line into the published POM, and `Camunda8PublishedPomTest` still checked it against the
+client the line was compiled against.
+
 See [Release lines](./README.md#release-lines).
 
 ### 40. An artifact says where it comes from and nothing about where we deploy
@@ -4908,6 +4929,30 @@ library on since.
 
 POMs written before this entry may still pin what a BOM manages. They are cleaned up in a change of
 their own. A new pin follows this entry from now on.
+
+**Addendum:** a shared module now sets versions of its own. `core`, `test-support` and the coverage
+gate (which belongs to neither platform) each pin, in their own `dependencyManagement`, the older of
+the two versions which the Spring Boot BOM and the Quarkus BOM manage, or the only one where just
+one BOM manages the library. The reason: the root POM imports no BOM any more, so a module which
+inherits none and pins nothing has no version for the libraries it declares, and it now declares
+every library its code uses. Importing one of the two BOMs would bring back the problem this entry
+describes. The rest of the paragraph "When the two platforms want different versions" holds: the
+shared code compiles against the older version and uses only API which both versions have. The tests
+of `core` run on a classpath which no BOM aligns, so they can see mixed versions of one library, for
+example Netty 4.2.21 next to 4.2.15 on the 8.10 line. That is accepted, because the tests of the
+platform modules run with the versions their BOM aligns, and those are the combinations an
+application runs. Renovate leaves these three POMs alone, because their versions move only when the
+older BOM moves. `SharedModulesTakeTheOlderBomVersionTest` in the coverage gate fails when a pin is
+not the older version, when neither BOM manages it, and when a shared module writes a version at a
+dependency instead of in its `dependencyManagement`. The cleanup the last paragraph announces is
+done: `spring-boot-parent/pom.xml` imports only the Spring Boot BOM, `quarkus/pom.xml` only the
+Quarkus BOM, and the H2 and Netty pins are gone. One pin of the root POM names a library which a BOM
+manages, for a reason outside the three above, and says so at the pin: protobuf must beat both BOMs,
+because either may manage a version older than the client needs. Lombok has no pin in the root POM.
+The Spring Boot modules take it from the Spring Boot BOM, and the compiler's annotation processor
+path reads its version from the module's `dependencyManagement`. The Quarkus BOM does not manage
+Lombok, so `quarkus/pom.xml` and the shared modules pin the version which the Spring Boot BOM
+manages.
 
 ### 113. A key which holds a time takes an ISO-8601 duration only, on every platform
 

@@ -53,13 +53,11 @@
   <modules>
     <module>core</module>
     <module>test-support</module>
+    <module>spring-boot-parent</module>
     <module>spring-boot</module>
     <module>election-integration-test</module>
     <module>smoke-test</module>
-    <module>quarkus/runtime</module>
-    <module>quarkus/deployment</module>
-    <module>quarkus/integration-tests</module>
-    <module>quarkus/native-image-tests</module>
+    <module>quarkus</module>
     <module>test-coverage-report</module>
   </modules>
 
@@ -108,28 +106,8 @@
          the distance between a passing build and the rule is readable without opening
          the report -->
     <coverage.rule>90</coverage.rule>
-    <lombok.version>1.18.48</lombok.version>
     <spi-for-java.version>2.0.0</spi-for-java.version>
     <adapter-platform.version>2.0.2-SNAPSHOT</adapter-platform.version>
-    <springboot.version>4.1.3</springboot.version>
-    <quarkus.version>3.40.2</quarkus.version>
-    <!-- The H2 version the Quarkus modules test with. This repository imports the Spring
-         Boot BOM before the Quarkus BOM, so those modules would otherwise get Spring Boot's
-         older H2, and Quarkus refuses to start on an H2 older than the one its own BOM
-         names. Keep it at least at the H2 version of quarkus-bom. Running ahead of Quarkus
-         does no harm, because Quarkus only checks for "at least". -->
-    <h2.version.quarkus>2.5.252</h2.version.quarkus>
-    <!-- The Netty version the Quarkus BOM manages (netty-handler in quarkus-bom), which
-         is the one a Quarkus application runs the adapter on. Why it is pinned: this
-         repository imports both BOMs, the Spring Boot BOM first, so without the pin every
-         module, quarkus/native-image-tests included, sees Spring Boot's Netty 4.2. That
-         module has to see what an application sees, because Quarkus ships GraalVM
-         substitutions written against exactly its own Netty, and a newer minor ends the
-         native build with "Could not find target method" while every JVM test stays
-         green. Keep it equal to the Quarkus BOM's version and raise it with
-         quarkus.version, never past it. Renovate is turned off for io.netty for that
-         reason. Remove it when the Quarkus modules import only the Quarkus BOM. -->
-    <netty.version.quarkus>4.1.140.Final</netty.version.quarkus>
     <!-- The version of every artifact, resolved into the published POMs by the
          flatten plugin. It names the line, because every line publishes a snapshot of its
          own. A plain 'mvn install' builds 2.0.1-8.10-SNAPSHOT of the current GA line, the
@@ -149,7 +127,10 @@
          The properties below are what Renovate maintains, one per line, and what the
          line-* profiles select. Their values are the pins the CI matrix runs. Every pull
          request builds every line, so a moved pin buys nothing extra; the job 'pin-change'
-         in .github/workflows/checks.yaml only says in the log that one moved. -->
+         in .github/workflows/checks.yaml only says in the log that one moved.
+         Neither the Spring Boot BOM nor the Quarkus BOM manages the Camunda client. It is the
+         BPMS client of each release line, so its pins stand here, where the modules of both
+         platforms see them. They can go only if a platform BOM starts to manage the client. -->
     <camunda8.line>8.10</camunda8.line>
     <camunda8.version>${camunda8.version.line-8.10}</camunda8.version>
     <camunda8.version.line-8.8>8.8.49</camunda8.version.line-8.8>
@@ -167,18 +148,19 @@
          the storage a line's cluster can do is what its tests may use. It is filtered into
          'camunda8-cluster.properties' next to the image, see ClusterUnderTest -->
     <camunda8.cluster.secondary-storage>rdbms</camunda8.cluster.secondary-storage>
-    <testcontainers.version>2.0.5</testcontainers.version>
   </properties>
 
   <dependencyManagement>
     <dependencies>
       <!-- Protobuf refuses a runtime older than the generated code linked against it, and
-           the Camunda client brings generated code. The Spring Boot BOM manages
-           protobuf-java itself and would win here, because an imported BOM beats a
-           transitive version, so this entry stands BEFORE that import. The number Spring
-           Boot manages moves with Spring Boot, so it is not repeated here: read it as
-           'protobuf-java.version' in the spring-boot-dependencies POM of the
-           springboot.version pinned above. Quarkus manages one of its own the same way.
+           the Camunda client brings generated code. Both platform BOMs manage protobuf-java,
+           each at a number which moves with its platform: read it as 'protobuf-java.version'
+           in the spring-boot-dependencies POM of 'spring-boot.version' in
+           spring-boot-parent/pom.xml, and in the quarkus-bom of 'quarkus.version' in
+           quarkus/pom.xml. Either number may be older than the client needs. So this entry
+           beats both BOMs on purpose: an entry of the root POM wins over every BOM which a
+           module imports below it. It is the one third-party version which this root POM
+           keeps although a BOM manages it.
            This number carries the gencode version of the NEWEST pinned client. A runtime
            may be newer than the gencode, never older, so ONE number serves every line and a
            number per line would buy nothing: it would only lower what the tests of the older
@@ -194,25 +176,13 @@
            down here and CHECKED against the client of the line being built, by
            Camunda8ProtobufPinTest, which reads the client's own POM and names both numbers
            and this line when they disagree. It moves when a client pin moves and at no
-           other time, which is why Renovate is turned off for com.google.protobuf. -->
+           other time, which is why Renovate is turned off for com.google.protobuf.
+           Remove the pin when both BOMs manage at least the gencode version of the newest
+           pinned client. -->
       <dependency>
         <groupId>com.google.protobuf</groupId>
         <artifactId>protobuf-java</artifactId>
         <version>${protobuf.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.springframework.boot</groupId>
-        <artifactId>spring-boot-dependencies</artifactId>
-        <version>${springboot.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
-      <dependency>
-        <groupId>io.quarkus</groupId>
-        <artifactId>quarkus-bom</artifactId>
-        <version>${quarkus.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
       </dependency>
       <dependency>
         <groupId>io.vanillabp</groupId>
@@ -222,6 +192,16 @@
       <dependency>
         <groupId>io.vanillabp</groupId>
         <artifactId>vanillabp-adapter-spi</artifactId>
+        <version>${adapter-platform.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.vanillabp</groupId>
+        <artifactId>vanillabp-extension-spi</artifactId>
+        <version>${adapter-platform.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.vanillabp</groupId>
+        <artifactId>vanillabp-integration-spi</artifactId>
         <version>${adapter-platform.version}</version>
       </dependency>
       <dependency>
@@ -254,31 +234,22 @@
         <artifactId>camunda-client-java</artifactId>
         <version>${camunda8.version}</version>
       </dependency>
+      <!-- two more artifacts of the Camunda client, released with it under the same version. The
+           client brings them along; the modules which use them directly declare them -->
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-bpmn-model</artifactId>
+        <version>${camunda8.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-gateway-protocol-impl</artifactId>
+        <version>${camunda8.version}</version>
+      </dependency>
       <dependency>
         <groupId>io.vanillabp</groupId>
         <artifactId>camunda8-adapter-test-support</artifactId>
         <version>${revision}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.testcontainers</groupId>
-        <artifactId>testcontainers</artifactId>
-        <version>${testcontainers.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.testcontainers</groupId>
-        <artifactId>testcontainers-junit-jupiter</artifactId>
-        <version>${testcontainers.version}</version>
-      </dependency>
-      <!-- 'provided' here and again at every declaration below: Lombok translates the
-           source and has no work left once the class file exists, so no application using
-           our artifacts may find it on its runtime classpath. Writing 'optional' here did
-           not do that. Maven copies a managed version, scope and exclusions into a
-           dependency, but not the optional flag, so the POMs we publish said nothing. -->
-      <dependency>
-        <groupId>org.projectlombok</groupId>
-        <artifactId>lombok</artifactId>
-        <version>${lombok.version}</version>
-        <scope>provided</scope>
       </dependency>
     </dependencies>
   </dependencyManagement>
@@ -346,11 +317,16 @@
                    build. -->
               <arg>-Xdoclint:all,-missing</arg>
             </compilerArgs>
+            <!-- a path without a version takes it from the module's dependencyManagement. So
+                 Lombok comes from the Spring Boot BOM in the Spring Boot modules, and from a
+                 pin in the modules which no BOM gives a Lombok version. The processor which
+                 runs is then the same Lombok as the jar on the compile path. Every module which
+                 compiles needs that version, also one which does not use Lombok. -->
+            <annotationProcessorPathsUseDepMgmt>true</annotationProcessorPathsUseDepMgmt>
             <annotationProcessorPaths>
               <path>
                 <groupId>org.projectlombok</groupId>
                 <artifactId>lombok</artifactId>
-                <version>${lombok.version}</version>
               </path>
             </annotationProcessorPaths>
           </configuration>
