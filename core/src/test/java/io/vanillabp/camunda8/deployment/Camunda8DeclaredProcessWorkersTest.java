@@ -96,7 +96,9 @@ public class Camunda8DeclaredProcessWorkersTest {
     try {
       service.startWorkflowProcessing(MODULE, context);
 
-      final var logged = output.getOut() + output.getErr();
+      // only what this test logged. The second assertion asks for a subscription which is
+      // NOT there, and another test of this class may well open one
+      final var logged = output.getAllOfThisTest();
       assertTrue(
           logged.contains("served by the workers of the deployed processes"),
           () -> "the start says that the old id needs nothing of its own: "
