@@ -211,16 +211,25 @@ public class Camunda8ExecutorTest {
    * carries {@link Camunda8Executor#LOOK_FOR_A_SLOT_AGAIN_MILLIS}. So a pending attempt which
    * is further ahead than that first millisecond is one the poll armed. A cancel has to reach
    * that state.
+   * <p>
+   * This is a loop of its own on purpose, and not {@code Await.until} of test-utils. That
+   * method looks every 100 ms, and the poll arms its next attempt every
+   * {@link Camunda8Executor#LOOK_FOR_A_SLOT_AGAIN_MILLIS}, which is 100 ms as well. The two
+   * cycles stay in step, so every look can fall into the moment an attempt is due, and the
+   * wait never sees an armed one. A look every 5 ms cannot keep in step with the poll.
    *
    * @param poll The scheduled poll which found every slot busy
    */
   private static void awaitThePollLookingForASlotAgain(
-      final ScheduledFuture<?> poll) {
+      final ScheduledFuture<?> poll) throws InterruptedException {
 
-    Await.until(
-        () -> poll.getDelay(TimeUnit.MILLISECONDS) > 1,
-        Duration.ofMillis(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK),
-        "the poll to look for a slot again");
+    final var deadline = System.currentTimeMillis() + UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK;
+    while (poll.getDelay(TimeUnit.MILLISECONDS) <= 1) {
+      assertTrue(
+          System.currentTimeMillis() < deadline,
+          "the poll never looked for a slot again");
+      Thread.sleep(5);
+    }
 
   }
 
