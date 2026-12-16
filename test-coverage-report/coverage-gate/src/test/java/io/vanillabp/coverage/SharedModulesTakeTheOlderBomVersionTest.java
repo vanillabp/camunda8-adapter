@@ -37,6 +37,13 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * compares. When it fails, it names the module, the library, both BOM versions and the
  * version the pin should have.
  * <p>
+ * A shared module writes no version at a dependency itself, neither at one of its own nor at one
+ * of a plugin. Such a version would pass the comparison above unseen, so a third test fails on
+ * it and asks to move the version into the module's {@code dependencyManagement}.
+ * <p>
+ * Which modules are shared is read from the POMs, not listed here: a module which builds a jar
+ * and in whose chain of parents inside this repository no POM imports a BOM.
+ * <p>
  * Lombok is the one library which the Quarkus modules pin as well. The Quarkus BOM does not
  * manage it, so {@code quarkus/pom.xml} pins the version which the Spring Boot BOM manages, and
  * the whole build translates with one Lombok. Renovate leaves that pin alone too, so a second
@@ -48,13 +55,6 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class SharedModulesTakeTheOlderBomVersionTest {
-
-  /** The source POMs of the modules which both platforms use, relative to the root. */
-  private static final List<String> SHARED_MODULES = List
-      .of(
-          "core/pom.xml",
-          "test-support/pom.xml",
-          "test-coverage-report/coverage-gate/pom.xml");
 
   /** The source POM of the parent of the Quarkus modules, relative to the root. */
   private static final String QUARKUS_PARENT = "quarkus/pom.xml";
@@ -75,7 +75,7 @@ public class SharedModulesTakeTheOlderBomVersionTest {
 
     final var findings = new ArrayList<String>();
     var pinsRead = 0;
-    for (final var module : SHARED_MODULES) {
+    for (final var module : sharedModules(root)) {
       final var project = documentOf(root.resolve(module));
       for (final var pin : managedDependenciesOf(project)) {
         pinsRead++;
@@ -107,13 +107,71 @@ public class SharedModulesTakeTheOlderBomVersionTest {
         pinsRead > 0,
         "No shared module pins a version. Either the shared modules moved, or this test reads "
             + "the wrong files: "
-            + SHARED_MODULES);
+            + sharedModules(root));
     assertTrue(
         findings.isEmpty(),
         () -> ("A shared module pins a version which is not the older of the two BOM versions:\n"
             + "%s\n"
             + "Change the pin and the comment next to it. The code of a shared module runs on "
             + "both platforms, so it compiles against the older version.")
+            .formatted(String.join("\n", findings)));
+
+  }
+
+  @Test
+  @DisplayName("a shared module writes no version at a dependency, only in its dependencyManagement")
+  public void aSharedModuleWritesNoVersionAtADependency() throws Exception {
+
+    final var root = CoverageGate.repositoryRoot("coverage.repository.root");
+    final var modules = sharedModules(root);
+    assertTrue(
+        modules.contains("core/pom.xml"),
+        "The shared modules found are "
+            + modules
+            + ", and core is not one of them. "
+            + "Either core imports a BOM now, or this test reads the modules wrongly.");
+
+    final var findings = new ArrayList<String>();
+    for (final var module : modules) {
+      final var project = documentOf(root.resolve(module));
+      final var places = new ArrayList<Element>();
+      places.add(project);
+      final var profiles = childOf(project, "profiles");
+      if (profiles != null) {
+        places.addAll(childrenOf(profiles, "profile"));
+      }
+      for (final var place : places) {
+        final var dependencies = new ArrayList<>(childrenOf(childOf(place, "dependencies"), "dependency"));
+        final var build = childOf(place, "build");
+        if (build != null) {
+          final var plugins = new ArrayList<>(childrenOf(childOf(build, "plugins"), "plugin"));
+          final var pluginManagement = childOf(build, "pluginManagement");
+          if (pluginManagement != null) {
+            plugins.addAll(childrenOf(childOf(pluginManagement, "plugins"), "plugin"));
+          }
+          for (final var plugin : plugins) {
+            dependencies.addAll(childrenOf(childOf(plugin, "dependencies"), "dependency"));
+          }
+        }
+        for (final var dependency : dependencies) {
+          final var version = textOf(dependency, "version");
+          if (version != null) {
+            findings
+                .add("  %s writes version %s at the dependency %s:%s."
+                    .formatted(module, version, textOf(dependency, "groupId"),
+                        textOf(dependency, "artifactId")));
+          }
+        }
+      }
+    }
+
+    assertTrue(
+        findings.isEmpty(),
+        () -> ("A shared module writes a version at a dependency:\n"
+            + "%s\n"
+            + "Move each version into the <dependencyManagement> of that module, with a comment "
+            + "which names what both BOMs manage, and remove it at the dependency. Only there "
+            + "does the other test of this class compare it with the BOMs.")
             .formatted(String.join("\n", findings)));
 
   }
@@ -323,6 +381,62 @@ public class SharedModulesTakeTheOlderBomVersionTest {
 
   }
 
+  /**
+   * The modules which both platforms use, as POM paths relative to the root: every module of the
+   * reactor which builds a jar and in whose chain of parents inside this repository no POM
+   * imports a BOM. The platform modules inherit the import of their platform's parent.
+   */
+  private static List<String> sharedModules(
+      final Path root) throws Exception {
+
+    final var base = root.toAbsolutePath().normalize();
+    final var result = new ArrayList<String>();
+    final var pending = new ArrayList<Path>();
+    pending.add(base.resolve("pom.xml"));
+    while (!pending.isEmpty()) {
+      final var pom = pending.remove(0);
+      final var project = documentOf(pom);
+      for (final var module : childrenOf(childOf(project, "modules"), "module")) {
+        pending.add(pom.getParent().resolve(module.getTextContent().trim()).resolve("pom.xml"));
+      }
+      final var packaging = textOf(project, "packaging");
+      if ((packaging == null || "jar".equals(packaging)) && !importsABom(pom)) {
+        result.add(base.relativize(pom).toString().replace('\\', '/'));
+      }
+    }
+    return result;
+
+  }
+
+  /** Whether this POM, or a parent of it inside this repository, imports a BOM. */
+  private static boolean importsABom(
+      final Path pom) throws Exception {
+
+    var current = pom.normalize();
+    while (Files.isRegularFile(current)) {
+      final var project = documentOf(current);
+      for (final var entry : managedDependenciesOf(project)) {
+        if ("import".equals(textOf(entry, "scope"))) {
+          return true;
+        }
+      }
+      final var parent = childOf(project, "parent");
+      if (parent == null) {
+        return false;
+      }
+      final var relativePath = textOf(parent, "relativePath");
+      // an empty relativePath says that the parent is not in this repository
+      if (relativePath != null && relativePath.isEmpty()) {
+        return false;
+      }
+      final var path = current.getParent()
+          .resolve(relativePath == null ? "../pom.xml" : relativePath);
+      current = (Files.isDirectory(path) ? path.resolve("pom.xml") : path).normalize();
+    }
+    return false;
+
+  }
+
   /** The value of a property which a POM of this repository defines. */
   private static String propertyOf(
       final Path pom,
@@ -364,6 +478,25 @@ public class SharedModulesTakeTheOlderBomVersionTest {
     for (var i = 0; i < children.getLength(); i++) {
       if (children.item(i) instanceof Element dependency && "dependency".equals(dependency.getTagName())) {
         result.add(dependency);
+      }
+    }
+    return result;
+
+  }
+
+  /** The children of an element with the given name, none when the element is missing. */
+  private static List<Element> childrenOf(
+      final Element parent,
+      final String name) {
+
+    final var result = new ArrayList<Element>();
+    if (parent == null) {
+      return result;
+    }
+    final var children = parent.getChildNodes();
+    for (var i = 0; i < children.getLength(); i++) {
+      if (children.item(i) instanceof Element child && name.equals(child.getTagName())) {
+        result.add(child);
       }
     }
     return result;

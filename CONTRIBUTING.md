@@ -84,11 +84,14 @@ back there instead of deleting it.
 
 Because of the per-line source trees, this check runs per line. Each line has its own
 `Camunda8BusinessId`, `Camunda8JobLease` and `Camunda8CancelListeners`. A build sees only the tree
-of the line it selects, so a comment written on one line says nothing about the other two. Build all
-three before you call the javadoc clean:
+of the line it selects, so a comment written on one line says nothing about the others. Build every
+line before you call the javadoc clean. The loop below takes the lines from the `line-*` profiles in
+`pom.xml`, which define them:
 
 ```bash
-for line in 8.8 8.9 8.10; do mvn -B -Pline-$line clean package -Dmaven.test.skip=true -DskipITs; done
+for line in $(sed -n 's|.*<id>line-\(.*\)</id>.*|\1|p' pom.xml); do
+  mvn -B -Pline-$line clean package -Dmaven.test.skip=true -DskipITs
+done
 ```
 
 The integration tests start a Camunda 8 cluster in Docker through Testcontainers. They are the
@@ -164,10 +167,13 @@ class it resolves.
   why that reason is gone. A dependency kept against the plugin gets a comment which says why.
 
 Whoever removes a dependency runs the compiler AND the javadoc gate, on every release line,
-because the javadoc gate finds what the compiler does not:
+because the javadoc gate finds what the compiler does not. The loop takes the lines from the
+`line-*` profiles in `pom.xml`:
 
 ```bash
-for line in 8.8 8.9 8.10; do mvn -B -Pline-$line clean package -Dmaven.test.skip=true -DskipITs; done
+for line in $(sed -n 's|.*<id>line-\(.*\)</id>.*|\1|p' pom.xml); do
+  mvn -B -Pline-$line clean package -Dmaven.test.skip=true -DskipITs
+done
 ```
 
 The build does not bind `dependency:analyze-only` with `failOnWarning`. It would fail on every

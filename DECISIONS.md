@@ -4916,12 +4916,16 @@ one BOM manages the library. The reason: the root POM imports no BOM any more, s
 inherits none and pins nothing has no version for the libraries it declares, and it now declares
 every library its code uses. Importing one of the two BOMs would bring back the problem this entry
 describes. The rest of the paragraph "When the two platforms want different versions" holds: the
-shared code compiles against the older version and uses only API which both versions have. Renovate
-leaves these three POMs alone, because their versions move only when the older BOM moves.
-`SharedModulesTakeTheOlderBomVersionTest` in the coverage gate fails when a pin is not the older
-version, or when neither BOM manages it. The cleanup the last paragraph announces is done:
-`spring-boot-parent/pom.xml` imports only the Spring Boot BOM, `quarkus/pom.xml` only the Quarkus
-BOM, and the H2 and Netty pins are gone. One pin of the root POM names a library which a BOM
+shared code compiles against the older version and uses only API which both versions have. The tests
+of `core` run on a classpath which no BOM aligns, so they can see mixed versions of one library, for
+example Netty 4.2.21 next to 4.2.15 on the 8.10 line. That is accepted, because the tests of the
+platform modules run with the versions their BOM aligns, and those are the combinations an
+application runs. Renovate leaves these three POMs alone, because their versions move only when the
+older BOM moves. `SharedModulesTakeTheOlderBomVersionTest` in the coverage gate fails when a pin is
+not the older version, when neither BOM manages it, and when a shared module writes a version at a
+dependency instead of in its `dependencyManagement`. The cleanup the last paragraph announces is
+done: `spring-boot-parent/pom.xml` imports only the Spring Boot BOM, `quarkus/pom.xml` only the
+Quarkus BOM, and the H2 and Netty pins are gone. One pin of the root POM names a library which a BOM
 manages, for a reason outside the three above, and says so at the pin: protobuf must beat both BOMs,
 because either may manage a version older than the client needs. Lombok has no pin in the root POM.
 The Spring Boot modules take it from the Spring Boot BOM, and the compiler's annotation processor
