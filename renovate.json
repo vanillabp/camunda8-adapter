@@ -65,6 +65,11 @@
       "enabled": false
     },
     {
+      "description": "The Spring Boot BOM manages Lombok, the Quarkus BOM does not. The Quarkus modules and the shared modules pin the version of the Spring Boot BOM, so the whole build translates with one Lombok. It is raised by hand when Spring Boot raises it, never on its own.",
+      "matchPackageNames": ["org.projectlombok:lombok"],
+      "enabled": false
+    },
+    {
       "description": "The client pins are maintained by the custom managers above, one per line. Renovate's own maven manager sees the same dependency a second time through the dependencyManagement entry and would open a second pull request for a property one of those managers already owns.",
       "matchManagers": ["maven"],
       "matchPackageNames": ["io.camunda:camunda-client-java"],

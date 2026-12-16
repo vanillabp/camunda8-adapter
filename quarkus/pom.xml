@@ -45,6 +45,18 @@
         <type>pom</type>
         <scope>import</scope>
       </dependency>
+      <!-- A pin of our own, because the Quarkus BOM does not manage Lombok. The compiler's
+           annotation processor path takes its version from here, in every Quarkus module, also
+           in one which does not use Lombok. It stays at the version the Spring Boot BOM
+           manages, so both halves and the shared core translate with the same Lombok. Raise it
+           when Spring Boot raises it, and remove it once the Quarkus BOM manages Lombok.
+           Renovate leaves it alone for that reason. The scope 'provided' stands at each
+           declaration, see "What a POM hands an application" in CONTRIBUTING.md. -->
+      <dependency>
+        <groupId>org.projectlombok</groupId>
+        <artifactId>lombok</artifactId>
+        <version>1.18.48</version>
+      </dependency>
       <!-- Two test libraries which the tests use directly, so they declare them, but which the
            Quarkus BOM does not manage. Each one comes along with a library the BOM does manage,
            and its version is the one that library brings: json-path is released together with

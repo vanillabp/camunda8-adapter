@@ -106,13 +106,6 @@
          the distance between a passing build and the rule is readable without opening
          the report -->
     <coverage.rule>90</coverage.rule>
-    <!-- A pin of our own, although Spring Boot manages Lombok: the Quarkus BOM does not, and
-         this root POM imports no platform BOM. The compiler's annotationProcessorPaths below
-         need a version in every module, the shared core and the Quarkus modules included, so
-         the version has to stand here. Keep it at the version Spring Boot manages. It can go
-         once the Quarkus BOM manages Lombok as well, and the compiler takes the version from
-         each module's dependencyManagement (annotationProcessorPathsUseDepMgmt). -->
-    <lombok.version>1.18.48</lombok.version>
     <spi-for-java.version>2.0.0</spi-for-java.version>
     <adapter-platform.version>2.0.2-SNAPSHOT</adapter-platform.version>
     <!-- The version of every artifact, resolved into the published POMs by the
@@ -258,17 +251,6 @@
         <artifactId>camunda8-adapter-test-support</artifactId>
         <version>${revision}</version>
       </dependency>
-      <!-- 'provided' here and again at every declaration below: Lombok translates the
-           source and has no work left once the class file exists, so no application using
-           our artifacts may find it on its runtime classpath. Writing 'optional' here did
-           not do that. Maven copies a managed version, scope and exclusions into a
-           dependency, but not the optional flag, so the POMs we publish said nothing. -->
-      <dependency>
-        <groupId>org.projectlombok</groupId>
-        <artifactId>lombok</artifactId>
-        <version>${lombok.version}</version>
-        <scope>provided</scope>
-      </dependency>
     </dependencies>
   </dependencyManagement>
 
@@ -335,11 +317,16 @@
                    build. -->
               <arg>-Xdoclint:all,-missing</arg>
             </compilerArgs>
+            <!-- a path without a version takes it from the module's dependencyManagement. So
+                 Lombok comes from the Spring Boot BOM in the Spring Boot modules, and from a
+                 pin in the modules which no BOM gives a Lombok version. The processor which
+                 runs is then the same Lombok as the jar on the compile path. Every module which
+                 compiles needs that version, also one which does not use Lombok. -->
+            <annotationProcessorPathsUseDepMgmt>true</annotationProcessorPathsUseDepMgmt>
             <annotationProcessorPaths>
               <path>
                 <groupId>org.projectlombok</groupId>
                 <artifactId>lombok</artifactId>
-                <version>${lombok.version}</version>
               </path>
             </annotationProcessorPaths>
           </configuration>

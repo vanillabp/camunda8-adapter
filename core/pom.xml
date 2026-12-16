@@ -82,6 +82,14 @@
         <artifactId>bcpkix-jdk18on</artifactId>
         <version>1.86</version>
       </dependency>
+      <dependency>
+        <!-- Spring Boot manages 1.18.48, Quarkus none. Quarkus does not manage Lombok, so the
+             version of the Spring Boot BOM is the only one. The compiler's annotation
+             processor path takes it from here -->
+        <groupId>org.projectlombok</groupId>
+        <artifactId>lombok</artifactId>
+        <version>1.18.48</version>
+      </dependency>
     </dependencies>
   </dependencyManagement>
 

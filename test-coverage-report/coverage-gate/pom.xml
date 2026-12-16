@@ -22,12 +22,12 @@
     <jacoco.agent/>
   </properties>
 
-  <!-- The gate belongs to neither platform, so it inherits no platform BOM, and the version
-       below is a pin of our own. It is the OLDER of the two versions which the Spring Boot BOM
-       and the Quarkus BOM manage. Raise it when the older of the two BOMs raises it, and only
-       then. Renovate leaves this file alone for that reason, and
-       SharedModulesTakeTheOlderBomVersionTest fails when the version here is not the older
-       one. See decision 112 in the repository's DECISIONS.md. -->
+  <!-- The gate belongs to neither platform, so it inherits no platform BOM, and the versions
+       below are pins of our own. Each one is the OLDER of the two versions which the Spring Boot
+       BOM and the Quarkus BOM manage, or the only one where just one BOM manages the library.
+       Raise a version when that BOM raises it, and only then. Renovate leaves this file alone
+       for that reason, and SharedModulesTakeTheOlderBomVersionTest fails when a version here is
+       not the older one. See decision 112 in the repository's DECISIONS.md. -->
   <dependencyManagement>
     <dependencies>
       <dependency>
@@ -41,6 +41,15 @@
         <groupId>org.junit.jupiter</groupId>
         <artifactId>junit-jupiter-api</artifactId>
         <version>6.0.3</version>
+      </dependency>
+      <dependency>
+        <!-- Spring Boot manages 1.18.48, Quarkus none. Quarkus does not manage Lombok, so the
+             version of the Spring Boot BOM is the only one. The compiler's annotation
+             processor path takes it from here, although this
+             module does not use Lombok -->
+        <groupId>org.projectlombok</groupId>
+        <artifactId>lombok</artifactId>
+        <version>1.18.48</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
