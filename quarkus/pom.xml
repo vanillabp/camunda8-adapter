@@ -50,8 +50,10 @@
            in one which does not use Lombok. It stays at the version the Spring Boot BOM
            manages, so both halves and the shared core translate with the same Lombok. Raise it
            when Spring Boot raises it, and remove it once the Quarkus BOM manages Lombok.
-           Renovate leaves it alone for that reason. The scope 'provided' stands at each
-           declaration, see "What a POM hands an application" in CONTRIBUTING.md. -->
+           Renovate leaves it alone for that reason, and SharedModulesTakeTheOlderBomVersionTest
+           in the coverage gate fails when it differs from the version of the Spring Boot BOM.
+           The scope 'provided' stands at each declaration, see "What a POM hands an
+           application" in CONTRIBUTING.md. -->
       <dependency>
         <groupId>org.projectlombok</groupId>
         <artifactId>lombok</artifactId>

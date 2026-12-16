@@ -37,6 +37,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * compares. When it fails, it names the module, the library, both BOM versions and the
  * version the pin should have.
  * <p>
+ * Lombok is the one library which the Quarkus modules pin as well. The Quarkus BOM does not
+ * manage it, so {@code quarkus/pom.xml} pins the version which the Spring Boot BOM manages, and
+ * the whole build translates with one Lombok. Renovate leaves that pin alone too, so a second
+ * test here says when it has fallen behind the Spring Boot BOM.
+ * <p>
  * The BOMs are read from the local Maven repository. The platform modules come before this
  * module in the reactor, so Maven has resolved both BOMs, and every BOM they import, by the
  * time this test runs.
@@ -50,6 +55,9 @@ public class SharedModulesTakeTheOlderBomVersionTest {
           "core/pom.xml",
           "test-support/pom.xml",
           "test-coverage-report/coverage-gate/pom.xml");
+
+  /** The source POM of the parent of the Quarkus modules, relative to the root. */
+  private static final String QUARKUS_PARENT = "quarkus/pom.xml";
 
   /** A property as a POM writes it, with the name of the property as the one group. */
   private static final Pattern A_PROPERTY = Pattern.compile("\\$\\{([^}]+)}");
@@ -107,6 +115,49 @@ public class SharedModulesTakeTheOlderBomVersionTest {
             + "Change the pin and the comment next to it. The code of a shared module runs on "
             + "both platforms, so it compiles against the older version.")
             .formatted(String.join("\n", findings)));
+
+  }
+
+  @Test
+  @DisplayName("the Quarkus modules pin the Lombok which the Spring Boot BOM manages")
+  public void theQuarkusModulesPinTheLombokOfTheSpringBootBom() throws Exception {
+
+    final var root = CoverageGate.repositoryRoot("coverage.repository.root");
+    final var springBootVersion = propertyOf(root.resolve("spring-boot-parent/pom.xml"), "spring-boot.version");
+    final var springBoot = new Bom("org.springframework.boot", "spring-boot-dependencies", springBootVersion);
+    final var bySpringBoot = springBoot
+        .versionOf("org.projectlombok", "lombok")
+        .orElseThrow(() -> new AssertionError(("Spring Boot %s manages no Lombok any more. Pin "
+            + "Lombok in the root POM, where neither BOM manages it, and remove the pins in %s and "
+            + "in the shared modules.").formatted(springBootVersion, QUARKUS_PARENT)));
+
+    final var pinned = managedDependenciesOf(documentOf(root.resolve(QUARKUS_PARENT)))
+        .stream()
+        .filter(entry -> "org.projectlombok".equals(textOf(entry, "groupId")))
+        .filter(entry -> "lombok".equals(textOf(entry, "artifactId")))
+        .map(entry -> textOf(entry, "version"))
+        .findFirst();
+    if (pinned.isEmpty()) {
+      final var byQuarkus = new Bom(
+          "io.quarkus", "quarkus-bom", propertyOf(root.resolve(QUARKUS_PARENT), "quarkus.version"))
+          .versionOf("org.projectlombok", "lombok");
+      assertTrue(
+          byQuarkus.isPresent(),
+          ("%s pins no Lombok, and the Quarkus BOM manages none. The compiler's annotation "
+              + "processor path needs a version in every Quarkus module. Pin "
+              + "org.projectlombok:lombok at %s in the dependencyManagement of %s.")
+              .formatted(QUARKUS_PARENT, bySpringBoot, QUARKUS_PARENT));
+      return;
+    }
+
+    assertTrue(
+        bySpringBoot.equals(pinned.get()),
+        ("%s pins org.projectlombok:lombok at %s, but Spring Boot %s manages %s. Set the pin in "
+            + "the dependencyManagement of %s to %s, so the Quarkus half translates with the same "
+            + "Lombok as the Spring Boot half. The shared modules pin it too; the other test of "
+            + "this class names them.")
+            .formatted(QUARKUS_PARENT, pinned.get(), springBootVersion, bySpringBoot,
+                QUARKUS_PARENT, bySpringBoot));
 
   }
 
