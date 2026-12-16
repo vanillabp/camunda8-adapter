@@ -4909,6 +4909,26 @@ library on since.
 POMs written before this entry may still pin what a BOM manages. They are cleaned up in a change of
 their own. A new pin follows this entry from now on.
 
+**Addendum:** a shared module now sets versions of its own. `core`, `test-support` and the coverage
+gate (which belongs to neither platform) each pin, in their own `dependencyManagement`, the older of
+the two versions which the Spring Boot BOM and the Quarkus BOM manage, or the only one where just
+one BOM manages the library. The reason: the root POM imports no BOM any more, so a module which
+inherits none and pins nothing has no version for the libraries it declares, and it now declares
+every library its code uses. Importing one of the two BOMs would bring back the problem this entry
+describes. The rest of the paragraph "When the two platforms want different versions" holds: the
+shared code compiles against the older version and uses only API which both versions have. Renovate
+leaves these three POMs alone, because their versions move only when the older BOM moves.
+`SharedModulesTakeTheOlderBomVersionTest` in the coverage gate fails when a pin is not the older
+version, or when neither BOM manages it. The cleanup the last paragraph announces is done:
+`spring-boot-parent/pom.xml` imports only the Spring Boot BOM, `quarkus/pom.xml` only the Quarkus
+BOM, and the H2 and Netty pins are gone. One pin of the root POM names a library which a BOM
+manages, for a reason outside the three above, and says so at the pin: protobuf must beat both BOMs,
+because either may manage a version older than the client needs. Lombok has no pin in the root POM.
+The Spring Boot modules take it from the Spring Boot BOM, and the compiler's annotation processor
+path reads its version from the module's `dependencyManagement`. The Quarkus BOM does not manage
+Lombok, so `quarkus/pom.xml` and the shared modules pin the version which the Spring Boot BOM
+manages.
+
 ### 113. A key which holds a time takes an ISO-8601 duration only, on every platform
 
 Proposed on 2026-12-07, for the patch release 2.0.1.
