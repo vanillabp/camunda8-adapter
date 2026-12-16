@@ -2,8 +2,8 @@ package io.vanillabp.camunda8.springboot.it;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,9 +16,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.processservice.Camunda8ProcessService;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.adapter.spi.WorkflowAwareness;
 import io.vanillabp.integration.adapter.spi.WorkflowScope;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -39,6 +41,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     classes = DockerTestApplication.class,
     properties = "spring.config.name=camunda8-it")
 public class Camunda8EngineProbeIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
 
   private static final WorkflowScope SCOPE = WorkflowScope.of("test-app", "CancelableProcess");
 
@@ -135,11 +142,11 @@ public class Camunda8EngineProbeIT extends SpringBootTestOnTheSharedCluster {
 
     // the engine forgets a canceled instance at once, while the search needs a moment to
     // agree. This test is about the answer which the search gives
-    awaitUntil(
-        () -> processService()
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> processService()
             .awarenessOfWorkflow(SCOPE, AGGREGATE_PERSISTENCE, aggregateId,
-                String.valueOf(instanceKey)) == WorkflowAwareness.COMPLETED,
-        60000,
+                String.valueOf(instanceKey)) == WorkflowAwareness.COMPLETED),
+        Duration.ofSeconds(60),
         "the search to report the canceled workflow as ended");
 
   }
@@ -168,9 +175,9 @@ public class Camunda8EngineProbeIT extends SpringBootTestOnTheSharedCluster {
 
     final var aggregateId = transactionTemplate
         .execute(status -> workflowService.startWorkflow(new CanceledDockerAggregate()).getId());
-    awaitUntil(
-        () -> openTaskOf(aggregateId) != null,
-        60000,
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> openTaskOf(aggregateId) != null),
+        Duration.ofSeconds(60),
         "the instance to reach its asynchronous task");
     return aggregateId;
 
@@ -197,8 +204,8 @@ public class Camunda8EngineProbeIT extends SpringBootTestOnTheSharedCluster {
       final Long aggregateId) throws Exception {
 
     final var instanceKey = new AtomicLong(0L);
-    awaitUntil(
-        () -> {
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> {
           final var jobs = clientFactoryRegistry
               .getFactory("c8")
               .getClient()
@@ -212,26 +219,10 @@ public class Camunda8EngineProbeIT extends SpringBootTestOnTheSharedCluster {
           }
           instanceKey.set(jobs.getFirst().getProcessInstanceKey());
           return Boolean.TRUE;
-        },
-        60000,
+        }),
+        Duration.ofSeconds(60),
         "the search to report the job the application holds open");
     return instanceKey.get();
-
-  }
-
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final long timeoutMillis,
-      final String description) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + timeoutMillis;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(200);
-    }
 
   }
 

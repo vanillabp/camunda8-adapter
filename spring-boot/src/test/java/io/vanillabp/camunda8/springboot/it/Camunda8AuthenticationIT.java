@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.DisplayName;
@@ -24,7 +25,9 @@ import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
 import io.vanillabp.camunda8.client.Camunda8AuthConfiguration;
 import io.vanillabp.camunda8.client.Camunda8ClientFactory;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -111,13 +114,12 @@ public class Camunda8AuthenticationIT {
         AuthDockerWorkflowService.SERVED.await(60, TimeUnit.SECONDS),
         "the worker never got its job from the authenticated cluster");
 
-    final var deadline = System.currentTimeMillis() + 30_000;
-    while (!repository.findById(aggregateId).map(AuthDockerAggregate::isServed).orElse(false)) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("the handler's change to the aggregate was never committed");
-      }
-      Thread.sleep(200);
-    }
+    Await.until(
+        Asking.atMostEvery(
+            Duration.ofMillis(200),
+            () -> repository.findById(aggregateId).map(AuthDockerAggregate::isServed).orElse(false)),
+        Duration.ofSeconds(30),
+        "the handler's change to the aggregate to be committed");
 
     // and a command of the application's own, on the same connection
     final var found = clientFactoryRegistry

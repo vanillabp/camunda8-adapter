@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,6 +23,8 @@ import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.search.enums.JobState;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -88,6 +89,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     classes = DockerTestApplication.class,
     properties = "spring.config.name=camunda8-it")
 public class Camunda8JobLeaseIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
 
   /**
    * The job type of the slow task as the cluster knows it. This module avoids name clashes
@@ -160,9 +166,9 @@ public class Camunda8JobLeaseIT extends SpringBootTestOnTheSharedCluster {
 
     LeaseDockerWorkflowService.mayAnswer.countDown();
 
-    awaitUntil(
-        () -> theRefusalOfJob(output, takenOver.getKey()),
-        60000,
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> theRefusalOfJob(output, takenOver.getKey())),
+        Duration.ofSeconds(60),
         "the adapter to be told that its answer to job "
             + takenOver.getKey()
             + " came too late");
@@ -185,9 +191,9 @@ public class Camunda8JobLeaseIT extends SpringBootTestOnTheSharedCluster {
         .send()
         .join();
 
-    awaitUntil(
-        () -> endedAsOf(aggregateId) != null,
-        120000,
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> endedAsOf(aggregateId) != null),
+        Duration.ofSeconds(120),
         "the workflow to end, which only the accepted answer carries it to");
 
     secondPod.close();
@@ -322,22 +328,6 @@ public class Camunda8JobLeaseIT extends SpringBootTestOnTheSharedCluster {
 
     return transactionTemplate
         .execute(status -> repository.findById(aggregateId).map(LeaseDockerAggregate::getEndedAs).orElse(null));
-
-  }
-
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final long timeoutMillis,
-      final String description) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + timeoutMillis;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(200);
-    }
 
   }
 

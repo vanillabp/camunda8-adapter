@@ -146,8 +146,8 @@ public class Camunda8ClusterWaitTest {
 
     final var attempts = new AtomicInteger();
 
-    // an adapter id of its own, because the captured output of a class carries what the
-    // tests before this one logged as well
+    // an adapter id of its own, and the view of this test only. The captured output of a
+    // class carries what every other test of it logged as well, in an order JUnit decides
     Camunda8ClusterWait
         .untilTheClusterAnswers(
             "c8-without-a-wait",
@@ -158,7 +158,7 @@ public class Camunda8ClusterWaitTest {
 
     assertEquals(0, attempts.get(), "not even the one request the normal case costs");
     assertFalse(
-        (output.getOut() + output.getErr()).contains("c8-without-a-wait"),
+        output.getAllOfThisTest().contains("c8-without-a-wait"),
         "and nothing is said about a wait which does not happen");
 
   }

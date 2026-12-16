@@ -6,10 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Supplier;
 
 import javax.sql.DataSource;
 
@@ -27,6 +27,8 @@ import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8RefusedStart;
 import io.vanillabp.camunda8.processservice.Camunda8ProcessService;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.integration.test.utils.outbox.PhaseTwoOutboxReader;
 import io.vanillabp.integration.test.utils.outbox.PhaseTwoOutboxReader.Entry;
@@ -67,6 +69,17 @@ import io.vanillabp.integration.test.utils.outbox.PhaseTwoOutboxReader.Entry;
     classes = RefusedStartTestApplication.class,
     properties = "spring.config.name=camunda8-refused-start-it")
 public class Camunda8RefusedStartIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
+
+  /**
+   * Generous on purpose. The incident of the third case is read from secondary storage, and the
+   * export pipeline is the slowest part of this class.
+   */
+  private static final Duration WAIT_AT_MOST = Duration.ofSeconds(120);
 
   /**
    * Above the four megabytes a cluster takes per request by default. The adapter sends the
@@ -242,14 +255,15 @@ public class Camunda8RefusedStartIT extends SpringBootTestOnTheSharedCluster {
     // the workflow EXISTS and has an incident which an operator can see and resolve. That
     // is the difference worth writing down. The Camunda 7 case loses the workflow without a
     // word. This one keeps it and says what is wrong with it
-    awaitUntil(
-        () -> !client()
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> !client()
             .newIncidentSearchRequest()
             .filter(filter -> filter.processInstanceKey(instance.getProcessInstanceKey()))
             .send()
             .join()
             .items()
-            .isEmpty(),
+            .isEmpty()),
+        WAIT_AT_MOST,
         "the incident of the instance whose gateway condition cannot be evaluated");
 
   }
@@ -315,7 +329,8 @@ public class Camunda8RefusedStartIT extends SpringBootTestOnTheSharedCluster {
 
     // the search reads secondary storage, and the exporter fills it. So the deployment of
     // the boot shows up a moment after the application is up
-    awaitUntil(() -> !deployedProcesses().isEmpty(), "the deployment of the application under test");
+    Await.until(Asking.atMostEvery(ASK_EVERY, () -> !deployedProcesses().isEmpty()), WAIT_AT_MOST,
+        "the deployment of the application under test");
     return deployedProcesses().getFirst();
 
   }
@@ -368,10 +383,11 @@ public class Camunda8RefusedStartIT extends SpringBootTestOnTheSharedCluster {
   private void assertTheStartIsBlockedAfterOneAttempt(
       final List<String> entryIdsBefore) throws InterruptedException {
 
-    awaitUntil(
-        () -> theEntryAddedTo(entryIdsBefore)
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> theEntryAddedTo(entryIdsBefore)
             .map(Entry::isBlocked)
-            .orElse(Boolean.FALSE),
+            .orElse(Boolean.FALSE)),
+        WAIT_AT_MOST,
         "the outbox entry of the refused start to be blocked");
 
     // one attempt, not fifty. The adapter called the refusal permanent. So the store wrote
@@ -420,23 +436,6 @@ public class Camunda8RefusedStartIT extends SpringBootTestOnTheSharedCluster {
         .addResourceStringUtf8(model, name)
         .send()
         .join();
-
-  }
-
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final String description) throws InterruptedException {
-
-    // generous on purpose. The incident of the third case is read from secondary storage,
-    // and the export pipeline is the slowest part of this class
-    final var deadline = System.currentTimeMillis() + 120_000;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(200);
-    }
 
   }
 

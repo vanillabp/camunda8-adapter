@@ -3,8 +3,8 @@ package io.vanillabp.camunda8.springboot.it;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
-import java.util.function.Supplier;
 
 import javax.sql.DataSource;
 
@@ -19,7 +19,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.adapter.migration.processservice.DeliveryRecords;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.integration.test.utils.delivery.TaskDeliveryLogReader;
 import io.vanillabp.integration.test.utils.delivery.TaskDeliveryLogReader.Delivery;
@@ -64,6 +66,11 @@ import io.vanillabp.integration.test.utils.delivery.TaskDeliveryLogReader.Delive
     })
 public class Camunda8InboundIdempotencyIT extends SpringBootTestOnTheSharedCluster {
 
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
+
   @Autowired
   private TaskDockerAggregateRepository repository;
 
@@ -86,22 +93,6 @@ public class Camunda8InboundIdempotencyIT extends SpringBootTestOnTheSharedClust
   public void takeTheDeliveryLog() {
 
     deliveryLog = TaskDeliveryLogReader.of(dataSource);
-
-  }
-
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final long timeoutMillis,
-      final String description) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + timeoutMillis;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(200);
-    }
 
   }
 
@@ -153,9 +144,9 @@ public class Camunda8InboundIdempotencyIT extends SpringBootTestOnTheSharedClust
           .send()
           .join();
 
-      awaitUntil(
-          () -> invocations(aggregateId) == 1,
-          60000,
+      Await.until(
+          Asking.atMostEvery(ASK_EVERY, () -> invocations(aggregateId) == 1),
+          Duration.ofSeconds(60),
           "the asynchronous task to be invoked once");
 
       // the delivery was recorded in the handler's transaction, with the outcome which the
@@ -163,19 +154,19 @@ public class Camunda8InboundIdempotencyIT extends SpringBootTestOnTheSharedClust
       // assert it right away. The counter above goes up INSIDE the handler. The record is
       // written after the handler returned, and it becomes visible with the commit. Reading
       // it immediately is a race, and the test lost it on a CI runner
-      awaitUntil(
-          () -> asyncTaskDeliveriesOf(aggregateId)
+      Await.until(
+          Asking.atMostEvery(ASK_EVERY, () -> asyncTaskDeliveriesOf(aggregateId)
               .stream()
-              .anyMatch(record -> "COMPLETION_PENDING".equals(record.outcome())),
-          30000,
+              .anyMatch(record -> "COMPLETION_PENDING".equals(record.outcome()))),
+          Duration.ofSeconds(30),
           "the delivery of the asynchronous task to be recorded as pending completion");
 
       // wait out several lock windows. Each expiry hands the job out again
-      awaitUntil(
-          () -> messagesOf(skippedDeliveries)
+      Await.until(
+          Asking.atMostEvery(ASK_EVERY, () -> messagesOf(skippedDeliveries)
               .stream()
-              .anyMatch(message -> message.contains("Skipping the repeated delivery")),
-          30000,
+              .anyMatch(message -> message.contains("Skipping the repeated delivery"))),
+          Duration.ofSeconds(30),
           "the cluster to redeliver the dormant job");
 
       assertEquals(
@@ -222,12 +213,12 @@ public class Camunda8InboundIdempotencyIT extends SpringBootTestOnTheSharedClust
     // instance key is the cluster's and belongs to this workflow alone. That the row is
     // found at all is therefore already the assertion about the workflow id
     final var elements = new java.util.concurrent.atomic.AtomicReference<List<String>>(List.of());
-    awaitUntil(
-        () -> {
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> {
           elements.set(asyncTaskElementsOfWorkflow(processInstance.getProcessInstanceKey()));
           return !elements.get().isEmpty();
-        },
-        60000,
+        }),
+        Duration.ofSeconds(60),
         "the delivery of the asynchronous task to be recorded under its process instance");
 
     assertEquals(

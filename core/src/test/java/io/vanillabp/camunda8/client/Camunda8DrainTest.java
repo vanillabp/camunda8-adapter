@@ -214,7 +214,9 @@ public class Camunda8DrainTest {
     final var outcome = drain.awaitQuiet(Duration.ofSeconds(20), 3, () -> true);
     drain.report(Duration.ofSeconds(20), outcome);
 
-    final var logged = output.getOut() + output.getErr();
+    // only what this test logged. The last assertion asks for a line which is NOT there,
+    // and over the whole class it would also cover what every other test printed
+    final var logged = output.getAllOfThisTest();
     assertTrue(logged.contains("3 workers closed"), "the count is this adapter's own action: "
         + logged);
     assertTrue(

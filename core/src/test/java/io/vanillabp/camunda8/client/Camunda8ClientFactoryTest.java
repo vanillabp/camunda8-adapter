@@ -230,7 +230,10 @@ public class Camunda8ClientFactoryTest {
     try (final var factory = new Camunda8ClientFactory("c8", configuration)) {
 
       assertNotNull(factory.getClient());
-      final var logged = output.getOut() + output.getErr();
+      // only what this test logged. Over the whole class, the check for the password would
+      // hold only as long as no other test which prints it ran before this one, and JUnit
+      // does not promise any order
+      final var logged = output.getAllOfThisTest();
       assertTrue(logged.contains("authentication basic (detected) as 'demo'"), logged);
       assertFalse(logged.contains("demo:"), "a password never reaches a log line");
     }
@@ -288,7 +291,9 @@ public class Camunda8ClientFactoryTest {
       // one request which fails. The default startup-wait of ten minutes is not used
       assertTrue(took.compareTo(Camunda8ClientFactory.TIME_PER_IDENTITY_REQUEST.multipliedBy(2)) < 0,
           took.toString());
-      final var logged = output.getOut() + output.getErr();
+      // only what this test logged, because the second assertion asks for a line which is
+      // NOT there, and another test of this class may well have waited for a cluster
+      final var logged = output.getAllOfThisTest();
       assertTrue(logged.contains("skipped the check whether the cluster is the one"), logged);
       assertFalse(logged.contains("waiting for cluster"), logged);
     }

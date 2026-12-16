@@ -2,7 +2,7 @@ package io.vanillabp.camunda8.springboot.it;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-import java.util.function.Supplier;
+import java.time.Duration;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,6 +14,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -45,6 +47,17 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     })
 public class Camunda8ProcessVersionIT extends SpringBootTestOnTheSharedCluster {
 
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
+
+  /**
+   * Long on purpose. The cluster exports to Elasticsearch before the query API can answer, and that
+   * pipeline is the slowest part of the test.
+   */
+  private static final Duration WAIT_AT_MOST = Duration.ofSeconds(240);
+
   @Autowired
   private VersionedDockerWorkflowService workflowService;
 
@@ -65,34 +78,18 @@ public class Camunda8ProcessVersionIT extends SpringBootTestOnTheSharedCluster {
 
   }
 
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final String description) throws InterruptedException {
-
-    // long on purpose. The cluster exports to Elasticsearch before the query API can
-    // answer, and that pipeline is the slowest part of the test
-    final var deadline = System.currentTimeMillis() + 240_000;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(500);
-    }
-
-  }
-
   private void awaitServedBy(
       final Long aggregateId,
       final String expected,
       final String description) throws InterruptedException {
 
-    awaitUntil(
-        () -> expected.equals(
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> expected.equals(
             repository
                 .findById(aggregateId)
                 .map(VersionedDockerAggregate::getServedBy)
-                .orElse(null)),
+                .orElse(null))),
+        WAIT_AT_MOST,
         description);
 
   }
@@ -115,15 +112,16 @@ public class Camunda8ProcessVersionIT extends SpringBootTestOnTheSharedCluster {
 
     // an exporter feeds the query API, so the tagged version arrives there a moment later.
     // And a job of a version which no method serves would use up its retries
-    awaitUntil(
-        () -> client()
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> client()
             .newProcessDefinitionSearchRequest()
             .filter(filter -> filter.processDefinitionId("test-app__VersionedProcess"))
             .send()
             .join()
             .items()
             .stream()
-            .anyMatch(definition -> "release-2".equals(definition.getVersionTag())),
+            .anyMatch(definition -> "release-2".equals(definition.getVersionTag()))),
+        WAIT_AT_MOST,
         "the query API to know the tagged version");
 
     final var secondId = transactionTemplate.execute(status -> workflowService.startWorkflow().getId());

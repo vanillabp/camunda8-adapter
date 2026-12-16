@@ -3,6 +3,7 @@ package io.vanillabp.camunda8.springboot.foreigncluster;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
@@ -18,7 +19,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -37,6 +40,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 @Testcontainers(disabledWithoutDocker = true)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public class Camunda8ForeignClusterAtStartupIT {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(250);
 
   private static final long THE_METHOD_RUNS_WITHIN = 60_000;
 
@@ -62,7 +70,10 @@ public class Camunda8ForeignClusterAtStartupIT {
       final var transactions = application.getBean(TransactionTemplate.class);
       final var workflowService = application.getBean(ForeignClusterWorkflowService.class);
       transactions.executeWithoutResult(status -> workflowService.startWorkflow(aggregate("first")));
-      waitFor(() -> ForeignClusterWorkflowService.SERVED_AGGREGATE_IDS.contains("first"), "the method ran");
+      Await.until(
+          Asking.atMostEvery(ASK_EVERY, () -> ForeignClusterWorkflowService.SERVED_AGGREGATE_IDS.contains("first")),
+          Duration.ofMillis(THE_METHOD_RUNS_WITHIN),
+          "the method to run");
     }
 
   }
@@ -128,21 +139,6 @@ public class Camunda8ForeignClusterAtStartupIT {
     final var aggregate = new ForeignClusterAggregate();
     aggregate.setId(id);
     return aggregate;
-
-  }
-
-  private static void waitFor(
-      final java.util.function.BooleanSupplier condition,
-      final String what) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + THE_METHOD_RUNS_WITHIN;
-    while (!condition.getAsBoolean()) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting until "
-            + what);
-      }
-      Thread.sleep(250);
-    }
 
   }
 

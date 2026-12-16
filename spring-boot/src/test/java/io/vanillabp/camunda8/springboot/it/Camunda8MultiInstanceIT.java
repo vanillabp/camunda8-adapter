@@ -3,8 +3,8 @@ package io.vanillabp.camunda8.springboot.it;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import java.time.Duration;
 import java.util.List;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,6 +14,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -46,6 +48,13 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     properties = "spring.config.name=camunda8-it")
 public class Camunda8MultiInstanceIT extends SpringBootTestOnTheSharedCluster {
 
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(250);
+
+  private static final Duration WAIT_AT_MOST = Duration.ofSeconds(120);
+
   @Autowired
   private MiDockerWorkflowService workflowService;
 
@@ -67,21 +76,6 @@ public class Camunda8MultiInstanceIT extends SpringBootTestOnTheSharedCluster {
   @Autowired
   private TransactionTemplate transactionTemplate;
 
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final String description) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + 120_000;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(250);
-    }
-
-  }
-
   @Test
   @DisplayName("every iteration is handed its element, its index and its total - nested ones as well")
   public void theIterationIsReported() throws Exception {
@@ -89,12 +83,13 @@ public class Camunda8MultiInstanceIT extends SpringBootTestOnTheSharedCluster {
     final var aggregateId = transactionTemplate.execute(status -> workflowService.startWorkflow().getId());
     assertNotNull(aggregateId);
 
-    awaitUntil(
-        () -> repository
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> repository
             .findById(aggregateId)
             .map(MiDockerAggregate::getNested)
             .filter(nested -> nested.split(",").length == 6)
-            .isPresent(),
+            .isPresent()),
+        WAIT_AT_MOST,
         "all six iterations of the nested multi-instance task to have run");
 
     final var aggregate = repository
@@ -122,12 +117,13 @@ public class Camunda8MultiInstanceIT extends SpringBootTestOnTheSharedCluster {
     final var aggregateId = transactionTemplate.execute(status -> callWorkflowService.startWorkflow().getId());
     assertNotNull(aggregateId);
 
-    awaitUntil(
-        () -> callRepository
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> callRepository
             .findById(aggregateId)
             .map(MiCallDockerAggregate::getTwoLevelsDown)
             .filter(reported -> reported.split(",").length == 2)
-            .isPresent(),
+            .isPresent()),
+        WAIT_AT_MOST,
         "both groups to have run through the called process and the one it calls");
 
     final var aggregate = callRepository
@@ -165,12 +161,13 @@ public class Camunda8MultiInstanceIT extends SpringBootTestOnTheSharedCluster {
     final var aggregateId = transactionTemplate.execute(status -> feelWorkflowService.startWorkflow().getId());
     assertNotNull(aggregateId);
 
-    awaitUntil(
-        () -> feelRepository
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> feelRepository
             .findById(aggregateId)
             .map(MiFeelDockerAggregate::getReported)
             .filter(reported -> reported.split(",").length == 6)
-            .isPresent(),
+            .isPresent()),
+        WAIT_AT_MOST,
         "all six calls of the three subprocesses to have run");
 
     final var reported = feelRepository
@@ -198,12 +195,13 @@ public class Camunda8MultiInstanceIT extends SpringBootTestOnTheSharedCluster {
     final var aggregateId = transactionTemplate.execute(status -> feelWorkflowService.startWorkflow().getId());
     assertNotNull(aggregateId);
 
-    awaitUntil(
-        () -> feelRepository
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> feelRepository
             .findById(aggregateId)
             .map(MiFeelDockerAggregate::getReported)
             .filter(reported -> reported.split(",").length == 6)
-            .isPresent(),
+            .isPresent()),
+        WAIT_AT_MOST,
         "all six calls of the three subprocesses to have run");
 
     final var lines = List

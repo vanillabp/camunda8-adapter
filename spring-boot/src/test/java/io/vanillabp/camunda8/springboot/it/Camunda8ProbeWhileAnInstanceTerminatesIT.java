@@ -26,7 +26,9 @@ import io.vanillabp.camunda8.client.Camunda8InstanceProbe;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.camunda8.client.Camunda8UserTaskProbe;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.wiring.Camunda8TaskWiring;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -55,6 +57,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 @ExtendWith(SuppressOutputExtension.class)
 @SuppressOutputExtension.SuppressBackgroundOutput
 public class Camunda8ProbeWhileAnInstanceTerminatesIT extends TestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
 
   /**
    * The job type of the {@code canceling} listener. Nothing in this repository subscribes to
@@ -258,18 +265,14 @@ public class Camunda8ProbeWhileAnInstanceTerminatesIT extends TestOnTheSharedClu
    */
   private static void awaitTheUserTask(
       final CamundaClient client,
-      final long instanceKey) throws InterruptedException {
+      final long instanceKey) {
 
-    final var deadline = System.currentTimeMillis() + 120_000;
-    while (System.currentTimeMillis() < deadline) {
-      if (!userTasksOf(client, instanceKey).isEmpty()) {
-        return;
-      }
-      Thread.sleep(500);
-    }
-    fail("no user task of instance "
-        + instanceKey
-        + " within 120 seconds, so the cluster never reached the element this measurement is about");
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> !userTasksOf(client, instanceKey).isEmpty()),
+        Duration.ofSeconds(120),
+        "a user task of instance "
+            + instanceKey
+            + ". Without it the cluster never reached the element this measurement is about");
 
   }
 

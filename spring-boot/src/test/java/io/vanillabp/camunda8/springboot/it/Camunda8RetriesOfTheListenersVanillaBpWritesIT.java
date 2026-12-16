@@ -2,9 +2,9 @@ package io.vanillabp.camunda8.springboot.it;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -21,6 +21,8 @@ import io.camunda.client.api.search.enums.ProcessInstanceState;
 import io.camunda.client.api.search.response.Incident;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -47,6 +49,13 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     classes = DockerTestApplication.class,
     properties = "spring.config.name=camunda8-it")
 public class Camunda8RetriesOfTheListenersVanillaBpWritesIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
+
+  private static final Duration WAIT_AT_MOST = Duration.ofSeconds(90);
 
   /**
    * The process id the cluster knows. The workflow module of this test runs under
@@ -111,9 +120,10 @@ public class Camunda8RetriesOfTheListenersVanillaBpWritesIT extends SpringBootTe
     OwnListenerRetriesDockerWorkflowService.THE_END_FAILS.set(false);
     whatAnOperatorDoes(incident);
 
-    awaitUntil(
-        () -> "COMPLETED".equals(transactionTemplate
-            .execute(status -> repository.findById(aggregateId).orElseThrow().getEndedAs())),
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> "COMPLETED".equals(transactionTemplate
+            .execute(status -> repository.findById(aggregateId).orElseThrow().getEndedAs()))),
+        WAIT_AT_MOST,
         "the end of the workflow to be reported once the operator gave the job a retry");
     awaitTheEndOf(incident.getProcessInstanceKey());
 
@@ -205,8 +215,8 @@ public class Camunda8RetriesOfTheListenersVanillaBpWritesIT extends SpringBootTe
   private void awaitTheEndOf(
       final long processInstanceKey) throws InterruptedException {
 
-    awaitUntil(
-        () -> {
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> {
           try {
             return client()
                 .newProcessInstanceGetRequest(processInstanceKey)
@@ -216,23 +226,9 @@ public class Camunda8RetriesOfTheListenersVanillaBpWritesIT extends SpringBootTe
           } catch (final RuntimeException notSearchableYet) {
             return false;
           }
-        },
+        }),
+        WAIT_AT_MOST,
         "the workflow to complete once the operator gave the job a retry");
-
-  }
-
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final String description) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + 90_000;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for "
-            + description);
-      }
-      Thread.sleep(500);
-    }
 
   }
 

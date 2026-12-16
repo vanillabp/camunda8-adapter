@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Map;
 
@@ -20,6 +21,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.enums.JobState;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -43,6 +46,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 @TestOnTheSharedCluster.ItsTestsAreOneScenario
 public class Camunda8OpenJobsWithoutARecordIT extends TestOnTheSharedCluster {
 
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(250);
+
   private static final String THE_PROCESS_AS_THE_CLUSTER_KNOWS_IT = "test-app__OpenJobsProcess";
 
   private static final String THE_FINDING = "open task(s) of this BPMN process which VanillaBP has no record of";
@@ -62,10 +70,12 @@ public class Camunda8OpenJobsWithoutARecordIT extends TestOnTheSharedCluster {
         repository.save(aggregate("open-1"));
         workflowService.startWorkflow(aggregate("done-1"));
       });
-      waitFor(() -> OpenJobsWorkflowService.SERVED_AGGREGATE_IDS.contains("done-1"), "the method ran");
+      Await.until(Asking.atMostEvery(ASK_EVERY, () -> OpenJobsWorkflowService.SERVED_AGGREGATE_IDS.contains("done-1")),
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), "the method to run");
     }
     try (var client = testClient()) {
-      waitFor(() -> jobs(client, JobState.COMPLETED) == 1, "the index shows the job completed");
+      Await.until(Asking.atMostEvery(ASK_EVERY, () -> jobs(client, JobState.COMPLETED) == 1),
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), "the index to show the job completed");
     }
 
   }
@@ -87,7 +97,9 @@ public class Camunda8OpenJobsWithoutARecordIT extends TestOnTheSharedCluster {
       // the start event carries the listener which VanillaBP writes for a start the BPMS decides
       // on, and no application answers it now. The test answers it, the way the cleanup of the
       // shared cluster does, so the workflow reaches its service task
-      waitFor(() -> listenerJobsOfTheStart(client) > 0, "the index shows the listener job of the start event");
+      Await.until(Asking.atMostEvery(ASK_EVERY, () -> listenerJobsOfTheStart(client) > 0),
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN),
+          "the index to show the listener job of the start event");
       final var startListenerType = client
           .newJobSearchRequest()
           .filter(filter -> filter
@@ -107,7 +119,8 @@ public class Camunda8OpenJobsWithoutARecordIT extends TestOnTheSharedCluster {
           .join()
           .getJobs()
           .forEach(job -> client.newCompleteCommand(job.getKey()).send().join());
-      waitFor(() -> jobs(client, JobState.CREATED) == 1, "the index shows the open job");
+      Await.until(Asking.atMostEvery(ASK_EVERY, () -> jobs(client, JobState.CREATED) == 1),
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), "the index to show the open job");
     }
     emptyTheDeliveryLog();
     final var before = output.getAll().length();
@@ -118,10 +131,12 @@ public class Camunda8OpenJobsWithoutARecordIT extends TestOnTheSharedCluster {
               + THE_FINDING),
           () -> "the open job, and not the completed one: "
               + said);
-      waitFor(() -> OpenJobsWorkflowService.SERVED_AGGREGATE_IDS.contains("open-1"), "the open job was delivered");
+      Await.until(Asking.atMostEvery(ASK_EVERY, () -> OpenJobsWorkflowService.SERVED_AGGREGATE_IDS.contains("open-1")),
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), "the open job to be delivered");
     }
     try (var client = testClient()) {
-      waitFor(() -> jobs(client, JobState.COMPLETED) == 2, "the index shows both jobs completed");
+      Await.until(Asking.atMostEvery(ASK_EVERY, () -> jobs(client, JobState.COMPLETED) == 2),
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), "the index to show both jobs completed");
     }
 
   }
@@ -203,21 +218,6 @@ public class Camunda8OpenJobsWithoutARecordIT extends TestOnTheSharedCluster {
     return total == null
         ? 0L
         : total;
-
-  }
-
-  private static void waitFor(
-      final java.util.function.BooleanSupplier condition,
-      final String what) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN;
-    while (!condition.getAsBoolean()) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting until "
-            + what);
-      }
-      Thread.sleep(250);
-    }
 
   }
 

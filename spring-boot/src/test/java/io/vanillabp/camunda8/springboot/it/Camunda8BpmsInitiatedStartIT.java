@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.function.Supplier;
+import java.time.Duration;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,7 +18,9 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -55,6 +57,18 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 @DirtiesContext
 public class Camunda8BpmsInitiatedStartIT {
 
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
+
+  /**
+   * 60 seconds were not enough in a full build. The class alone needs about 45 of them (cluster
+   * start, the timer's cycle, the job worker's poll). So a loaded machine ran out of time while
+   * nothing was wrong.
+   */
+  private static final Duration WAIT_AT_MOST = Duration.ofSeconds(180);
+
   @Container
   static final GenericContainer<?> CAMUNDA = ClusterUnderTest.cluster("timer-start");
 
@@ -70,31 +84,14 @@ public class Camunda8BpmsInitiatedStartIT {
   @Autowired
   private TimerStartDockerAggregateRepository repository;
 
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final String description) throws InterruptedException {
-
-    // 60 seconds were not enough in a full build. The class alone needs about 45 of them
-    // (cluster start, the timer's cycle, the job worker's poll). So a loaded machine ran
-    // out of time while nothing was wrong
-    final var deadline = System.currentTimeMillis() + 180_000;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(200);
-    }
-
-  }
-
   @Test
   @DisplayName("a timer start event creates the workflow aggregate and the following task finds it")
   public void timerStartCreatesTheAggregate() throws Exception {
 
     // the timer fires a second after the deployment. The start execution listener holds
     // the instance back until the application's method has built the aggregate
-    awaitUntil(() -> !repository.findAll().isEmpty(), "the timer to fire and the aggregate to be created");
+    Await.until(Asking.atMostEvery(ASK_EVERY, () -> !repository.findAll().isEmpty()), WAIT_AT_MOST,
+        "the timer to fire and the aggregate to be created");
 
     final var aggregates = repository.findAll();
     assertEquals(1, aggregates.size(), "one workflow, one aggregate");
@@ -111,22 +108,24 @@ public class Camunda8BpmsInitiatedStartIT {
 
     // the service task after the start event ran against exactly that aggregate. This
     // proves that the listener completion wrote the aggregate-ID variable
-    awaitUntil(
-        () -> "recordTimerStart".equals(
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> "recordTimerStart".equals(
             repository
                 .findById(aggregate.getId())
                 .map(TimerStartDockerAggregate::getProcessedBy)
-                .orElse(null)),
+                .orElse(null))),
+        WAIT_AT_MOST,
         "the task following the timer start event to be processed");
 
     // The cluster reports the end of the workflow, and the application's
     // method ran against the aggregate
-    awaitUntil(
-        () -> "COMPLETED".equals(
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> "COMPLETED".equals(
             repository
                 .findById(aggregate.getId())
                 .map(TimerStartDockerAggregate::getEndedAs)
-                .orElse(null)),
+                .orElse(null))),
+        WAIT_AT_MOST,
         "the end of the workflow to be reported");
 
   }

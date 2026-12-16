@@ -3,7 +3,7 @@ package io.vanillabp.camunda8.springboot.it;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-import java.util.function.Supplier;
+import java.time.Duration;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,6 +13,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.service.TaskEvent;
 
@@ -46,6 +48,11 @@ import io.vanillabp.spi.service.TaskEvent;
     })
 public class Camunda8OtherOpenTasksIT extends SpringBootTestOnTheSharedCluster {
 
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
+
   @Autowired
   private OtherOpenTasksDockerWorkflowService workflowService;
 
@@ -63,9 +70,10 @@ public class Camunda8OtherOpenTasksIT extends SpringBootTestOnTheSharedCluster {
         .execute(status -> workflowService.startWorkflow(new OtherOpenTasksDockerAggregate()).getId());
     OtherOpenTasksDockerWorkflowService.WHAT_HAPPENED.remove(String.valueOf(aggregateId));
 
-    awaitUntil(
-        () -> (taskOf(aggregateId, true) != null) && (taskOf(aggregateId, false) != null),
-        60000,
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY,
+            () -> (taskOf(aggregateId, true) != null) && (taskOf(aggregateId, false) != null)),
+        Duration.ofSeconds(60),
         "both asynchronous tasks to be open at once");
     final var takenAwayTaskId = taskOf(aggregateId, true);
     assertNotNull(takenAwayTaskId);
@@ -81,12 +89,12 @@ public class Camunda8OtherOpenTasksIT extends SpringBootTestOnTheSharedCluster {
     // below. The handler fills the map a moment earlier, while its transaction is still
     // open. So a test which waited for the map and read the aggregate right after could
     // read the aggregate before the commit wrote anything into it
-    awaitUntil(
-        () -> repository
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> repository
             .findById(aggregateId)
             .map(OtherOpenTasksDockerAggregate::getWhatHappenedToTheTakenTask)
-            .orElse(null) != null,
-        120000,
+            .orElse(null) != null),
+        Duration.ofSeconds(120),
         "the next wake-up of the workflow to report the task which is gone");
 
     assertEquals(
@@ -125,22 +133,6 @@ public class Camunda8OtherOpenTasksIT extends SpringBootTestOnTheSharedCluster {
                         ? aggregate.getTakenAwayTaskId()
                         : aggregate.getStayingTaskId())
                 .orElse(null));
-
-  }
-
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final long timeoutMillis,
-      final String description) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + timeoutMillis;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(200);
-    }
 
   }
 

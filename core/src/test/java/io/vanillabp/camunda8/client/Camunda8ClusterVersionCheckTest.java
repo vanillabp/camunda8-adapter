@@ -198,7 +198,9 @@ public class Camunda8ClusterVersionCheckTest {
     Camunda8ClusterVersionCheck.logTheLeaseAdvice("c8", "8.10.9", true);
     Camunda8ClusterVersionCheck.logTheLeaseAdvice("c8", "8.10.10", true);
 
-    final var logged = output.getOut() + output.getErr();
+    // only what this test logged, because the last assertion asks for a line which is NOT
+    // there, and over the whole class it would also cover what every other test printed
+    final var logged = output.getAllOfThisTest();
     assertTrue(logged.contains("WARN"), logged);
     assertTrue(logged.contains("cluster 8.10.9 is older than 8.10.10"), logged);
     assertFalse(logged.contains("cluster 8.10.10 is older"), logged);

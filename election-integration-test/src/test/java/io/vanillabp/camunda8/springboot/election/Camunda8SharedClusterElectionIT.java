@@ -3,7 +3,6 @@ package io.vanillabp.camunda8.springboot.election;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.Duration;
 import java.util.LinkedList;
@@ -20,7 +19,9 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.process.WorkflowNotFoundException;
@@ -52,6 +53,11 @@ import io.vanillabp.spi.process.WorkflowNotFoundException;
 @SuppressOutputExtension.SuppressBackgroundOutput
 @Testcontainers(disabledWithoutDocker = true)
 public class Camunda8SharedClusterElectionIT {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
 
   /**
    * The election probes search the cluster, so this cluster brings secondary storage. The
@@ -157,9 +163,11 @@ public class Camunda8SharedClusterElectionIT {
     // startWorkflow says nothing about the cluster yet. Closing here would leave the start to
     // the restart, where the prefixed adapter is already deployed. The instance which the
     // election has to find would then be created seconds before the message asks for it.
-    awaitInOutput(
-        output,
-        "Started Camunda 8 workflow 'ElectionProcess' (adapter 'c8-plain'",
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY,
+            () -> output.getAllOfThisTest()
+                .contains("Started Camunda 8 workflow 'ElectionProcess' (adapter 'c8-plain'")),
+        Duration.ofMinutes(1),
         "the workflow to reach the cluster while only 'c8-plain' exists");
     application.close();
 
@@ -184,9 +192,10 @@ public class Camunda8SharedClusterElectionIT {
     // message had reached the workflow, but the line had not reached the buffer. So the test
     // waits for the line it judges by. If you delay that line on purpose, the test fails
     // without this wait and passes with it.
-    awaitInOutput(
-        output,
-        "Camunda8[c8-plain]: published message",
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY,
+            () -> output.getAllOfThisTest().contains("Camunda8[c8-plain]: published message")),
+        Duration.ofMinutes(1),
         "the adapter holding the workflow to report that IT published the message - the one in first "
             + "priority publishing instead is what the scope check prevents");
 
@@ -235,33 +244,6 @@ public class Camunda8SharedClusterElectionIT {
         Thread.sleep(500);
       }
     }
-
-  }
-
-  /**
-   * Waits for a line which the application logs. Only there can a test outside the application
-   * learn that its phase two ran.
-   *
-   * @param output What the application logged so far
-   * @param line The line to wait for
-   * @param what What waiting for it means, for the failure message
-   */
-  private static void awaitInOutput(
-      final CapturedOutput output,
-      final String line,
-      final String what) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + Duration
-        .ofMinutes(1)
-        .toMillis();
-    while (System.currentTimeMillis() < deadline) {
-      if ((output.getOut() + output.getErr()).contains(line)) {
-        return;
-      }
-      Thread.sleep(200);
-    }
-    fail("timed out waiting for "
-        + what);
 
   }
 

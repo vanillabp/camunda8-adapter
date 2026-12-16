@@ -5,9 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.Set;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,6 +17,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -39,6 +41,13 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     properties = "spring.config.name=camunda8-it")
 public class Camunda8AdHocSubProcessIT extends SpringBootTestOnTheSharedCluster {
 
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(250);
+
+  private static final Duration WAIT_AT_MOST = Duration.ofSeconds(120);
+
   @Autowired
   private AdHocDockerWorkflowService workflowService;
 
@@ -47,21 +56,6 @@ public class Camunda8AdHocSubProcessIT extends SpringBootTestOnTheSharedCluster 
 
   @Autowired
   private TransactionTemplate transactionTemplate;
-
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final String description) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + 120_000;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(250);
-    }
-
-  }
 
   @Test
   @DisplayName("the two activities the aggregate names run, the third does not, and the element is left")
@@ -75,11 +69,12 @@ public class Camunda8AdHocSubProcessIT extends SpringBootTestOnTheSharedCluster 
 
     // the service task AFTER the subprocess proves that the workflow left it. No completion
     // condition is modelled, so the element ends when its activated activities end
-    awaitUntil(
-        () -> repository
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> repository
             .findById(aggregateId)
             .map(AdHocDockerAggregate::getSummarized)
-            .isPresent(),
+            .isPresent()),
+        WAIT_AT_MOST,
         "the workflow to have left the ad-hoc subprocess");
 
     final var aggregate = repository
