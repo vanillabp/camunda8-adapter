@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.Set;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,6 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -44,6 +45,8 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     properties = "spring.config.name=camunda8-it")
 public class Camunda8CompensationIT extends SpringBootTestOnTheSharedCluster {
 
+  private static final Duration WAIT_AT_MOST = Duration.ofSeconds(120);
+
   private static final Set<String> BOTH_HANDLERS = Set.of(CANCEL_BOOKING, REFUND_PAYMENT);
 
   @Autowired
@@ -55,21 +58,6 @@ public class Camunda8CompensationIT extends SpringBootTestOnTheSharedCluster {
   @Autowired
   private TransactionTemplate transactionTemplate;
 
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final String description) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + 120_000;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(250);
-    }
-
-  }
-
   private Long runUntilBothHandlersAreDone(
       final boolean refundFailsOnce) throws InterruptedException {
 
@@ -78,11 +66,12 @@ public class Camunda8CompensationIT extends SpringBootTestOnTheSharedCluster {
     assertNotNull(aggregateId);
 
     // the task after the throw event is activated only when both handlers completed
-    awaitUntil(
+    Await.until(
         () -> repository
             .findById(aggregateId)
             .map(CompensationDockerAggregate::getReported)
             .isPresent(),
+        WAIT_AT_MOST,
         "the workflow to have passed the compensation throw event");
     return aggregateId;
 

@@ -7,10 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,6 +23,7 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.response.Incident;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -90,7 +91,14 @@ public class Camunda8ParamTypesIT extends SpringBootTestOnTheSharedCluster {
 
     transactionTemplate.execute(status -> workflowService.startWorkflow());
 
-    awaitUntil(this::everyBranchSettled);
+    // generous on purpose. A refused job is handed out until its retries are gone. The
+    // incident which follows is read from secondary storage, and the exporter fills that
+    // storage a moment later
+    Await.until(
+        this::everyBranchSettled,
+        Duration.ofSeconds(180),
+        "every branch to settle",
+        this::whatIsStillMissing);
 
     theValuesWhichArrive();
     theValuesWhichAreRefused();
@@ -269,22 +277,6 @@ public class Camunda8ParamTypesIT extends SpringBootTestOnTheSharedCluster {
 
   }
 
-  private void awaitUntil(
-      final Supplier<Boolean> condition) throws InterruptedException {
-
-    // generous on purpose. A refused job is handed out until its retries are gone. The
-    // incident which follows is read from secondary storage, and the exporter fills that
-    // storage a moment later
-    final var deadline = System.currentTimeMillis() + 180_000;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError(whatIsStillMissing());
-      }
-      Thread.sleep(500);
-    }
-
-  }
-
   /**
    * Which branches of the model have not finished yet, named one by one. A timeout which only
    * says that something is missing costs a second run to find out which half it was. And the
@@ -292,7 +284,7 @@ public class Camunda8ParamTypesIT extends SpringBootTestOnTheSharedCluster {
    * the wiring. A refusal which never became an incident points at a conversion which let the
    * value through.
    *
-   * @return The message of the timeout
+   * @return What the timeout reports as seen at the end
    */
   private String whatIsStillMissing() {
 
@@ -300,7 +292,7 @@ public class Camunda8ParamTypesIT extends SpringBootTestOnTheSharedCluster {
         .received()
         .keySet();
     final var withAnIncident = incidentsByElement().keySet();
-    return "timed out waiting for every branch to settle. Branches which never entered "
+    return "Branches which never entered "
         + "their handler: "
         + BRANCHES_WHICH_RUN
             .stream()

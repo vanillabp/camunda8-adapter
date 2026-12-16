@@ -10,7 +10,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,6 +26,7 @@ import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.integration.spi.TaskDelivery;
 import io.vanillabp.integration.spi.TaskDeliveryLog;
 import io.vanillabp.integration.spi.WorkflowAdapterCache;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -49,6 +49,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     classes = DockerTestApplication.class,
     properties = "spring.config.name=camunda8-it")
 public class Camunda8AnOperationWithoutTheReadModelIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * Generous on purpose: a cold cluster needs a while for its first jobs.
+   */
+  private static final Duration WAIT_AT_MOST = Duration.ofSeconds(120);
 
   /**
    * The workflow module of the workflow, which is also the prefix of its process in the
@@ -114,7 +119,7 @@ public class Camunda8AnOperationWithoutTheReadModelIT extends SpringBootTestOnTh
               .formatted(phaseOneOfTheCorrelation));
       // the message moves the workflow on to its next task. The engine hands out that task
       // without any read model
-      awaitUntil(() -> taskIdOf(aggregateId) != null, "the correlated message to move the workflow on");
+      Await.until(() -> taskIdOf(aggregateId) != null, WAIT_AT_MOST, "the correlated message to move the workflow on");
 
       forgetTheHintAbout(aggregateId);
       final var phaseOneOfThePush = timed(
@@ -124,22 +129,24 @@ public class Camunda8AnOperationWithoutTheReadModelIT extends SpringBootTestOnTh
           phaseOneOfThePush.compareTo(THE_VISIBILITY_WINDOW) < 0,
           "phase one of the push took %s, so it waited for the read model instead of asking the engine"
               .formatted(phaseOneOfThePush));
-      awaitUntil(
+      Await.until(
           () -> output
               .getAllOfThisTest()
               .contains(
                   "pushed the changed aggregate '%s' into process instance '%s'"
                       .formatted(aggregateId, started.workflowId())),
+          WAIT_AT_MOST,
           "the push to be written into the instance the start row names");
     } finally {
       exporting("resume");
     }
 
     final var processInstanceKey = Long.parseLong(started.workflowId());
-    awaitUntil(
+    Await.until(
         () -> notesOf(processInstanceKey)
             .stream()
             .anyMatch(variable -> variable.getValue().contains("pushed-unseen")),
+        WAIT_AT_MOST,
         "the read model to report the pushed value once the exporter caught up");
     final var notes = notesOf(processInstanceKey);
     assertEquals(1, notes.size(), "a global push updates the existing variable instead of adding a scope");
@@ -161,8 +168,9 @@ public class Camunda8AnOperationWithoutTheReadModelIT extends SpringBootTestOnTh
   private TaskDelivery awaitTheStartRowOf(
       final Long aggregateId) throws InterruptedException {
 
-    awaitUntil(
+    Await.until(
         () -> startRowOf(aggregateId) != null,
+        WAIT_AT_MOST,
         "the start of the workflow of aggregate '%s' to be recorded".formatted(aggregateId));
     final var started = startRowOf(aggregateId);
     assertEquals("c8", started.adapterId(), "the start row has to name this adapter");
@@ -249,22 +257,6 @@ public class Camunda8AnOperationWithoutTheReadModelIT extends SpringBootTestOnTh
     final var started = System.nanoTime();
     action.run();
     return Duration.ofNanos(System.nanoTime() - started);
-
-  }
-
-  private static void awaitUntil(
-      final Supplier<Boolean> condition,
-      final String description) throws InterruptedException {
-
-    // generous on purpose: a cold cluster needs a while for its first jobs
-    final var deadline = System.currentTimeMillis() + 120_000;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(500);
-    }
 
   }
 

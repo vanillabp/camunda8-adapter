@@ -2,9 +2,8 @@ package io.vanillabp.camunda8.springboot.listeners;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.fail;
 
-import java.util.function.Supplier;
+import java.time.Duration;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.service.TaskEvent;
 
@@ -89,11 +89,11 @@ public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
         .execute(status -> workflowService.startWorkflow().getId());
     assertNotNull(aggregateId);
 
-    awaitUntil(
+    Await.until(
         () -> (whatHappenedTo(aggregateId, "theServedUserTask") != null) && (whatHappenedTo(aggregateId,
             "thePlainUserTask") != null) && (whatHappenedTo(aggregateId,
                 "theForeignUserTask") != null) && (whatHappenedTo(aggregateId, "keepTheWorkflowAwake") != null),
-        120000,
+        Duration.ofSeconds(120),
         "all three user tasks and the asynchronous task to be open at once");
 
     // completed through the raw client, as a task list does. VanillaBP's own 'canceling'
@@ -101,9 +101,9 @@ public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
     completeThroughTheCluster(taskIdOf(aggregateId, "thePlainUserTask"));
     completeThroughTheCluster(taskIdOf(aggregateId, "theForeignUserTask"));
 
-    awaitUntil(
+    Await.until(
         () -> TaskEvent.Event.CANCELED.name().equals(whatHappenedTo(aggregateId, "thePlainUserTask")),
-        120000,
+        Duration.ofSeconds(120),
         "the next wake-up to report the user task which is gone");
 
     assertEquals(
@@ -127,9 +127,9 @@ public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
     // A task which is never probed would leave the counter at zero just the same. So this
     // half shows that the probe really reached it
     completeThroughTheCluster(taskIdOf(aggregateId, "theServedUserTask"));
-    awaitUntil(
+    Await.until(
         () -> TaskEvent.Event.CANCELED.name().equals(whatHappenedTo(aggregateId, "theServedUserTask")),
-        120000,
+        Duration.ofSeconds(120),
         "the user task whose updating listener this application serves to be reported as gone");
     assertEquals(
         0,
@@ -194,26 +194,6 @@ public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
         Thread.sleep(100);
       }
     }
-
-  }
-
-  private static void awaitUntil(
-      final Supplier<Boolean> condition,
-      final long milliseconds,
-      final String what) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + milliseconds;
-    while (System.currentTimeMillis() < deadline) {
-      if (Boolean.TRUE.equals(condition.get())) {
-        return;
-      }
-      Thread.sleep(500);
-    }
-    fail("waited "
-        + (milliseconds / 1000)
-        + " seconds for "
-        + what
-        + ", and it never happened");
 
   }
 

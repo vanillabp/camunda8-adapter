@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -16,6 +17,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -92,7 +94,7 @@ public class Camunda8ExecutorTest {
           everySlotTaken.await(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK, TimeUnit.MILLISECONDS),
           "the bound is used");
       assertEquals(0, executor.getFreeSlots(), "no slot is free while the handlers block");
-      assertTrue(waitingReaches(executor, jobs - bound), "the jobs which found no slot are counted");
+      awaitWaiting(executor, jobs - bound);
       release.countDown();
       assertTrue(
           finished.await(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK, TimeUnit.MILLISECONDS),
@@ -213,15 +215,12 @@ public class Camunda8ExecutorTest {
    * @param poll The scheduled poll which found every slot busy
    */
   private static void awaitThePollLookingForASlotAgain(
-      final ScheduledFuture<?> poll) throws InterruptedException {
+      final ScheduledFuture<?> poll) {
 
-    final var deadline = System.currentTimeMillis() + UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK;
-    while (poll.getDelay(TimeUnit.MILLISECONDS) <= 1) {
-      assertTrue(
-          System.currentTimeMillis() < deadline,
-          "the poll never looked for a slot again");
-      Thread.sleep(5);
-    }
+    Await.until(
+        () -> poll.getDelay(TimeUnit.MILLISECONDS) > 1,
+        Duration.ofMillis(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK),
+        "the poll to look for a slot again");
 
   }
 
@@ -231,20 +230,18 @@ public class Camunda8ExecutorTest {
    *
    * @param executor The executor under test
    * @param expected How many are waiting once every submitted job arrived
-   * @return Whether the number was reached before the wait gave up
    */
-  private static boolean waitingReaches(
+  private static void awaitWaiting(
       final Camunda8Executor executor,
-      final int expected) throws InterruptedException {
+      final int expected) {
 
-    final var deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK);
-    while (System.nanoTime() < deadline) {
-      if (executor.getWaiting() == expected) {
-        return true;
-      }
-      Thread.sleep(10);
-    }
-    return executor.getWaiting() == expected;
+    Await.until(
+        () -> executor.getWaiting() == expected,
+        Duration.ofMillis(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK),
+        "the jobs which found no slot to be counted",
+        () -> executor.getWaiting()
+            + " are counted as waiting, not "
+            + expected);
 
   }
 

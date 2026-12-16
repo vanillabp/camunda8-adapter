@@ -6,11 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,6 +23,7 @@ import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8UserTaskProbe;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -84,9 +83,9 @@ public class Camunda8UserTaskAlreadyEndingIT extends SpringBootTestOnTheSharedCl
         .newCancelInstanceCommand(theTask(taskId).getProcessInstanceKey())
         .send()
         .join();
-    awaitUntil(
+    Await.until(
         () -> "CANCELING".equals(whatTheSearchSaysAbout(taskId)),
-        60000,
+        Duration.ofSeconds(60),
         "the cluster to report the user task as CANCELING");
 
     assertTheCompletionRollsBack(aggregateId, taskId);
@@ -109,9 +108,9 @@ public class Camunda8UserTaskAlreadyEndingIT extends SpringBootTestOnTheSharedCl
     client()
         .newCompleteUserTaskCommand(Long.parseLong(taskId))
         .send();
-    awaitUntil(
+    Await.until(
         () -> "COMPLETING".equals(whatTheSearchSaysAbout(taskId)),
-        60000,
+        Duration.ofSeconds(60),
         "the cluster to report the user task as COMPLETING");
 
     assertTheCompletionRollsBack(aggregateId, taskId);
@@ -125,14 +124,14 @@ public class Camunda8UserTaskAlreadyEndingIT extends SpringBootTestOnTheSharedCl
     final var aggregateId = transactionTemplate
         .execute(status -> workflowService.startWorkflow().getId());
     assertNotNull(aggregateId);
-    awaitUntil(
+    Await.until(
         () -> AlreadyEndingDockerWorkflowService.TASK_IDS.get(aggregateId) != null,
-        120000,
+        Duration.ofSeconds(120),
         "the application to be told about the user task");
     final var taskId = AlreadyEndingDockerWorkflowService.TASK_IDS.get(aggregateId);
-    awaitUntil(
+    Await.until(
         () -> "CREATED".equals(whatTheSearchSaysAbout(taskId)),
-        60000,
+        Duration.ofSeconds(60),
         "the cluster to report the user task as CREATED");
     return aggregateId;
 
@@ -231,26 +230,6 @@ public class Camunda8UserTaskAlreadyEndingIT extends SpringBootTestOnTheSharedCl
     return clientFactoryRegistry
         .getFactory("c8")
         .getClient();
-
-  }
-
-  private static void awaitUntil(
-      final Supplier<Boolean> condition,
-      final long milliseconds,
-      final String what) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + milliseconds;
-    while (System.currentTimeMillis() < deadline) {
-      if (Boolean.TRUE.equals(condition.get())) {
-        return;
-      }
-      Thread.sleep(500);
-    }
-    fail("waited "
-        + (milliseconds / 1000)
-        + " seconds for "
-        + what
-        + ", and it never happened");
 
   }
 

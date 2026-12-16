@@ -3,7 +3,6 @@ package io.vanillabp.camunda8.springboot.election;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.Duration;
 import java.util.LinkedList;
@@ -157,10 +156,8 @@ public class Camunda8SharedClusterElectionIT {
     // startWorkflow says nothing about the cluster yet. Closing here would leave the start to
     // the restart, where the prefixed adapter is already deployed. The instance which the
     // election has to find would then be created seconds before the message asks for it.
-    awaitInOutput(
-        output,
-        "Started Camunda 8 workflow 'ElectionProcess' (adapter 'c8-plain'",
-        "the workflow to reach the cluster while only 'c8-plain' exists");
+    // This line says that the workflow reached the cluster while only 'c8-plain' exists.
+    output.awaitInAllOfThisTest("Started Camunda 8 workflow 'ElectionProcess' (adapter 'c8-plain'");
     application.close();
 
     // and after the migration. The same cluster, and a second adapter id which deploys the
@@ -183,12 +180,10 @@ public class Camunda8SharedClusterElectionIT {
     // server uses it up. That is how this test failed once without anybody touching it: the
     // message had reached the workflow, but the line had not reached the buffer. So the test
     // waits for the line it judges by. If you delay that line on purpose, the test fails
-    // without this wait and passes with it.
-    awaitInOutput(
-        output,
-        "Camunda8[c8-plain]: published message",
-        "the adapter holding the workflow to report that IT published the message - the one in first "
-            + "priority publishing instead is what the scope check prevents");
+    // without this wait and passes with it. The line says that the adapter holding the
+    // workflow published the message. The one in first priority publishing instead is what the
+    // scope check prevents.
+    output.awaitInAllOfThisTest("Camunda8[c8-plain]: published message");
 
     // only the output of the running test. A sentence which is absent is only absent for the
     // test which says so
@@ -235,33 +230,6 @@ public class Camunda8SharedClusterElectionIT {
         Thread.sleep(500);
       }
     }
-
-  }
-
-  /**
-   * Waits for a line which the application logs. Only there can a test outside the application
-   * learn that its phase two ran.
-   *
-   * @param output What the application logged so far
-   * @param line The line to wait for
-   * @param what What waiting for it means, for the failure message
-   */
-  private static void awaitInOutput(
-      final CapturedOutput output,
-      final String line,
-      final String what) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + Duration
-        .ofMinutes(1)
-        .toMillis();
-    while (System.currentTimeMillis() < deadline) {
-      if ((output.getOut() + output.getErr()).contains(line)) {
-        return;
-      }
-      Thread.sleep(200);
-    }
-    fail("timed out waiting for "
-        + what);
 
   }
 

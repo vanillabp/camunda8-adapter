@@ -4,11 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,6 +19,7 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.response.UserTask;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -87,17 +86,17 @@ public class Camunda8UserTaskStillCreatingIT extends SpringBootTestOnTheSharedCl
     // the notification comes from VanillaBP's own 'creating' listener, which is the first
     // one of the element. So the application holds the key, while the second listener keeps
     // the task from ever becoming CREATED
-    awaitUntil(
+    Await.until(
         () -> StillCreatingDockerWorkflowService.TASK_IDS.get(aggregateId) != null,
-        120000,
+        Duration.ofSeconds(120),
         "the application to be told about the user task");
     final var taskId = StillCreatingDockerWorkflowService.TASK_IDS.get(aggregateId);
 
     // the state is held, not awaited. The listener job of the second listener is open, and
     // nothing in this application will answer it
-    awaitUntil(
+    Await.until(
         () -> "CREATING".equals(whatTheSearchSaysAbout(taskId)),
-        60000,
+        Duration.ofSeconds(60),
         "the cluster to report the user task as CREATING");
     assertEquals(
         "CREATING",
@@ -120,9 +119,9 @@ public class Camunda8UserTaskStillCreatingIT extends SpringBootTestOnTheSharedCl
     // now the cluster may finish creating the task. Phase two has been waiting for that
     answerTheListenerNobodyServes();
 
-    awaitUntil(
+    Await.until(
         () -> StillCreatingDockerWorkflowService.WHAT_CAME_AFTER.get(aggregateId) != null,
-        120000,
+        Duration.ofSeconds(120),
         "the workflow to move past the user task");
 
   }
@@ -200,26 +199,6 @@ public class Camunda8UserTaskStillCreatingIT extends SpringBootTestOnTheSharedCl
     return clientFactoryRegistry
         .getFactory("c8")
         .getClient();
-
-  }
-
-  private static void awaitUntil(
-      final Supplier<Boolean> condition,
-      final long milliseconds,
-      final String what) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + milliseconds;
-    while (System.currentTimeMillis() < deadline) {
-      if (Boolean.TRUE.equals(condition.get())) {
-        return;
-      }
-      Thread.sleep(500);
-    }
-    fail("waited "
-        + (milliseconds / 1000)
-        + " seconds for "
-        + what
-        + ", and it never happened");
 
   }
 

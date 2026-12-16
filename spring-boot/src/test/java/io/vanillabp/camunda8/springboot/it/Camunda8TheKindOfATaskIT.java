@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,6 +19,7 @@ import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
 import io.vanillabp.integration.spi.TaskDeliveryLog;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -105,9 +105,9 @@ public class Camunda8TheKindOfATaskIT extends SpringBootTestOnTheSharedCluster {
     // AsyncProcess parks at a @TaskId task. So the job stays open, and its record stays the
     // record of a task which the application still holds
     final var taskAggregateId = seedAndStart("AsyncProcess");
-    awaitUntil(
+    Await.until(
         () -> taskIdOf(taskAggregateId) != null,
-        60000,
+        Duration.ofSeconds(60),
         "the asynchronous task to report its job key");
     parkedTasks.add(new ParkedTask(taskAggregateId, taskIdOf(taskAggregateId), false));
     assertEquals(
@@ -118,9 +118,9 @@ public class Camunda8TheKindOfATaskIT extends SpringBootTestOnTheSharedCluster {
     // UserTaskProcess parks at a Camunda-managed user task. Its creating listener notifies
     // the handler with the USER-TASK key, which is a key of the other namespace
     final var userTaskAggregateId = seedAndStart("UserTaskProcess");
-    awaitUntil(
+    Await.until(
         () -> taskIdOf(userTaskAggregateId) != null,
-        60000,
+        Duration.ofSeconds(60),
         "the creating listener of the user task to report its user-task key");
     parkedTasks.add(new ParkedTask(userTaskAggregateId, taskIdOf(userTaskAggregateId), true));
     assertEquals(
@@ -154,11 +154,11 @@ public class Camunda8TheKindOfATaskIT extends SpringBootTestOnTheSharedCluster {
     // the completion travels through the phase-two outbox, so it is sent after the caller's
     // transaction committed. A class which ends before that leaves the task open
     for (final var task : parkedTasks) {
-      awaitUntil(
+      Await.until(
           () -> task.itIsAUserTask()
               ? theClusterNoLongerKnowsTheUserTask(task.taskId())
               : theClusterNoLongerKnowsTheJob(task.taskId()),
-          60000,
+          Duration.ofSeconds(60),
           "the cluster to forget task "
               + task.taskId());
     }
@@ -300,22 +300,6 @@ public class Camunda8TheKindOfATaskIT extends SpringBootTestOnTheSharedCluster {
     return clientFactoryRegistry
         .getFactory("c8")
         .getClient();
-
-  }
-
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final long timeoutMillis,
-      final String description) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + timeoutMillis;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(200);
-    }
 
   }
 

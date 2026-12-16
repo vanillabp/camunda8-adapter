@@ -2,8 +2,8 @@ package io.vanillabp.camunda8.springboot.it;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
 import io.vanillabp.camunda8.wiring.Camunda8CancelListeners;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.service.WorkflowEnd;
 
@@ -82,9 +83,9 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
         .execute(status -> workflowService.startWorkflow(new CanceledDockerAggregate()).getId());
     CanceledDockerWorkflowService.ENDED_AS.remove(String.valueOf(aggregateId));
 
-    awaitUntil(
+    Await.until(
         () -> openTaskOf(aggregateId) != null,
-        60000,
+        Duration.ofSeconds(60),
         "the instance to reach its asynchronous task");
 
     final var instanceKey = theInstanceOf(aggregateId);
@@ -98,9 +99,9 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
     // the aggregate and not the map. The handler fills both. But the map is written inside
     // the transaction of the delivery, so it is visible before that transaction committed.
     // At that moment a reader of the database would still see the aggregate as it was
-    awaitUntil(
+    Await.until(
         () -> endedAsOf(aggregateId) != null,
-        60000,
+        Duration.ofSeconds(60),
         "the application to have stored the end of the workflow");
 
     assertEquals(
@@ -149,7 +150,7 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
       final Long aggregateId) throws Exception {
 
     final var instanceKey = new AtomicLong(0L);
-    awaitUntil(
+    Await.until(
         () -> {
           final var jobs = clientFactoryRegistry
               .getFactory("c8")
@@ -165,25 +166,9 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
           instanceKey.set(jobs.getFirst().getProcessInstanceKey());
           return Boolean.TRUE;
         },
-        60000,
+        Duration.ofSeconds(60),
         "the search to report the job the application holds open");
     return instanceKey.get();
-
-  }
-
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final long timeoutMillis,
-      final String description) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + timeoutMillis;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(200);
-    }
 
   }
 

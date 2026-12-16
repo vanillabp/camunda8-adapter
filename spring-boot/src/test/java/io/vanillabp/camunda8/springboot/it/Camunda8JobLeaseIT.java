@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,6 +23,7 @@ import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.search.enums.JobState;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -160,9 +160,9 @@ public class Camunda8JobLeaseIT extends SpringBootTestOnTheSharedCluster {
 
     LeaseDockerWorkflowService.mayAnswer.countDown();
 
-    awaitUntil(
+    Await.until(
         () -> theRefusalOfJob(output, takenOver.getKey()),
-        60000,
+        Duration.ofSeconds(60),
         "the adapter to be told that its answer to job "
             + takenOver.getKey()
             + " came too late");
@@ -185,9 +185,9 @@ public class Camunda8JobLeaseIT extends SpringBootTestOnTheSharedCluster {
         .send()
         .join();
 
-    awaitUntil(
+    Await.until(
         () -> endedAsOf(aggregateId) != null,
-        120000,
+        Duration.ofSeconds(120),
         "the workflow to end, which only the accepted answer carries it to");
 
     secondPod.close();
@@ -322,22 +322,6 @@ public class Camunda8JobLeaseIT extends SpringBootTestOnTheSharedCluster {
 
     return transactionTemplate
         .execute(status -> repository.findById(aggregateId).map(LeaseDockerAggregate::getEndedAs).orElse(null));
-
-  }
-
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final long timeoutMillis,
-      final String description) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + timeoutMillis;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(200);
-    }
 
   }
 

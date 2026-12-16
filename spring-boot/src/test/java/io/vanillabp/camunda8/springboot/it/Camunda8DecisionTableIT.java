@@ -2,6 +2,8 @@ package io.vanillabp.camunda8.springboot.it;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import java.time.Duration;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -10,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -65,17 +68,13 @@ public class Camunda8DecisionTableIT extends SpringBootTestOnTheSharedCluster {
    */
   private void awaitRating(
       final Long aggregateId,
-      final String expected) throws InterruptedException {
+      final String expected) {
 
-    final var deadline = System.currentTimeMillis() + 150_000;
-    while (!expected.equals(ratingOf(aggregateId))) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError(
-            "the workflow of aggregate '%s' never carried the rating '%s' (it carries '%s')"
-                .formatted(aggregateId, expected, ratingOf(aggregateId)));
-      }
-      Thread.sleep(1000);
-    }
+    Await.until(
+        () -> expected.equals(ratingOf(aggregateId)),
+        Duration.ofSeconds(150),
+        "the workflow of aggregate '%s' to carry the rating '%s'".formatted(aggregateId, expected),
+        () -> "it carries '%s'".formatted(ratingOf(aggregateId)));
 
   }
 

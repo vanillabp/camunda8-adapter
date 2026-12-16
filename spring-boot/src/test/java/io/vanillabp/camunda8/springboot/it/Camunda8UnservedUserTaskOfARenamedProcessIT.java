@@ -3,8 +3,8 @@ package io.vanillabp.camunda8.springboot.it;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.ArrayList;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.MethodOrderer;
@@ -20,6 +20,7 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.enums.ElementInstanceState;
 import io.camunda.client.api.search.enums.UserTaskState;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -53,6 +54,12 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 public class Camunda8UnservedUserTaskOfARenamedProcessIT extends TestOnTheSharedCluster {
 
   /**
+   * How long a wait for the cluster and the job workers lasts. A minute is long for a listener
+   * job. The first generation's listener answers one within a second.
+   */
+  private static final Duration WAIT_AT_MOST = Duration.ofSeconds(60);
+
+  /**
    * The workflow which the first generation started. The second one continues it and reads it
    * from the same database.
    */
@@ -72,7 +79,7 @@ public class Camunda8UnservedUserTaskOfARenamedProcessIT extends TestOnTheShared
           .getOrderId();
       // the start event carries a listener of this application. So the workflow has to get
       // past it before this generation goes down
-      awaitUntil(() -> client
+      Await.until(() -> client
           .newElementInstanceSearchRequest()
           .filter(filter -> filter.elementId("UR_Wait"))
           .send()
@@ -80,8 +87,9 @@ public class Camunda8UnservedUserTaskOfARenamedProcessIT extends TestOnTheShared
           .items()
           .stream()
           .anyMatch(element -> element.getState() == ElementInstanceState.ACTIVE),
-          () -> "the workflow of the old process id to wait for its message; the search saw %s"
-              .formatted(whereTheWorkflowsOfTheOldIdStand(client)));
+          WAIT_AT_MOST,
+          "the workflow of the old process id to wait for its message",
+          () -> "the search saw %s".formatted(whereTheWorkflowsOfTheOldIdStand(client)));
     } finally {
       application.close();
     }
@@ -100,7 +108,7 @@ public class Camunda8UnservedUserTaskOfARenamedProcessIT extends TestOnTheShared
       final var workflowService = application.getBean(UnservedRenameAfterDockerWorkflowService.class);
       // the subscription of the message is created when the workflow reaches the wait. The
       // first generation did not wait for that. So the correlation is repeated until it lands
-      awaitUntil(() -> {
+      Await.until(() -> {
         try {
           application
               .getBean(TransactionTemplate.class)
@@ -109,13 +117,13 @@ public class Camunda8UnservedUserTaskOfARenamedProcessIT extends TestOnTheShared
         } catch (final RuntimeException e) {
           return false;
         }
-      }, "the message to reach the workflow of the old process id");
+      }, WAIT_AT_MOST, "the message to reach the workflow of the old process id");
 
       // first the wait for the message. Once it is over, the workflow went on to the user
       // task. So what follows is about the task and not about the message. The user task
       // itself is no proof here. The search shows its element only once the creating
       // listener was answered, and that is the very thing in question
-      awaitUntil(() -> client
+      Await.until(() -> client
           .newElementInstanceSearchRequest()
           .filter(filter -> filter.elementId("UR_Wait"))
           .send()
@@ -123,11 +131,12 @@ public class Camunda8UnservedUserTaskOfARenamedProcessIT extends TestOnTheShared
           .items()
           .stream()
           .anyMatch(element -> element.getState() == ElementInstanceState.COMPLETED),
-          () -> "the workflow of the old process id to get past its message; the search saw %s"
-              .formatted(whereTheWorkflowsOfTheOldIdStand(client)));
+          WAIT_AT_MOST,
+          "the workflow of the old process id to get past its message",
+          () -> "the search saw %s".formatted(whereTheWorkflowsOfTheOldIdStand(client)));
 
       final var seen = new StringBuilder();
-      awaitUntil(() -> {
+      Await.until(() -> {
         final var tasks = client
             .newUserTaskSearchRequest()
             .filter(filter -> filter.elementId("UR_Review"))
@@ -137,8 +146,11 @@ public class Camunda8UnservedUserTaskOfARenamedProcessIT extends TestOnTheShared
         seen.setLength(0);
         tasks.forEach(task -> seen.append(task.getUserTaskKey()).append('=').append(task.getState()).append(' '));
         return tasks.stream().anyMatch(task -> task.getState() == UserTaskState.CREATED);
-      }, () -> "the user task of the old process id to reach CREATED, which needs somebody to "
-          + "answer its creating listener; the search saw the user task(s) [%s] and the listener job(s) %s"
+      },
+          WAIT_AT_MOST,
+          "the user task of the old process id to reach CREATED, which needs somebody to answer its "
+              + "creating listener",
+          () -> "the search saw the user task(s) [%s] and the listener job(s) %s"
               .formatted(seen, theListenerJobsOfTheOldId(client)));
     } finally {
       application.close();
@@ -220,32 +232,6 @@ public class Camunda8UnservedUserTaskOfARenamedProcessIT extends TestOnTheShared
         .restAddress(URI.create(restAddress()))
         .grpcAddress(URI.create(grpcAddress()))
         .build();
-
-  }
-
-  private static void awaitUntil(
-      final java.util.function.BooleanSupplier condition,
-      final String whatDidNotHappen) throws Exception {
-
-    awaitUntil(condition, () -> whatDidNotHappen);
-
-  }
-
-  /**
-   * Waits for something which the cluster and the job workers have to bring about. A minute
-   * is long for a listener job. The first generation's listener answers one within a second.
-   */
-  private static void awaitUntil(
-      final java.util.function.BooleanSupplier condition,
-      final Supplier<String> whatDidNotHappen) throws Exception {
-
-    final var deadline = System.currentTimeMillis() + 60_000;
-    while (!condition.getAsBoolean()) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError(whatDidNotHappen.get());
-      }
-      Thread.sleep(500);
-    }
 
   }
 

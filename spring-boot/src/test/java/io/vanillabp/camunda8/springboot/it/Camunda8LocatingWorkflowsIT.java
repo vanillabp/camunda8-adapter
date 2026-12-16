@@ -4,9 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,6 +21,7 @@ import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
 import io.vanillabp.integration.adapter.spi.MigratableProcessService;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -39,6 +40,12 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     classes = DockerTestApplication.class,
     properties = "spring.config.name=camunda8-it")
 public class Camunda8LocatingWorkflowsIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * Long on purpose. The cluster exports to Elasticsearch before the query API can answer, and that
+   * pipeline is the slowest part of the test.
+   */
+  private static final Duration WAIT_AT_MOST = Duration.ofSeconds(240);
 
   @DynamicPropertySource
   static void camunda8Properties(
@@ -89,23 +96,6 @@ public class Camunda8LocatingWorkflowsIT extends SpringBootTestOnTheSharedCluste
 
   }
 
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final String description) throws InterruptedException {
-
-    // long on purpose. The cluster exports to Elasticsearch before the query API can
-    // answer, and that pipeline is the slowest part of the test
-    final var deadline = System.currentTimeMillis() + 240_000;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(500);
-    }
-
-  }
-
   /**
    * Whether the query API knows the workflow of the aggregate. This is the same search
    * which the adapter's awareness probe runs. The value is encoded the way the cluster
@@ -129,7 +119,7 @@ public class Camunda8LocatingWorkflowsIT extends SpringBootTestOnTheSharedCluste
     final var aggregateId = transactionTemplate
         .execute(status -> workflowService.startWorkflow().getLoanRequestId());
     assertNotNull(aggregateId);
-    awaitUntil(() -> queryApiKnows(aggregateId), "the query API to know the started workflow");
+    Await.until(() -> queryApiKnows(aggregateId), WAIT_AT_MOST, "the query API to know the started workflow");
     return aggregateId;
 
   }
@@ -145,12 +135,13 @@ public class Camunda8LocatingWorkflowsIT extends SpringBootTestOnTheSharedCluste
     // no BPMS knows the workflow
     transactionTemplate.executeWithoutResult(status -> workflowService.correlate(aggregateId));
 
-    awaitUntil(
+    Await.until(
         () -> "messageArrived".equals(
             repository
                 .findById(aggregateId)
                 .map(SecondaryStorageDockerAggregate::getProcessedBy)
                 .orElse(null)),
+        WAIT_AT_MOST,
         "the task behind the message catch event to run");
 
   }
@@ -159,7 +150,7 @@ public class Camunda8LocatingWorkflowsIT extends SpringBootTestOnTheSharedCluste
   @DisplayName("correlating RIGHT AFTER the start works - the core waits out the query API's lag")
   public void correlatingRightAfterTheStartWorks() throws Exception {
 
-    // NO awaitUntil(queryApiKnows(...)) here, on purpose. This is the everyday sequence
+    // NO wait for queryApiKnows(...) here, on purpose. This is the everyday sequence
     // "start a workflow, then correlate the message which lets it continue". It must not
     // fail with a WorkflowNotFoundException just because the exporter has not fed the
     // query API yet
@@ -169,12 +160,13 @@ public class Camunda8LocatingWorkflowsIT extends SpringBootTestOnTheSharedCluste
 
     transactionTemplate.executeWithoutResult(status -> workflowService.correlate(aggregateId));
 
-    awaitUntil(
+    Await.until(
         () -> "messageArrived".equals(
             repository
                 .findById(aggregateId)
                 .map(SecondaryStorageDockerAggregate::getProcessedBy)
                 .orElse(null)),
+        WAIT_AT_MOST,
         "the task behind the message catch event to run");
 
   }
@@ -183,7 +175,7 @@ public class Camunda8LocatingWorkflowsIT extends SpringBootTestOnTheSharedCluste
   @DisplayName("the viewer RIGHT AFTER the start works - a read waits out the query API's lag too")
   public void theViewerRightAfterTheStartWorks() {
 
-    // again NO awaitUntil(queryApiKnows(...)), on purpose. A viewer opened by the
+    // again NO wait for queryApiKnows(...), on purpose. A viewer opened by the
     // application which just started the workflow is as everyday as the correlation above.
     // But unlike the correlation, no outbox entry stands behind the call which could ask
     // again later. So the read waits for the exporter, or the application sees an error
@@ -205,20 +197,22 @@ public class Camunda8LocatingWorkflowsIT extends SpringBootTestOnTheSharedCluste
     final var aggregateId = startedWorkflow();
 
     transactionTemplate.executeWithoutResult(status -> workflowService.correlate(aggregateId));
-    awaitUntil(
+    Await.until(
         () -> "messageArrived".equals(
             repository
                 .findById(aggregateId)
                 .map(SecondaryStorageDockerAggregate::getProcessedBy)
                 .orElse(null)),
+        WAIT_AT_MOST,
         "the task behind the message catch event to run");
 
     // the instance ends right after that task. The exporter needs a moment to say so
-    awaitUntil(
+    Await.until(
         () -> {
           final var history = transactionTemplate.execute(status -> workflowService.historyOf(aggregateId));
           return (history != null) && (history.endTime() != null);
         },
+        WAIT_AT_MOST,
         "the query API to report the workflow as ended");
 
     // the probe must answer COMPLETED here, not UNKNOWN_TO_BPMS. An ended workflow still

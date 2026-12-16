@@ -11,7 +11,9 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import javax.sql.DataSource;
@@ -46,6 +48,7 @@ import io.vanillabp.integration.adapter.spi.WorkflowAwareness;
 import io.vanillabp.integration.adapter.spi.WorkflowScope;
 import io.vanillabp.integration.spi.PhaseOperation;
 import io.vanillabp.integration.spi.PhaseTwoCall;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.integration.test.utils.delivery.TaskDeliveryLogReader;
 import io.vanillabp.integration.test.utils.delivery.TaskDeliveryLogReader.Delivery;
@@ -184,55 +187,49 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
 
   }
 
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final long timeoutMillis,
-      final String description) throws InterruptedException {
-
-    awaitUntil(condition, timeoutMillis, description, () -> null);
-
-  }
-
   /**
-   * Waits for a condition and, if it never becomes true, says what it saw while waiting.
+   * Waits for a condition, says every quarter minute what it is still missing, and, if the
+   * condition never becomes true, says what it saw at the end.
    * <p>
    * A message which holds nothing but its own description makes a timeout in a runner
    * impossible to read. The run is gone, and "the notification never came" leaves every
    * explanation open. So the caller of a wait which can go red on a machine nobody watches
-   * hands over a second supplier. The wait asks it once, at the deadline.
+   * hands over a second supplier. The wait asks it at every progress line and at the deadline.
+   * {@link Await} does the waiting; this method only adds the progress lines.
    *
    * @param condition What is waited for
-   * @param timeoutMillis How long to wait
+   * @param timeout How long to wait
    * @param description What is waited for, as the message says it
-   * @param whatWasSeen The state at the deadline, or <code>null</code> to report none
+   * @param whatWasSeen The state while waiting, or <code>null</code> to report none
    */
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final long timeoutMillis,
+  private void awaitWithProgress(
+      final BooleanSupplier condition,
+      final Duration timeout,
       final String description,
-      final Supplier<String> whatWasSeen) throws InterruptedException {
+      final Supplier<String> whatWasSeen) {
 
     final var startedAt = System.currentTimeMillis();
-    final var deadline = startedAt + timeoutMillis;
-    var nextProgressAt = startedAt + PROGRESS_INTERVAL_MS;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      final var now = System.currentTimeMillis();
-      if (now > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description
-            + " after "
-            + secondsSince(startedAt)
-            + whatWasSeenOrWhyNot(whatWasSeen));
-      }
-      if (now >= nextProgressAt) {
-        LOG.info("still waiting for: {} after {}{}",
-            description,
-            secondsSince(startedAt),
-            whatWasSeenOrWhyNot(whatWasSeen));
-        nextProgressAt = now + PROGRESS_INTERVAL_MS;
-      }
-      Thread.sleep(200);
-    }
+    final var nextProgressAt = new AtomicLong(startedAt + PROGRESS_INTERVAL_MS);
+    Await.until(
+        () -> {
+          if (condition.getAsBoolean()) {
+            return true;
+          }
+          final var now = System.currentTimeMillis();
+          if (now >= nextProgressAt.get()) {
+            LOG.info("still waiting for: {} after {}{}",
+                description,
+                secondsSince(startedAt),
+                whatWasSeenOrWhyNot(whatWasSeen));
+            nextProgressAt.set(now + PROGRESS_INTERVAL_MS);
+          }
+          return false;
+        },
+        timeout,
+        description,
+        whatWasSeen == null
+            ? null
+            : () -> whatWasSeenOrWhyNot(whatWasSeen));
 
   }
 
@@ -249,19 +246,22 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
   }
 
   /**
-   * What the timeout appends to its message, or nothing.
+   * What a progress line and the timeout append to their message, or nothing.
    * <p>
    * Reading the state can run into the same trouble as the wait. A diagnosis which fails
    * must not replace the timeout it was written to explain. An assertion error is caught
    * together with the exceptions, because reading the state may go through code which
    * asserts instead of throwing.
    *
-   * @param whatWasSeen The state at the deadline
+   * @param whatWasSeen The state at the moment, or <code>null</code>
    * @return The sentence to append
    */
   private String whatWasSeenOrWhyNot(
       final Supplier<String> whatWasSeen) {
 
+    if (whatWasSeen == null) {
+      return "";
+    }
     try {
       final var seen = whatWasSeen.get();
       return seen == null
@@ -304,12 +304,12 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
     // the row is written after the transaction of the start committed. So the test waits
     // for it and does not read it right away
     final var started = new AtomicReference<List<Delivery>>(List.of());
-    awaitUntil(
+    awaitWithProgress(
         () -> {
           started.set(workflowStartsOf(aggregateId, bpmnProcessId));
           return !started.get().isEmpty();
         },
-        60000,
+        Duration.ofSeconds(60),
         "the start of %s to be written down".formatted(bpmnProcessId),
         () -> deliveryLog().workflowStarts().toString());
     assertEquals(1, started.get().size(), "one row per workflow of one aggregate");
@@ -318,7 +318,7 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
     // a task of that workflow names its workflow through the invocation context. Both end
     // up in the same column, so the two have to be the same text for the same instance
     final var delivered = new AtomicReference<Delivery>();
-    awaitUntil(
+    awaitWithProgress(
         () -> {
           deliveryLog()
               .deliveries()
@@ -329,7 +329,7 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
               .ifPresent(delivered::set);
           return delivered.get() != null;
         },
-        60000,
+        Duration.ofSeconds(60),
         "a task of the started workflow to be delivered under process instance key '%s'".formatted(workflowId),
         () -> deliveryLog().deliveries().toString());
 
@@ -725,10 +725,11 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
         .getProcessInstanceKey();
 
     // the FIRST task is served by a worker of its own, and the declared name reaches it
-    awaitUntil(
+    awaitWithProgress(
         () -> invocations("fetchAllTask", aggregateId) >= 1,
-        60000,
-        "the first task to be delivered");
+        Duration.ofSeconds(60),
+        "the first task to be delivered",
+        null);
     assertEquals(
         bigPayload.length(),
         TaskDockerWorkflowService.OBSERVED_VARIABLES.get("bigPayloadLength"),
@@ -739,10 +740,11 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
     // covers what the application reads, not what the model happens to declare. The core
     // module has its own tests for how SHORT that list is. Here the point is that the value
     // arrives
-    awaitUntil(
+    awaitWithProgress(
         () -> invocations("fetchDerivedTask", aggregateId) >= 1,
-        60000,
-        "the task fetching the derived list to be delivered");
+        Duration.ofSeconds(60),
+        "the task fetching the derived list to be delivered",
+        null);
     assertEquals(
         bigPayload.length(),
         TaskDockerWorkflowService.OBSERVED_VARIABLES.get("derivedPayloadLength"),
@@ -750,19 +752,21 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
     // a method wired to the ELEMENT id serves the THIRD task. Its job type is a name which
     // no method of the workflow service carries. So the core knows this handler by the
     // element alone. The worker still has to ask the cluster for 'bigPayload'
-    awaitUntil(
+    awaitWithProgress(
         () -> invocations("fetchByElementId", aggregateId) >= 1,
-        60000,
-        "the task wired by its element id to be delivered");
+        Duration.ofSeconds(60),
+        "the task wired by its element id to be delivered",
+        null);
     assertEquals(
         bigPayload.length(),
         TaskDockerWorkflowService.OBSERVED_VARIABLES.get("byElementIdPayloadLength"),
         "a @WorkflowTask(id = ...) declares its @TaskParam like any other, so its worker fetches "
             + "the variable - asking the core by the task definition alone would leave this handler out");
-    awaitUntil(
+    awaitWithProgress(
         () -> "fetch-all|fetch-derived|fetch-by-element-id".equals(results(aggregateId)),
-        60000,
-        "all three tasks to have committed");
+        Duration.ofSeconds(60),
+        "all three tasks to have committed",
+        null);
 
   }
 
@@ -775,10 +779,11 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
         .getId());
     startSecondaryProcess("FailProcess", aggregateId);
 
-    awaitUntil(
+    awaitWithProgress(
         () -> invocations("alwaysFails", aggregateId) >= 1,
-        60000,
-        "the failing job to be delivered");
+        Duration.ofSeconds(60),
+        "the failing job to be delivered",
+        null);
 
     // FailProcess is configured with 'retry-backoff: PT5S'. Without it the cluster hands the
     // job out again within milliseconds. That used to use up all three retries before the
@@ -789,10 +794,11 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
         invocations("alwaysFails", aggregateId),
         "the job must not be redelivered while the backoff is still running");
 
-    awaitUntil(
+    awaitWithProgress(
         () -> invocations("alwaysFails", aggregateId) >= 2,
-        60000,
-        "the failing job to be redelivered after its backoff");
+        Duration.ofSeconds(60),
+        "the failing job to be redelivered after its backoff",
+        null);
 
     final var times = TaskDockerWorkflowService.INVOCATION_TIMES
         .get("alwaysFails:"
@@ -817,15 +823,17 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
     // Keeping that value must not cost it a new process version
     startSecondaryProcess("ModelledBackoffProcess", aggregateId);
 
-    awaitUntil(
+    awaitWithProgress(
         () -> invocations("modelledBackoffFails", aggregateId) >= 1,
-        60000,
-        "the failing job to be delivered");
+        Duration.ofSeconds(60),
+        "the failing job to be delivered",
+        null);
 
-    awaitUntil(
+    awaitWithProgress(
         () -> invocations("modelledBackoffFails", aggregateId) >= 2,
-        60000,
-        "the failing job to be handed out again");
+        Duration.ofSeconds(60),
+        "the failing job to be handed out again",
+        null);
 
     // the element models PT12S, while its workflow configures PT1S. So the distance between
     // two deliveries says which of the two the cluster was given. The modelled value is the
@@ -849,13 +857,14 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
 
     final var aggregateId = start("TaskProcess");
 
-    awaitUntil(
+    awaitWithProgress(
         () -> {
           final var results = results(aggregateId);
           return (results != null) && results.contains("handled");
         },
-        60000,
-        "TaskProcess to converge through the error boundary");
+        Duration.ofSeconds(60),
+        "TaskProcess to converge through the error boundary",
+        null);
 
     // the throwing handler's mutation committed, the boundary path ran
     assertEquals("happy|error-raised|handled", results(aggregateId));
@@ -883,13 +892,14 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
 
     // the first delivery fails (job failed, local TX rolled back). Camunda 8 delivers it
     // again. The second delivery converges, and the process ends
-    awaitUntil(
+    awaitWithProgress(
         () -> {
           final var results = results(aggregateId);
           return (results != null) && results.contains("retried");
         },
-        60000,
-        "RetryProcess to converge after a redelivery");
+        Duration.ofSeconds(60),
+        "RetryProcess to converge after a redelivery",
+        null);
 
     assertTrue(
         invocations("retryTask", aggregateId) >= 2,
@@ -916,10 +926,11 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
     startSecondaryProcess("FailProcess", aggregateId);
 
     // Camunda 8 retries the failing job (3 attempts by default)
-    awaitUntil(
+    awaitWithProgress(
         () -> invocations("alwaysFails", aggregateId) >= 2,
-        60000,
-        "the failing job to be retried");
+        Duration.ofSeconds(60),
+        "the failing job to be retried",
+        null);
 
     // the handler's change never became visible (local rollback per attempt)
     assertNull(results(aggregateId));
@@ -936,13 +947,14 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
     startSecondaryProcess("NoRetriesProcess", aggregateId);
     final var instanceKey = lastStartedInstanceKey;
 
-    awaitUntil(
+    awaitWithProgress(
         () -> invocations("failsWithoutRetries", aggregateId) >= 1,
-        60000,
-        "the failing job to be delivered");
+        Duration.ofSeconds(60),
+        "the failing job to be delivered",
+        null);
     // version 1 did the same from 1.7.1 on. Camunda on its own would hand the job out twice
     // more. See decision 83 in the repository's DECISIONS.md
-    awaitUntil(
+    awaitWithProgress(
         () -> !workflowServiceClient()
             .newIncidentSearchRequest()
             .filter(filter -> filter.processInstanceKey(instanceKey))
@@ -950,8 +962,9 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
             .join()
             .items()
             .isEmpty(),
-        60000,
-        "the incident of the failed job");
+        Duration.ofSeconds(60),
+        "the incident of the failed job",
+        null);
     final var incident = workflowServiceClient()
         .newIncidentSearchRequest()
         .filter(filter -> filter.processInstanceKey(instanceKey))
@@ -980,10 +993,11 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
     // has to end at the commit as well. The first statement of the handler raises the
     // invocation counter. So the counter is true a few milliseconds earlier, while the
     // aggregate in the database still carries no task id at all
-    awaitUntil(
+    awaitWithProgress(
         () -> repository.findById(aggregateId).map(TaskDockerAggregate::getTaskId).orElse(null) != null,
-        60000,
-        "the async task to commit its job key");
+        Duration.ofSeconds(60),
+        "the async task to commit its job key",
+        null);
 
     // the task's job timeout is PT2S. Without the lock renewal of a dormant task, the job
     // would be delivered again within this time
@@ -1005,10 +1019,11 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
         .getId());
     startSecondaryProcess("AsyncProcess", aggregateId);
 
-    awaitUntil(
+    awaitWithProgress(
         () -> repository.findById(aggregateId).map(TaskDockerAggregate::getTaskId).orElse(null) != null,
-        60000,
-        "the async task to report its job key");
+        Duration.ofSeconds(60),
+        "the async task to report its job key",
+        null);
 
     transactionTemplate.executeWithoutResult(status -> {
       final var aggregate = repository.findById(aggregateId).orElseThrow();
@@ -1020,10 +1035,11 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
     // cluster about that job DIRECTLY, with a command and not with the eventually
     // consistent search API
     final var taskId = repository.findById(aggregateId).orElseThrow().getTaskId();
-    awaitUntil(
+    awaitWithProgress(
         () -> theClusterNoLongerKnowsTheJob(taskId),
-        60000,
-        "the dormant job to be completed through the outbox");
+        Duration.ofSeconds(60),
+        "the dormant job to be completed through the outbox",
+        null);
     assertTrue(results(aggregateId).startsWith("async-open|completing"));
     // the dormant job was NOT re-invoked by the completion flow
     assertEquals(1, invocations("asyncTask", aggregateId));
@@ -1039,23 +1055,25 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
         .getId());
     startSecondaryProcess("AsyncCancelProcess", aggregateId);
 
-    awaitUntil(
+    awaitWithProgress(
         () -> repository.findById(aggregateId).map(TaskDockerAggregate::getTaskId).orElse(null) != null,
-        60000,
-        "the await-cancel task to report its job key");
+        Duration.ofSeconds(60),
+        "the await-cancel task to report its job key",
+        null);
 
     transactionTemplate.executeWithoutResult(status -> {
       final var aggregate = repository.findById(aggregateId).orElseThrow();
       workflowService.cancelAsyncTask(aggregate, aggregate.getTaskId(), "PAYMENT_FAILED");
     });
 
-    awaitUntil(
+    awaitWithProgress(
         () -> {
           final var results = results(aggregateId);
           return (results != null) && results.contains("cancel-handled");
         },
-        60000,
-        "the BPMN error to route through the boundary");
+        Duration.ofSeconds(60),
+        "the BPMN error to route through the boundary",
+        null);
     assertEquals("await-cancel|cancel-handled", results(aggregateId));
 
   }
@@ -1069,10 +1087,11 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
         .getId());
     startSecondaryProcess("AsyncProcess", aggregateId);
 
-    awaitUntil(
+    awaitWithProgress(
         () -> repository.findById(aggregateId).map(TaskDockerAggregate::getTaskId).orElse(null) != null,
-        60000,
-        "the async task to report its job key");
+        Duration.ofSeconds(60),
+        "the async task to report its job key",
+        null);
     final var taskId = repository.findById(aggregateId).orElseThrow().getTaskId();
 
     // the job is completed OUTSIDE VanillaBP (simulating a concurrent completion)
@@ -1110,10 +1129,11 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
     final var aggregateId = transactionTemplate
         .execute(status -> pushWorkflowService.startWorkflow().getId());
 
-    awaitUntil(
+    awaitWithProgress(
         () -> pushRepository.findById(aggregateId).map(PushDockerAggregate::getTaskIds).orElse(null) != null,
-        60000,
-        "the parking task of the primary process to report its job key");
+        Duration.ofSeconds(60),
+        "the parking task of the primary process to report its job key",
+        null);
     final var taskId = pushRepository.findById(aggregateId).orElseThrow().getTaskIds();
 
     workflowServiceClient()
@@ -1139,12 +1159,12 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
 
     // the creating listener job notified the optional handler, with the USER-TASK key as
     // @TaskId
-    awaitUntil(
+    awaitWithProgress(
         () -> {
           final var aggregate = repository.findById(aggregateId).orElseThrow();
           return (aggregate.getTaskId() != null) && aggregate.getResults().contains("usertask-created");
         },
-        60000,
+        Duration.ofSeconds(60),
         "the creating listener to notify the handler",
         () -> userTaskNotificationState(aggregateId));
     final var taskId = repository.findById(aggregateId).orElseThrow().getTaskId();
@@ -1157,10 +1177,11 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
 
     // the test asks the cluster about that user task DIRECTLY, with a command and not with
     // the eventually consistent search API
-    awaitUntil(
+    awaitWithProgress(
         () -> theClusterNoLongerKnowsTheUserTask(taskId),
-        60000,
-        "the user task to be completed through the outbox");
+        Duration.ofSeconds(60),
+        "the user task to be completed through the outbox",
+        null);
     // completing a user task is not an event of its own. The aggregate holds the creation
     // which the listener reported, and the word which this test wrote before completing
     assertEquals(
@@ -1179,9 +1200,9 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
         .getId());
     startSecondaryProcess("UserTaskProcess", aggregateId);
 
-    awaitUntil(
+    awaitWithProgress(
         () -> repository.findById(aggregateId).map(TaskDockerAggregate::getTaskId).orElse(null) != null,
-        60000,
+        Duration.ofSeconds(60),
         "the creating listener to notify the handler",
         () -> userTaskNotificationState(aggregateId));
 
@@ -1193,13 +1214,14 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
         .send()
         .join();
 
-    awaitUntil(
+    awaitWithProgress(
         () -> {
           final var results = results(aggregateId);
           return (results != null) && results.contains("usertask-canceled");
         },
-        60000,
-        "the canceling listener to deliver CANCELED");
+        Duration.ofSeconds(60),
+        "the canceling listener to deliver CANCELED",
+        null);
 
   }
 
@@ -1212,9 +1234,9 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
         .getId());
     startSecondaryProcess("UserTaskProcess", aggregateId);
 
-    awaitUntil(
+    awaitWithProgress(
         () -> repository.findById(aggregateId).map(TaskDockerAggregate::getTaskId).orElse(null) != null,
-        60000,
+        Duration.ofSeconds(60),
         "the creating listener to notify the handler",
         () -> userTaskNotificationState(aggregateId));
     final var taskId = repository.findById(aggregateId).orElseThrow().getTaskId();
@@ -1240,10 +1262,11 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
       final var aggregate = repository.findById(aggregateId).orElseThrow();
       workflowService.completeUserTask(aggregate, taskId);
     });
-    awaitUntil(
+    awaitWithProgress(
         () -> theClusterNoLongerKnowsTheUserTask(taskId),
-        60000,
-        "the user task to be completed through the outbox");
+        Duration.ofSeconds(60),
+        "the user task to be completed through the outbox",
+        null);
 
   }
 
@@ -1290,9 +1313,9 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
     // creating listener job was never delivered stands in CREATING, and the search answers
     // with it just the same. So a test which only asked whether the search names the task
     // passed in exactly the case it was written for
-    awaitUntil(
+    awaitWithProgress(
         () -> userTaskStatesOf(silentInstanceKey).equals(List.of(UserTaskState.CREATED)),
-        60000,
+        Duration.ofSeconds(60),
         "the user task without a handler to be created at the cluster",
         () -> "the cluster reports "
             + userTaskStatesOf(silentInstanceKey));
@@ -1365,9 +1388,9 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
               Camunda8JobLease.tokenOf(offeredAgain))
           .send()
           .join();
-      awaitUntil(
+      awaitWithProgress(
           () -> userTaskStatesOf(instanceKey).equals(List.of(UserTaskState.CREATED)),
-          60000,
+          Duration.ofSeconds(60),
           "the user task of the recovered listener job to be created at the cluster",
           () -> "the cluster reports "
               + userTaskStatesOf(instanceKey));
@@ -1448,13 +1471,14 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
       workflowService.correlate(aggregate, "C8PaymentReceived");
     });
 
-    awaitUntil(
+    awaitWithProgress(
         () -> {
           final var results = results(aggregateId);
           return (results != null) && results.contains("message-arrived");
         },
-        60000,
-        "the correlated message to resume the instance");
+        Duration.ofSeconds(60),
+        "the correlated message to resume the instance",
+        null);
     assertEquals("correlating|message-arrived", results(aggregateId));
 
   }
@@ -1511,10 +1535,11 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
         "test-app", "MessageProcess", null, aggregateId,
         PhaseOperations.args(PhaseTwoCall.ARG_MESSAGE_NAME, "C8PaymentReceived",
             PhaseTwoCall.ARG_CORRELATION_ID, String.valueOf(aggregateId)));
-    awaitUntil(
+    awaitWithProgress(
         () -> invocations("c8MessageArrived", aggregateId) >= 1,
-        60000,
-        "the matching correlation to resume the instance");
+        Duration.ofSeconds(60),
+        "the matching correlation to resume the instance",
+        null);
     Thread.sleep(UNTIL_A_SECOND_DELIVERY_WOULD_HAVE_ARRIVED);
     assertEquals(
         1,
@@ -1682,13 +1707,14 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
       return saved.getId();
     });
 
-    awaitUntil(
+    awaitWithProgress(
         () -> "order-placed".equals(messageStartRepository
             .findById(aggregateId)
             .orElseThrow()
             .getResults()),
-        60000,
-        "the message start event to start the instance");
+        Duration.ofSeconds(60),
+        "the message start event to start the instance",
+        null);
 
     // the answer to a published message names the message, not the instance it started.
     // The key reaches the log anyway, through the worker of the message start event. It has
@@ -1753,13 +1779,14 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
     // 'syncTask' has to push everything which the gateway evaluates
     startSecondaryProcess("SyncProcess", aggregateId);
 
-    awaitUntil(
+    awaitWithProgress(
         () -> {
           final var results = results(aggregateId);
           return (results != null) && (results.contains("sync-approved") || results.contains("sync-rejected"));
         },
-        60000,
-        "SyncProcess to pass the FEEL gateway");
+        Duration.ofSeconds(60),
+        "SyncProcess to pass the FEEL gateway",
+        null);
 
     // the exclusive gateway's FEEL condition '=approved = true' branched on the value which
     // the @WorkflowTask method produced. Without the push it would have taken the default
@@ -1814,7 +1841,7 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
       final Long aggregateId) throws InterruptedException {
 
     final Long startedInstanceKey = lastStartedInstanceKey;
-    awaitUntil(
+    awaitWithProgress(
         () -> workflowServiceClient()
             .newProcessInstanceSearchRequest()
             // variable values are stored as JSON, so a String value is searched WITH its quotes
@@ -1824,9 +1851,10 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
             .items()
             .stream()
             .anyMatch(instance -> startedInstanceKey.equals(instance.getProcessInstanceKey())),
-        30000,
+        Duration.ofSeconds(30),
         "the query API to know the instance started for aggregate "
-            + aggregateId);
+            + aggregateId,
+        null);
 
   }
 
@@ -1973,7 +2001,7 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
       final Duration lock) throws Exception {
 
     final var activated = new AtomicReference<ActivatedJob>();
-    awaitUntil(
+    awaitWithProgress(
         () -> {
           // 'job-lease: use' is configured here. A leased job is never handed to an
           // activation which does not ask for a lease
@@ -1993,10 +2021,11 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
           activated.set(jobs.getFirst());
           return Boolean.TRUE;
         },
-        60000,
+        Duration.ofSeconds(60),
         "the cluster to offer the job of type '"
             + jobType
-            + "'");
+            + "'",
+        null);
     return activated.get();
 
   }

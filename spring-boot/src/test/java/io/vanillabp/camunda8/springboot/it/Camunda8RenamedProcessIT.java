@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.ArrayList;
 
 import org.junit.jupiter.api.DisplayName;
@@ -20,6 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -75,6 +77,13 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 public class Camunda8RenamedProcessIT extends TestOnTheSharedCluster {
 
   /**
+   * How long a wait for the cluster and the job workers lasts. It is long on purpose. In a full
+   * build this class shares its machine with everything else the module runs. A deadline close to
+   * what a quiet machine needs fails while nothing is wrong.
+   */
+  private static final Duration WAIT_AT_MOST = Duration.ofSeconds(180);
+
+  /**
    * The workflow which the first application started. The second one reads it from the same
    * database. The point of this test is a workflow which outlives an upgrade.
    */
@@ -96,9 +105,10 @@ public class Camunda8RenamedProcessIT extends TestOnTheSharedCluster {
 
       // the first task ran, so the workflow is on its way and reached the message it waits
       // for. It stands there while the application is upgraded
-      awaitUntil(
+      Await.until(
           () -> repository.findById(orderId).orElseThrow().getStartedBy() != null,
-          "the workflow of the old process id did not reach its first task");
+          WAIT_AT_MOST,
+          "the workflow of the old process id to reach its first task");
       assertEquals(
           "before-the-rename",
           repository.findById(orderId).orElseThrow().getStartedBy(),
@@ -147,9 +157,10 @@ public class Camunda8RenamedProcessIT extends TestOnTheSharedCluster {
           .getBean(TransactionTemplate.class)
           .executeWithoutResult(status -> workflowService.continueWorkflow(orderId));
 
-      awaitUntil(
+      Await.until(
           () -> repository.findById(orderId).orElseThrow().getFinishedBy() != null,
-          "the workflow started under the old process id did not reach its last task");
+          WAIT_AT_MOST,
+          "the workflow started under the old process id to reach its last task");
       assertEquals(
           "after-the-rename",
           repository.findById(orderId).orElseThrow().getFinishedBy(),
@@ -251,26 +262,6 @@ public class Camunda8RenamedProcessIT extends TestOnTheSharedCluster {
         .restAddress(URI.create(restAddress()))
         .grpcAddress(URI.create(grpcAddress()))
         .build();
-
-  }
-
-  /**
-   * Waits for something which the cluster and the job workers have to bring about. The
-   * deadline is long on purpose. In a full build this class shares its machine with
-   * everything else the module runs. A deadline close to what a quiet machine needs fails
-   * while nothing is wrong.
-   */
-  private static void awaitUntil(
-      final java.util.function.BooleanSupplier condition,
-      final String whatDidNotHappen) throws Exception {
-
-    final var deadline = System.currentTimeMillis() + 180_000;
-    while (!condition.getAsBoolean()) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError(whatDidNotHappen);
-      }
-      Thread.sleep(200);
-    }
 
   }
 

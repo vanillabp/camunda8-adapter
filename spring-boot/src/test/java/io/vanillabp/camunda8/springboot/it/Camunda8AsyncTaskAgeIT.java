@@ -3,8 +3,8 @@ package io.vanillabp.camunda8.springboot.it;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +18,7 @@ import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
 import io.vanillabp.camunda8.wiring.Camunda8JobHandler;
 import io.vanillabp.integration.adapter.migration.processservice.DeliveryRecords;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -57,22 +58,6 @@ public class Camunda8AsyncTaskAgeIT extends SpringBootTestOnTheSharedCluster {
   @Autowired
   private Camunda8ClientFactoryRegistry clientFactoryRegistry;
 
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final long timeoutMillis,
-      final String description) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + timeoutMillis;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(200);
-    }
-
-  }
-
   private int invocations(
       final Long aggregateId) {
 
@@ -111,16 +96,16 @@ public class Camunda8AsyncTaskAgeIT extends SpringBootTestOnTheSharedCluster {
           .send()
           .join();
 
-      awaitUntil(
+      Await.until(
           () -> invocations(aggregateId) == 1,
-          60000,
+          Duration.ofSeconds(60),
           "the asynchronous task to be invoked once");
 
-      awaitUntil(
+      Await.until(
           () -> messagesOf(adapterMessages)
               .stream()
               .anyMatch(message -> message.contains("waiting for its asynchronous completion")),
-          60000,
+          Duration.ofSeconds(60),
           "the adapter to fail the job of the overdue task");
 
       final var reported = messagesOf(coreMessages)

@@ -3,6 +3,7 @@ package io.vanillabp.camunda8.springboot.it;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
@@ -21,6 +22,7 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.enums.ProcessDefinitionState;
 import io.camunda.client.api.search.response.ProcessDefinition;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -168,14 +170,10 @@ public class Camunda8OldProcessVersionsIT extends TestOnTheSharedCluster {
       // nothing else. It was never slower than 1,1 seconds in the measurement below,
       // whatever the cluster already held. The minute is the extra time a loaded build
       // runner gets on top of that
-      final var deadline = System.currentTimeMillis() + THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN;
-      while (versionsKnownToTheCluster(client) < 2) {
-        if (System.currentTimeMillis() > deadline) {
-          throw new AssertionError(
-              "the query API did not learn both versions of 'OldProcessVersionsProcess'");
-        }
-        Thread.sleep(500);
-      }
+      Await.until(
+          () -> versionsKnownToTheCluster(client) >= 2,
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN),
+          "the query API to learn both versions of 'OldProcessVersionsProcess'");
     }
 
   }
@@ -242,13 +240,10 @@ public class Camunda8OldProcessVersionsIT extends TestOnTheSharedCluster {
           .send()
           .join();
 
-      final var deadline = System.currentTimeMillis() + THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN;
-      while (activeDefinitionsOfTheTestsProcess(client) > 1) {
-        if (System.currentTimeMillis() > deadline) {
-          throw new AssertionError("the query API kept answering with the deleted version 1");
-        }
-        Thread.sleep(500);
-      }
+      Await.until(
+          () -> activeDefinitionsOfTheTestsProcess(client) <= 1,
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN),
+          "the query API to stop answering with the deleted version 1");
     }
 
   }

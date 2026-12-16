@@ -3,7 +3,7 @@ package io.vanillabp.camunda8.springboot.it;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-import java.util.function.Supplier;
+import java.time.Duration;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,6 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -39,6 +40,12 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     properties = "spring.config.name=camunda8-it")
 public class Camunda8EventSubprocessIT extends SpringBootTestOnTheSharedCluster {
 
+  /**
+   * The workflow instance is created after the commit (phase two). The event subprocess waits two
+   * more seconds, and then the job worker polls.
+   */
+  private static final Duration WAIT_AT_MOST = Duration.ofSeconds(180);
+
   @Autowired
   private EventSubprocessDockerWorkflowService workflowService;
 
@@ -54,23 +61,6 @@ public class Camunda8EventSubprocessIT extends SpringBootTestOnTheSharedCluster 
   @Autowired
   private TransactionTemplate transactionTemplate;
 
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final String description) throws InterruptedException {
-
-    // the workflow instance is created after the commit (phase two). The event subprocess
-    // waits two more seconds, and then the job worker polls
-    final var deadline = System.currentTimeMillis() + 180_000;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(200);
-    }
-
-  }
-
   @Test
   @DisplayName("the event subprocess takes the workflow over and its task gets the aggregate of that workflow")
   public void theEventSubprocessRunsAgainstTheAggregateOfTheRunningWorkflow() throws Exception {
@@ -79,12 +69,13 @@ public class Camunda8EventSubprocessIT extends SpringBootTestOnTheSharedCluster 
         .execute(status -> workflowService.startWorkflow().getId());
     assertNotNull(aggregateId);
 
-    awaitUntil(
+    Await.until(
         () -> "recordTakeOver".equals(
             repository
                 .findById(aggregateId)
                 .map(EventSubprocessDockerAggregate::getProcessedBy)
                 .orElse(null)),
+        WAIT_AT_MOST,
         "the event subprocess to take the workflow over");
 
   }
@@ -101,23 +92,25 @@ public class Camunda8EventSubprocessIT extends SpringBootTestOnTheSharedCluster 
     // waiting token, so the workflow still waits afterwards
     transactionTemplate.executeWithoutResult(status -> messageWorkflowService
         .correlate(messageRepository.findById(aggregateId).orElseThrow(), "C8NoteAdded"));
-    awaitUntil(
+    Await.until(
         () -> "note;".equals(
             messageRepository
                 .findById(aggregateId)
                 .map(MessageEventSubprocessDockerAggregate::getNotes)
                 .orElse(null)),
+        WAIT_AT_MOST,
         "the message to start the event subprocess which does not interrupt the workflow");
 
     // the event subprocess which takes the workflow over
     transactionTemplate.executeWithoutResult(status -> messageWorkflowService
         .correlate(messageRepository.findById(aggregateId).orElseThrow(), "C8TakeOver"));
-    awaitUntil(
+    Await.until(
         () -> "recordMessageTakeOver".equals(
             messageRepository
                 .findById(aggregateId)
                 .map(MessageEventSubprocessDockerAggregate::getTakenOverBy)
                 .orElse(null)),
+        WAIT_AT_MOST,
         "the message to start the event subprocess which takes the workflow over");
     assertEquals(
         "note;",
