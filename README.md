@@ -587,6 +587,11 @@ All artifacts use the groupId `io.vanillabp`. Their version carries the
 release line, e.g. `2.1.0-8.9`. Snapshots carry it too, e.g. `2.0.1-8.10-SNAPSHOT` for the
 current GA line, see [Release lines](#release-lines).
 
+Import the BOM of your platform first: `spring-boot-dependencies`, or `spring-boot-starter-parent`
+as your parent, or `quarkus-bom`. Then import `vanillabp-bom`, which keeps the VanillaBP modules
+consistent. The versions of your platform BOM then win over the versions our POMs name, see
+[decision 39](./DECISIONS.md).
+
 ### Spring Boot
 
 Add a single dependency; it transitively pulls in the platform-neutral core and the

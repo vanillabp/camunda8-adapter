@@ -1722,6 +1722,27 @@ against. It is one number, at least the gencode version of the newest pinned cli
 application really resolves is a table in the README, together with the one case where an
 application has to pin protobuf itself.
 
+**Addendum:** With the move to one platform BOM per module, the published POMs named, as resolved
+versions, the versions each module was built and tested against. A platform module named those of
+its own platform BOM. A shared module named its pins, which were the older of the two BOM versions
+(decision 112). An application which imported the BOM of its platform, Spring Boot or Quarkus, kept
+the versions of that BOM: in Maven a managed version beats every version which a dependency brings
+along, so VanillaBP forced no version on a library which the application's BOM managed. That was how
+"None of it may reach an application through us" was meant for these libraries. The rule stayed
+fully true for what only our build needs: Lombok in scope `provided`, the protobuf pin and the test
+libraries. An application without the BOM of its platform got the versions we tested against, for
+example `httpcore5` 5.4.3 from the Quarkus BOM next to the client's `httpclient5` 5.6.5. That was
+why the README asked users to import the BOM of their platform. The VanillaBP BOM stayed the way to
+keep the VanillaBP modules of an application consistent. Maven picks a managed version in a fixed
+order: an entry in the application's own `dependencyManagement` always wins, an entry inherited from
+the parent wins over every import, and of two imported BOMs the one declared first wins. So the
+README recommended the BOM of the platform first, imported or as `spring-boot-starter-parent` for
+the parent, and the VanillaBP BOM after it. `vanillabp-bom` managed only VanillaBP artifacts, so the
+order mattered only if a VanillaBP BOM ever managed a third-party library; then the platform won.
+The client of each line stayed the exception this decision was written for. Its version was still
+written per line into the published POM, and `Camunda8PublishedPomTest` still checked it against the
+client the line was compiled against.
+
 See [Release lines](./README.md#release-lines).
 
 ### 40. An artifact says where it comes from and nothing about where we deploy
