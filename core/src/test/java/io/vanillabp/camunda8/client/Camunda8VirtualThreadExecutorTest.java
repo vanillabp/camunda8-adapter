@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -107,37 +109,17 @@ public class Camunda8VirtualThreadExecutorTest {
       assertEquals(bound, peak.get(), "never more handlers at once than the bound allows");
       // the slot is given back AFTER the runnable returned. So the countDown of the last
       // job may arrive before its permit is back, and the CI runner is slow enough to see it
-      assertTrue(
-          slotsBackWithin(executor, bound, UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK),
-          "the slots are given back");
+      Await.until(
+          () -> executor.getFreeSlots() == bound,
+          Duration.ofMillis(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK),
+          "the slots to be given back",
+          () -> executor.getFreeSlots()
+              + " of "
+              + bound
+              + " slots are free");
     } finally {
       executor.shutdownNow();
     }
-
-  }
-
-  /**
-   * Waits until every permit of the bound is back. The executor releases a slot only after
-   * the runnable it wrapped returned.
-   *
-   * @param executor The executor under test
-   * @param bound The number of slots it was built with
-   * @param millis How long to wait at most
-   * @return Whether every slot came back in time
-   */
-  private static boolean slotsBackWithin(
-      final Camunda8VirtualThreadExecutor executor,
-      final int bound,
-      final long millis) throws InterruptedException {
-
-    final var deadline = System.nanoTime() + (millis * 1_000_000L);
-    while (System.nanoTime() < deadline) {
-      if (executor.getFreeSlots() == bound) {
-        return true;
-      }
-      Thread.sleep(10);
-    }
-    return executor.getFreeSlots() == bound;
 
   }
 

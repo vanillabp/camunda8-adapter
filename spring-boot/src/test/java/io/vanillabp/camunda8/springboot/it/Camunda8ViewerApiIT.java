@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,10 +18,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.process.ProcessDefinitionNotFoundException;
 import io.vanillabp.spi.process.ProcessService;
 import io.vanillabp.spi.process.WorkflowElementHistory;
+import io.vanillabp.spi.process.WorkflowHistory;
 
 /**
  * The viewer/history API against a real Camunda 8 cluster:
@@ -38,6 +43,11 @@ import io.vanillabp.spi.process.WorkflowElementHistory;
     classes = DockerTestApplication.class,
     properties = "spring.config.name=camunda8-it")
 public class Camunda8ViewerApiIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
 
   @Autowired
   private ProcessService<DockerAggregate> processService;
@@ -101,17 +111,18 @@ public class Camunda8ViewerApiIT extends SpringBootTestOnTheSharedCluster {
 
     // the history is read from the search, and the exporter feeds the search. So the
     // elements arrive a moment after the workflow does
-    final var deadline = System.currentTimeMillis() + 240_000;
-    var history = processService.getWorkflowHistory(aggregate, null);
-    while ((history == null) || (history.elementsHistory() == null) || history
-        .elementsHistory()
-        .isEmpty()) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for the element history of the started workflow");
-      }
-      Thread.sleep(500);
-      history = processService.getWorkflowHistory(aggregate, null);
-    }
+    final var read = new AtomicReference<WorkflowHistory>();
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY, () -> {
+          read.set(processService.getWorkflowHistory(aggregate, null));
+          return (read.get() != null) && (read.get().elementsHistory() != null) && !read
+              .get()
+              .elementsHistory()
+              .isEmpty();
+        }),
+        Duration.ofSeconds(240),
+        "the element history of the started workflow");
+    final var history = read.get();
 
     assertNotNull(history.processDefinitionId());
     final var elementIds = history

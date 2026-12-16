@@ -19,7 +19,9 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.process.WorkflowNotFoundException;
@@ -51,6 +53,11 @@ import io.vanillabp.spi.process.WorkflowNotFoundException;
 @SuppressOutputExtension.SuppressBackgroundOutput
 @Testcontainers(disabledWithoutDocker = true)
 public class Camunda8SharedClusterElectionIT {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
 
   /**
    * The election probes search the cluster, so this cluster brings secondary storage. The
@@ -156,8 +163,12 @@ public class Camunda8SharedClusterElectionIT {
     // startWorkflow says nothing about the cluster yet. Closing here would leave the start to
     // the restart, where the prefixed adapter is already deployed. The instance which the
     // election has to find would then be created seconds before the message asks for it.
-    // This line says that the workflow reached the cluster while only 'c8-plain' exists.
-    output.awaitInAllOfThisTest("Started Camunda 8 workflow 'ElectionProcess' (adapter 'c8-plain'");
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY,
+            () -> output.getAllOfThisTest()
+                .contains("Started Camunda 8 workflow 'ElectionProcess' (adapter 'c8-plain'")),
+        Duration.ofMinutes(1),
+        "the workflow to reach the cluster while only 'c8-plain' exists");
     application.close();
 
     // and after the migration. The same cluster, and a second adapter id which deploys the
@@ -180,10 +191,13 @@ public class Camunda8SharedClusterElectionIT {
     // server uses it up. That is how this test failed once without anybody touching it: the
     // message had reached the workflow, but the line had not reached the buffer. So the test
     // waits for the line it judges by. If you delay that line on purpose, the test fails
-    // without this wait and passes with it. The line says that the adapter holding the
-    // workflow published the message. The one in first priority publishing instead is what the
-    // scope check prevents.
-    output.awaitInAllOfThisTest("Camunda8[c8-plain]: published message");
+    // without this wait and passes with it.
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY,
+            () -> output.getAllOfThisTest().contains("Camunda8[c8-plain]: published message")),
+        Duration.ofMinutes(1),
+        "the adapter holding the workflow to report that IT published the message - the one in first "
+            + "priority publishing instead is what the scope check prevents");
 
     // only the output of the running test. A sentence which is absent is only absent for the
     // test which says so

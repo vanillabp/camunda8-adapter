@@ -18,6 +18,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -57,6 +58,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 public class Camunda8BpmsInitiatedStartIT {
 
   /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
+
+  /**
    * 60 seconds were not enough in a full build. The class alone needs about 45 of them (cluster
    * start, the timer's cycle, the job worker's poll). So a loaded machine ran out of time while
    * nothing was wrong.
@@ -84,7 +90,7 @@ public class Camunda8BpmsInitiatedStartIT {
 
     // the timer fires a second after the deployment. The start execution listener holds
     // the instance back until the application's method has built the aggregate
-    Await.until(() -> !repository.findAll().isEmpty(), WAIT_AT_MOST,
+    Await.until(Asking.atMostEvery(ASK_EVERY, () -> !repository.findAll().isEmpty()), WAIT_AT_MOST,
         "the timer to fire and the aggregate to be created");
 
     final var aggregates = repository.findAll();
@@ -103,22 +109,22 @@ public class Camunda8BpmsInitiatedStartIT {
     // the service task after the start event ran against exactly that aggregate. This
     // proves that the listener completion wrote the aggregate-ID variable
     Await.until(
-        () -> "recordTimerStart".equals(
+        Asking.atMostEvery(ASK_EVERY, () -> "recordTimerStart".equals(
             repository
                 .findById(aggregate.getId())
                 .map(TimerStartDockerAggregate::getProcessedBy)
-                .orElse(null)),
+                .orElse(null))),
         WAIT_AT_MOST,
         "the task following the timer start event to be processed");
 
     // The cluster reports the end of the workflow, and the application's
     // method ran against the aggregate
     Await.until(
-        () -> "COMPLETED".equals(
+        Asking.atMostEvery(ASK_EVERY, () -> "COMPLETED".equals(
             repository
                 .findById(aggregate.getId())
                 .map(TimerStartDockerAggregate::getEndedAs)
-                .orElse(null)),
+                .orElse(null))),
         WAIT_AT_MOST,
         "the end of the workflow to be reported");
 

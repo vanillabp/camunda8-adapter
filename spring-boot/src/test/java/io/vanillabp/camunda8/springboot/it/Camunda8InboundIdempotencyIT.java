@@ -19,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.adapter.migration.processservice.DeliveryRecords;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -64,6 +65,11 @@ import io.vanillabp.integration.test.utils.delivery.TaskDeliveryLogReader.Delive
         "vanillabp.outbox.retention=P7D"
     })
 public class Camunda8InboundIdempotencyIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
 
   @Autowired
   private TaskDockerAggregateRepository repository;
@@ -139,7 +145,7 @@ public class Camunda8InboundIdempotencyIT extends SpringBootTestOnTheSharedClust
           .join();
 
       Await.until(
-          () -> invocations(aggregateId) == 1,
+          Asking.atMostEvery(ASK_EVERY, () -> invocations(aggregateId) == 1),
           Duration.ofSeconds(60),
           "the asynchronous task to be invoked once");
 
@@ -149,17 +155,17 @@ public class Camunda8InboundIdempotencyIT extends SpringBootTestOnTheSharedClust
       // written after the handler returned, and it becomes visible with the commit. Reading
       // it immediately is a race, and the test lost it on a CI runner
       Await.until(
-          () -> asyncTaskDeliveriesOf(aggregateId)
+          Asking.atMostEvery(ASK_EVERY, () -> asyncTaskDeliveriesOf(aggregateId)
               .stream()
-              .anyMatch(record -> "COMPLETION_PENDING".equals(record.outcome())),
+              .anyMatch(record -> "COMPLETION_PENDING".equals(record.outcome()))),
           Duration.ofSeconds(30),
           "the delivery of the asynchronous task to be recorded as pending completion");
 
       // wait out several lock windows. Each expiry hands the job out again
       Await.until(
-          () -> messagesOf(skippedDeliveries)
+          Asking.atMostEvery(ASK_EVERY, () -> messagesOf(skippedDeliveries)
               .stream()
-              .anyMatch(message -> message.contains("Skipping the repeated delivery")),
+              .anyMatch(message -> message.contains("Skipping the repeated delivery"))),
           Duration.ofSeconds(30),
           "the cluster to redeliver the dormant job");
 
@@ -208,10 +214,10 @@ public class Camunda8InboundIdempotencyIT extends SpringBootTestOnTheSharedClust
     // found at all is therefore already the assertion about the workflow id
     final var elements = new java.util.concurrent.atomic.AtomicReference<List<String>>(List.of());
     Await.until(
-        () -> {
+        Asking.atMostEvery(ASK_EVERY, () -> {
           elements.set(asyncTaskElementsOfWorkflow(processInstance.getProcessInstanceKey()));
           return !elements.get().isEmpty();
-        },
+        }),
         Duration.ofSeconds(60),
         "the delivery of the asynchronous task to be recorded under its process instance");
 

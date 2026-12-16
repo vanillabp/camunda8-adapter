@@ -21,6 +21,7 @@ import io.camunda.client.api.search.enums.ProcessInstanceState;
 import io.camunda.client.api.search.response.Incident;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -48,6 +49,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     classes = DockerTestApplication.class,
     properties = "spring.config.name=camunda8-it")
 public class Camunda8RetriesOfTheListenersVanillaBpWritesIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
 
   private static final Duration WAIT_AT_MOST = Duration.ofSeconds(90);
 
@@ -115,8 +121,8 @@ public class Camunda8RetriesOfTheListenersVanillaBpWritesIT extends SpringBootTe
     whatAnOperatorDoes(incident);
 
     Await.until(
-        () -> "COMPLETED".equals(transactionTemplate
-            .execute(status -> repository.findById(aggregateId).orElseThrow().getEndedAs())),
+        Asking.atMostEvery(ASK_EVERY, () -> "COMPLETED".equals(transactionTemplate
+            .execute(status -> repository.findById(aggregateId).orElseThrow().getEndedAs()))),
         WAIT_AT_MOST,
         "the end of the workflow to be reported once the operator gave the job a retry");
     awaitTheEndOf(incident.getProcessInstanceKey());
@@ -210,7 +216,7 @@ public class Camunda8RetriesOfTheListenersVanillaBpWritesIT extends SpringBootTe
       final long processInstanceKey) throws InterruptedException {
 
     Await.until(
-        () -> {
+        Asking.atMostEvery(ASK_EVERY, () -> {
           try {
             return client()
                 .newProcessInstanceGetRequest(processInstanceKey)
@@ -220,7 +226,7 @@ public class Camunda8RetriesOfTheListenersVanillaBpWritesIT extends SpringBootTe
           } catch (final RuntimeException notSearchableYet) {
             return false;
           }
-        },
+        }),
         WAIT_AT_MOST,
         "the workflow to complete once the operator gave the job a retry");
 

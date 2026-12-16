@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
+
 import javax.sql.DataSource;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -17,9 +19,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.processservice.Camunda8ProcessService;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.adapter.spi.WorkflowAwareness;
 import io.vanillabp.integration.adapter.spi.WorkflowScope;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.integration.test.utils.outbox.PhaseTwoOutboxReader;
 import io.vanillabp.spi.process.ProcessService;
@@ -50,6 +54,11 @@ import io.vanillabp.spi.process.ProcessService;
     classes = DockerTestApplication.class,
     properties = "spring.config.name=camunda8-it")
 public class Camunda8DeploymentAndStartIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
 
   /**
    * What a probe is asked about.
@@ -146,11 +155,14 @@ public class Camunda8DeploymentAndStartIT extends SpringBootTestOnTheSharedClust
 
     // after the commit, the phase-two outbox dispatches the create. Later the worker
     // activates the service task of the started instance, which carries the aggregateId
-    final var found = awaitAggregateId(expectedAggregateId, 20000);
-    assertTrue(found,
-        "expected a process instance with aggregateId '"
+    Await.until(
+        Asking.atMostEvery(ASK_EVERY,
+            () -> DockerWorkflowService.ACTIVATED_AGGREGATE_IDS.contains(expectedAggregateId)),
+        Duration.ofSeconds(20),
+        "a process instance with aggregateId '"
             + expectedAggregateId
-            + "' after commit, but the worker saw "
+            + "' after commit",
+        () -> "the worker saw "
             + DockerWorkflowService.ACTIVATED_AGGREGATE_IDS);
 
   }
@@ -202,21 +214,6 @@ public class Camunda8DeploymentAndStartIT extends SpringBootTestOnTheSharedClust
     assertEquals(
         WorkflowAwareness.UNKNOWN_TO_BPMS,
         camunda8ProcessService.awarenessOfWorkflowForRedispatch(SCOPE, AGGREGATE_PERSISTENCE, neverStartedAggregateId));
-
-  }
-
-  private boolean awaitAggregateId(
-      final String aggregateId,
-      final long timeoutMillis) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + timeoutMillis;
-    while (System.currentTimeMillis() < deadline) {
-      if (DockerWorkflowService.ACTIVATED_AGGREGATE_IDS.contains(aggregateId)) {
-        return true;
-      }
-      Thread.sleep(200);
-    }
-    return DockerWorkflowService.ACTIVATED_AGGREGATE_IDS.contains(aggregateId);
 
   }
 

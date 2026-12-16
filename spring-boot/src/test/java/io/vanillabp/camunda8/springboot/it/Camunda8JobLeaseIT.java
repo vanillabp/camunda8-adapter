@@ -23,6 +23,7 @@ import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.search.enums.JobState;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -88,6 +89,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     classes = DockerTestApplication.class,
     properties = "spring.config.name=camunda8-it")
 public class Camunda8JobLeaseIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
 
   /**
    * The job type of the slow task as the cluster knows it. This module avoids name clashes
@@ -161,7 +167,7 @@ public class Camunda8JobLeaseIT extends SpringBootTestOnTheSharedCluster {
     LeaseDockerWorkflowService.mayAnswer.countDown();
 
     Await.until(
-        () -> theRefusalOfJob(output, takenOver.getKey()),
+        Asking.atMostEvery(ASK_EVERY, () -> theRefusalOfJob(output, takenOver.getKey())),
         Duration.ofSeconds(60),
         "the adapter to be told that its answer to job "
             + takenOver.getKey()
@@ -186,7 +192,7 @@ public class Camunda8JobLeaseIT extends SpringBootTestOnTheSharedCluster {
         .join();
 
     Await.until(
-        () -> endedAsOf(aggregateId) != null,
+        Asking.atMostEvery(ASK_EVERY, () -> endedAsOf(aggregateId) != null),
         Duration.ofSeconds(120),
         "the workflow to end, which only the accepted answer carries it to");
 

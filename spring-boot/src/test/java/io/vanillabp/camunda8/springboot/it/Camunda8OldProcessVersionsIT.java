@@ -22,6 +22,7 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.enums.ProcessDefinitionState;
 import io.camunda.client.api.search.response.ProcessDefinition;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -45,6 +46,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 @TestOnTheSharedCluster.ItsTestsAreOneScenario
 public class Camunda8OldProcessVersionsIT extends TestOnTheSharedCluster {
 
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
+
   @Test
   @Order(1)
   @DisplayName("Version 1 is deployed and a workflow is started on it")
@@ -63,13 +69,12 @@ public class Camunda8OldProcessVersionsIT extends TestOnTheSharedCluster {
       // This wait is for the engine and for a worker, and a loaded build runner is slower
       // at both. The whole class took 20,0 seconds in the full run of 2026-10-01. So no
       // ordinary run comes near the number below
-      final var deadline = System.currentTimeMillis() + 180_000;
-      while (repository.findById(aggregate.getId()).orElseThrow().getServedBy() == null) {
-        if (System.currentTimeMillis() > deadline) {
-          throw new AssertionError("the workflow of version 1 did not run");
-        }
-        Thread.sleep(200);
-      }
+      Await.until(
+          Asking.atMostEvery(
+              Duration.ofMillis(200),
+              () -> repository.findById(aggregate.getId()).orElseThrow().getServedBy() != null),
+          Duration.ofSeconds(180),
+          "the workflow of version 1 to run");
     } finally {
       application.close();
     }
@@ -171,7 +176,7 @@ public class Camunda8OldProcessVersionsIT extends TestOnTheSharedCluster {
       // whatever the cluster already held. The minute is the extra time a loaded build
       // runner gets on top of that
       Await.until(
-          () -> versionsKnownToTheCluster(client) >= 2,
+          Asking.atMostEvery(ASK_EVERY, () -> versionsKnownToTheCluster(client) >= 2),
           Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN),
           "the query API to learn both versions of 'OldProcessVersionsProcess'");
     }
@@ -241,7 +246,7 @@ public class Camunda8OldProcessVersionsIT extends TestOnTheSharedCluster {
           .join();
 
       Await.until(
-          () -> activeDefinitionsOfTheTestsProcess(client) <= 1,
+          Asking.atMostEvery(ASK_EVERY, () -> activeDefinitionsOfTheTestsProcess(client) <= 1),
           Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN),
           "the query API to stop answering with the deleted version 1");
     }

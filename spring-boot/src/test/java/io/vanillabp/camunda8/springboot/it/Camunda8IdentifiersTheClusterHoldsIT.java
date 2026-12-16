@@ -3,6 +3,7 @@ package io.vanillabp.camunda8.springboot.it;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
+import java.time.Duration;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -12,6 +13,8 @@ import org.springframework.context.ConfigurableApplicationContext;
 
 import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -39,6 +42,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 @ExtendWith(SuppressOutputExtension.class)
 @SuppressOutputExtension.SuppressBackgroundOutput
 public class Camunda8IdentifiersTheClusterHoldsIT extends TestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
 
   /**
    * What another application deployed under the process id which this test's workflow module
@@ -107,14 +115,10 @@ public class Camunda8IdentifiersTheClusterHoldsIT extends TestOnTheSharedCluster
           .send()
           .join();
 
-      final var deadline = System.currentTimeMillis() + 240_000;
-      while (!theClusterAnswersWithTheOtherDefinition(client)) {
-        if (System.currentTimeMillis() > deadline) {
-          throw new AssertionError(
-              "the query API never answered with the other application's 'NameClashProcess'");
-        }
-        Thread.sleep(500);
-      }
+      Await.until(
+          Asking.atMostEvery(ASK_EVERY, () -> theClusterAnswersWithTheOtherDefinition(client)),
+          Duration.ofSeconds(240),
+          "the query API to answer with the other application's 'NameClashProcess'");
     }
 
   }

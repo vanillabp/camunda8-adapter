@@ -13,6 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -39,6 +40,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     classes = DockerTestApplication.class,
     properties = "spring.config.name=camunda8-it")
 public class Camunda8EventSubprocessIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
 
   /**
    * The workflow instance is created after the commit (phase two). The event subprocess waits two
@@ -70,11 +76,11 @@ public class Camunda8EventSubprocessIT extends SpringBootTestOnTheSharedCluster 
     assertNotNull(aggregateId);
 
     Await.until(
-        () -> "recordTakeOver".equals(
+        Asking.atMostEvery(ASK_EVERY, () -> "recordTakeOver".equals(
             repository
                 .findById(aggregateId)
                 .map(EventSubprocessDockerAggregate::getProcessedBy)
-                .orElse(null)),
+                .orElse(null))),
         WAIT_AT_MOST,
         "the event subprocess to take the workflow over");
 
@@ -93,11 +99,11 @@ public class Camunda8EventSubprocessIT extends SpringBootTestOnTheSharedCluster 
     transactionTemplate.executeWithoutResult(status -> messageWorkflowService
         .correlate(messageRepository.findById(aggregateId).orElseThrow(), "C8NoteAdded"));
     Await.until(
-        () -> "note;".equals(
+        Asking.atMostEvery(ASK_EVERY, () -> "note;".equals(
             messageRepository
                 .findById(aggregateId)
                 .map(MessageEventSubprocessDockerAggregate::getNotes)
-                .orElse(null)),
+                .orElse(null))),
         WAIT_AT_MOST,
         "the message to start the event subprocess which does not interrupt the workflow");
 
@@ -105,11 +111,11 @@ public class Camunda8EventSubprocessIT extends SpringBootTestOnTheSharedCluster 
     transactionTemplate.executeWithoutResult(status -> messageWorkflowService
         .correlate(messageRepository.findById(aggregateId).orElseThrow(), "C8TakeOver"));
     Await.until(
-        () -> "recordMessageTakeOver".equals(
+        Asking.atMostEvery(ASK_EVERY, () -> "recordMessageTakeOver".equals(
             messageRepository
                 .findById(aggregateId)
                 .map(MessageEventSubprocessDockerAggregate::getTakenOverBy)
-                .orElse(null)),
+                .orElse(null))),
         WAIT_AT_MOST,
         "the message to start the event subprocess which takes the workflow over");
     assertEquals(

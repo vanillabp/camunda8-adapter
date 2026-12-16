@@ -14,6 +14,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -47,6 +48,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 public class Camunda8ProcessVersionIT extends SpringBootTestOnTheSharedCluster {
 
   /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
+
+  /**
    * Long on purpose. The cluster exports to Elasticsearch before the query API can answer, and that
    * pipeline is the slowest part of the test.
    */
@@ -78,11 +84,11 @@ public class Camunda8ProcessVersionIT extends SpringBootTestOnTheSharedCluster {
       final String description) throws InterruptedException {
 
     Await.until(
-        () -> expected.equals(
+        Asking.atMostEvery(ASK_EVERY, () -> expected.equals(
             repository
                 .findById(aggregateId)
                 .map(VersionedDockerAggregate::getServedBy)
-                .orElse(null)),
+                .orElse(null))),
         WAIT_AT_MOST,
         description);
 
@@ -107,14 +113,14 @@ public class Camunda8ProcessVersionIT extends SpringBootTestOnTheSharedCluster {
     // an exporter feeds the query API, so the tagged version arrives there a moment later.
     // And a job of a version which no method serves would use up its retries
     Await.until(
-        () -> client()
+        Asking.atMostEvery(ASK_EVERY, () -> client()
             .newProcessDefinitionSearchRequest()
             .filter(filter -> filter.processDefinitionId("test-app__VersionedProcess"))
             .send()
             .join()
             .items()
             .stream()
-            .anyMatch(definition -> "release-2".equals(definition.getVersionTag())),
+            .anyMatch(definition -> "release-2".equals(definition.getVersionTag()))),
         WAIT_AT_MOST,
         "the query API to know the tagged version");
 

@@ -23,6 +23,7 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.response.Incident;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -53,6 +54,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     classes = ParamTypesTestApplication.class,
     properties = "spring.config.name=camunda8-param-types-it")
 public class Camunda8ParamTypesIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
 
   /**
    * The branches whose handler is entered. Here the element id of a branch, its task
@@ -95,7 +101,7 @@ public class Camunda8ParamTypesIT extends SpringBootTestOnTheSharedCluster {
     // incident which follows is read from secondary storage, and the exporter fills that
     // storage a moment later
     Await.until(
-        this::everyBranchSettled,
+        Asking.atMostEvery(ASK_EVERY, this::everyBranchSettled),
         Duration.ofSeconds(180),
         "every branch to settle",
         this::whatIsStillMissing);

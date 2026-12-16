@@ -15,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.wiring.Camunda8CancelListeners;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -51,6 +52,11 @@ import io.vanillabp.spi.service.WorkflowEnd;
 public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster {
 
   /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
+
+  /**
    * Whether the release line of this build reports the cancelation of an instance at all. It
    * is read before the container of this class starts. So a line without the construct pays
    * nothing for a test which could not pass.
@@ -84,7 +90,7 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
     CanceledDockerWorkflowService.ENDED_AS.remove(String.valueOf(aggregateId));
 
     Await.until(
-        () -> openTaskOf(aggregateId) != null,
+        Asking.atMostEvery(ASK_EVERY, () -> openTaskOf(aggregateId) != null),
         Duration.ofSeconds(60),
         "the instance to reach its asynchronous task");
 
@@ -100,7 +106,7 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
     // the transaction of the delivery, so it is visible before that transaction committed.
     // At that moment a reader of the database would still see the aggregate as it was
     Await.until(
-        () -> endedAsOf(aggregateId) != null,
+        Asking.atMostEvery(ASK_EVERY, () -> endedAsOf(aggregateId) != null),
         Duration.ofSeconds(60),
         "the application to have stored the end of the workflow");
 
@@ -151,7 +157,7 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
 
     final var instanceKey = new AtomicLong(0L);
     Await.until(
-        () -> {
+        Asking.atMostEvery(ASK_EVERY, () -> {
           final var jobs = clientFactoryRegistry
               .getFactory("c8")
               .getClient()
@@ -165,7 +171,7 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
           }
           instanceKey.set(jobs.getFirst().getProcessInstanceKey());
           return Boolean.TRUE;
-        },
+        }),
         Duration.ofSeconds(60),
         "the search to report the job the application holds open");
     return instanceKey.get();

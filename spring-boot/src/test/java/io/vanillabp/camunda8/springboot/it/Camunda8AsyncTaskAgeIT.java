@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.wiring.Camunda8JobHandler;
 import io.vanillabp.integration.adapter.migration.processservice.DeliveryRecords;
 import io.vanillabp.integration.test.utils.Await;
@@ -48,6 +49,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
         "vanillabp.delivery.max-task-age=PT1S", "vanillabp.adapters.c8.async-task-max-age-action=incident"
     })
 public class Camunda8AsyncTaskAgeIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
 
   @Autowired
   private TaskDockerAggregateRepository repository;
@@ -97,14 +103,14 @@ public class Camunda8AsyncTaskAgeIT extends SpringBootTestOnTheSharedCluster {
           .join();
 
       Await.until(
-          () -> invocations(aggregateId) == 1,
+          Asking.atMostEvery(ASK_EVERY, () -> invocations(aggregateId) == 1),
           Duration.ofSeconds(60),
           "the asynchronous task to be invoked once");
 
       Await.until(
-          () -> messagesOf(adapterMessages)
+          Asking.atMostEvery(ASK_EVERY, () -> messagesOf(adapterMessages)
               .stream()
-              .anyMatch(message -> message.contains("waiting for its asynchronous completion")),
+              .anyMatch(message -> message.contains("waiting for its asynchronous completion"))),
           Duration.ofSeconds(60),
           "the adapter to fail the job of the overdue task");
 

@@ -27,6 +27,7 @@ import io.camunda.client.api.search.enums.ProcessInstanceState;
 import io.camunda.client.api.search.response.Variable;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.integration.spi.TaskDelivery;
 import io.vanillabp.integration.spi.TaskDeliveryLog;
@@ -48,6 +49,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     classes = DockerTestApplication.class,
     properties = "spring.config.name=camunda8-it")
 public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
 
   /**
    * Long on purpose. This cluster exports to Elasticsearch before the query API can answer, and
@@ -198,13 +204,14 @@ public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster
         .send()
         .join();
     Await.until(
-        () -> {
+        Asking.atMostEvery(ASK_EVERY, () -> {
           final var taskIds = PushDockerWorkflowService.USER_TASK_IDS.get(aggregateId);
           return (taskIds != null) && (taskIds.split(",").length == userTasks);
-        },
+        }),
         WAIT_AT_MOST,
         "the application to be told about every user task");
-    Await.until(() -> processInstanceKeyOf(bpmnProcessId, aggregateId) != null, WAIT_AT_MOST,
+    Await.until(Asking.atMostEvery(ASK_EVERY, () -> processInstanceKeyOf(bpmnProcessId, aggregateId) != null),
+        WAIT_AT_MOST,
         "the query API to know the instance");
     return new long[]{
         aggregateId, processInstanceKeyOf(bpmnProcessId, aggregateId)
@@ -226,9 +233,9 @@ public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster
             status -> workflowService.pushInto(aggregateId, "pushed-into-the-user-task", userTaskKey));
 
     Await.until(
-        () -> notesOf(processInstanceKey)
+        Asking.atMostEvery(ASK_EVERY, () -> notesOf(processInstanceKey)
             .stream()
-            .anyMatch(variable -> variable.getValue().contains("pushed-into-the-user-task")),
+            .anyMatch(variable -> variable.getValue().contains("pushed-into-the-user-task"))),
         WAIT_AT_MOST,
         "the pushed value to arrive at the cluster");
     final var pushed = notesOf(processInstanceKey)
@@ -257,9 +264,9 @@ public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster
             status -> workflowService.pushInto(aggregateId, "pushed-into-one-iteration", userTaskKey));
 
     Await.until(
-        () -> notesOf(processInstanceKey)
+        Asking.atMostEvery(ASK_EVERY, () -> notesOf(processInstanceKey)
             .stream()
-            .anyMatch(variable -> variable.getValue().contains("pushed-into-one-iteration")),
+            .anyMatch(variable -> variable.getValue().contains("pushed-into-one-iteration"))),
         WAIT_AT_MOST,
         "the pushed value to arrive at the cluster");
     final var notes = notesOf(processInstanceKey);
@@ -304,11 +311,11 @@ public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster
       // write by key. Nothing has to be searched, so the push is done while the exporter
       // still stands
       Await.until(
-          () -> output
+          Asking.atMostEvery(ASK_EVERY, () -> output
               .getAll()
               .contains(
                   "pushed the changed aggregate '%s' into element instance '%s' (task '%s')"
-                      .formatted(aggregateId, processInstanceKey, userTaskKey)),
+                      .formatted(aggregateId, processInstanceKey, userTaskKey))),
           WAIT_AT_MOST,
           "the push to be written while the exporter stands still");
     } finally {
@@ -316,9 +323,9 @@ public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster
     }
 
     Await.until(
-        () -> notesOf(processInstanceKey)
+        Asking.atMostEvery(ASK_EVERY, () -> notesOf(processInstanceKey)
             .stream()
-            .anyMatch(variable -> variable.getValue().contains("pushed-without-a-read-model")),
+            .anyMatch(variable -> variable.getValue().contains("pushed-without-a-read-model"))),
         WAIT_AT_MOST,
         "the pushed value to be reported once the exporter caught up");
 
@@ -357,9 +364,10 @@ public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster
         .execute(status -> workflowService.startWorkflow().getId());
     assertNotNull(aggregateId);
 
-    Await.until(() -> taskIdsOf(aggregateId) != null, WAIT_AT_MOST, "the workflow to park at its asynchronous task");
+    Await.until(Asking.atMostEvery(ASK_EVERY, () -> taskIdsOf(aggregateId) != null), WAIT_AT_MOST,
+        "the workflow to park at its asynchronous task");
     Await.until(
-        () -> processInstanceKeyOf(THE_PUSH_PROCESS, aggregateId) != null,
+        Asking.atMostEvery(ASK_EVERY, () -> processInstanceKeyOf(THE_PUSH_PROCESS, aggregateId) != null),
         WAIT_AT_MOST,
         "the query API to know the instance");
     final var processInstanceKey = processInstanceKeyOf(THE_PUSH_PROCESS, aggregateId);
@@ -368,9 +376,9 @@ public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster
         .executeWithoutResult(status -> workflowService.pushGlobally(aggregateId, "pushed-globally"));
 
     Await.until(
-        () -> notesOf(processInstanceKey)
+        Asking.atMostEvery(ASK_EVERY, () -> notesOf(processInstanceKey)
             .stream()
-            .anyMatch(variable -> variable.getValue().contains("pushed-globally")),
+            .anyMatch(variable -> variable.getValue().contains("pushed-globally"))),
         WAIT_AT_MOST,
         "the pushed value to arrive at the cluster");
 
@@ -400,9 +408,10 @@ public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster
         .variables(Map.of("id", String.valueOf(aggregateId), "note", "before"))
         .send()
         .join();
-    Await.until(() -> taskIdsOf(aggregateId) != null, WAIT_AT_MOST, "the workflow to park at its asynchronous task");
+    Await.until(Asking.atMostEvery(ASK_EVERY, () -> taskIdsOf(aggregateId) != null), WAIT_AT_MOST,
+        "the workflow to park at its asynchronous task");
     Await.until(
-        () -> processInstanceKeyOf(THE_PUSH_PROCESS, aggregateId) != null,
+        Asking.atMostEvery(ASK_EVERY, () -> processInstanceKeyOf(THE_PUSH_PROCESS, aggregateId) != null),
         WAIT_AT_MOST,
         "the query API to know the instance");
     final var processInstanceKey = processInstanceKeyOf(THE_PUSH_PROCESS, aggregateId);
@@ -414,7 +423,7 @@ public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster
 
     transactionTemplate
         .executeWithoutResult(status -> workflowService.pushGlobally(aggregateId, "first-push"));
-    Await.until(() -> startRowOf(aggregateId).isPresent(), WAIT_AT_MOST,
+    Await.until(Asking.atMostEvery(ASK_EVERY, () -> startRowOf(aggregateId).isPresent()), WAIT_AT_MOST,
         "the core to write down the workflow the push found");
     final var startRow = startRowOf(aggregateId).orElseThrow();
     assertEquals("c8", startRow.adapterId(), "the row has to name the adapter which found the workflow");
@@ -427,9 +436,9 @@ public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster
     transactionTemplate
         .executeWithoutResult(status -> workflowService.pushGlobally(aggregateId, "second-push"));
     Await.until(
-        () -> notesOf(processInstanceKey)
+        Asking.atMostEvery(ASK_EVERY, () -> notesOf(processInstanceKey)
             .stream()
-            .anyMatch(variable -> variable.getValue().contains("second-push")),
+            .anyMatch(variable -> variable.getValue().contains("second-push"))),
         WAIT_AT_MOST,
         "the second push to arrive at the cluster");
     assertEquals(
@@ -471,16 +480,16 @@ public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster
         .join();
 
     Await.until(
-        () -> {
+        Asking.atMostEvery(ASK_EVERY, () -> {
           final var taskIds = taskIdsOf(aggregateId);
           return (taskIds != null) && (taskIds.split(",").length == 2);
-        },
+        }),
         WAIT_AT_MOST,
         "both iterations of the multi-instance subprocess to park");
 
     final var taskIds = taskIdsOf(aggregateId).split(",");
     Await.until(
-        () -> processInstanceKeyOf(THE_MULTI_INSTANCE_PUSH_PROCESS, aggregateId) != null,
+        Asking.atMostEvery(ASK_EVERY, () -> processInstanceKeyOf(THE_MULTI_INSTANCE_PUSH_PROCESS, aggregateId) != null),
         WAIT_AT_MOST,
         "the query API to know the instance");
     final var processInstanceKey = processInstanceKeyOf(THE_MULTI_INSTANCE_PUSH_PROCESS, aggregateId);
@@ -489,9 +498,9 @@ public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster
         .executeWithoutResult(status -> workflowService.pushInto(aggregateId, "pushed-locally", taskIds[0]));
 
     Await.until(
-        () -> notesOf(processInstanceKey)
+        Asking.atMostEvery(ASK_EVERY, () -> notesOf(processInstanceKey)
             .stream()
-            .anyMatch(variable -> variable.getValue().contains("pushed-locally")),
+            .anyMatch(variable -> variable.getValue().contains("pushed-locally"))),
         WAIT_AT_MOST,
         "the pushed value to arrive at the cluster");
 
@@ -533,14 +542,15 @@ public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster
         .send()
         .join();
     Await.until(
-        () -> processInstanceKeyOf(THE_PUSH_AFTER_TIMER_PROCESS, aggregateId) != null,
+        Asking.atMostEvery(ASK_EVERY, () -> processInstanceKeyOf(THE_PUSH_AFTER_TIMER_PROCESS, aggregateId) != null),
         WAIT_AT_MOST,
         "the query API to know the instance");
     final var processInstanceKey = processInstanceKeyOf(THE_PUSH_AFTER_TIMER_PROCESS, aggregateId);
 
     exporting("pause");
     try {
-      Await.until(() -> taskIdsOf(aggregateId) != null, WAIT_AT_MOST, "the task behind the timer to park");
+      Await.until(Asking.atMostEvery(ASK_EVERY, () -> taskIdsOf(aggregateId) != null), WAIT_AT_MOST,
+          "the task behind the timer to park");
       final var taskId = taskIdsOf(aggregateId);
       assertTrue(
           client()
@@ -564,9 +574,9 @@ public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster
     }
 
     Await.until(
-        () -> notesOf(processInstanceKey)
+        Asking.atMostEvery(ASK_EVERY, () -> notesOf(processInstanceKey)
             .stream()
-            .anyMatch(variable -> variable.getValue().contains("pushed-while-the-exporter-stands")),
+            .anyMatch(variable -> variable.getValue().contains("pushed-while-the-exporter-stands"))),
         WAIT_AT_MOST,
         "the pushed value to arrive at the cluster once the exporter caught up");
     final var pushed = notesOf(processInstanceKey)

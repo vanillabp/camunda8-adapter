@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Map;
 
@@ -28,7 +29,9 @@ import org.springframework.context.ConfigurableApplicationContext;
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.enums.ProcessInstanceState;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.wiring.Camunda8TaskWiring;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -61,6 +64,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @TestOnTheSharedCluster.ItsTestsAreOneScenario
 public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
 
   /**
    * The process under the id by which the CLUSTER knows it. This module runs with
@@ -105,13 +113,10 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
       workflowOnTheOldShape = instance.getProcessInstanceKey();
       record("the earlier deployment: version %d, workflow %d".formatted(version, instance.getProcessInstanceKey()));
 
-      final var deadline = System.currentTimeMillis() + THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN;
-      while (jobsOfTheOldShape(client) == 0) {
-        if (System.currentTimeMillis() > deadline) {
-          throw new AssertionError("the job of the old shape never reached the search");
-        }
-        Thread.sleep(500);
-      }
+      Await.until(
+          Asking.atMostEvery(ASK_EVERY, () -> jobsOfTheOldShape(client) > 0),
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN),
+          "the job of the old shape to reach the search");
 
       // the same tag with a job type of its own, under a process id of its own: which job type
       // does the cluster create?
@@ -483,29 +488,25 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
       // search, so the workflow has to be in that index before the application starts. The
       // job index is a different one, and it can be ahead of the index of process instances
       final var definitionKey = deployed.getProcesses().getFirst().getProcessDefinitionKey();
-      final var deadline = System.currentTimeMillis() + THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN;
-      while ((client
-          .newProcessInstanceSearchRequest()
-          .filter(filter -> filter
-              .processInstanceKey(instance.getProcessInstanceKey())
-              .processDefinitionKey(definitionKey)
-              .state(ProcessInstanceState.ACTIVE))
-          .send()
-          .join()
-          .items()
-          .isEmpty()) || client
-              .newJobSearchRequest()
-              .filter(filter -> filter.processInstanceKey(instance.getProcessInstanceKey()))
+      Await.until(
+          Asking.atMostEvery(ASK_EVERY, () -> !client
+              .newProcessInstanceSearchRequest()
+              .filter(filter -> filter
+                  .processInstanceKey(instance.getProcessInstanceKey())
+                  .processDefinitionKey(definitionKey)
+                  .state(ProcessInstanceState.ACTIVE))
               .send()
               .join()
               .items()
-              .isEmpty()) {
-        if (System.currentTimeMillis() > deadline) {
-          throw new AssertionError("the workflow on the old shape with a job type, or its job, never reached the "
-              + "search");
-        }
-        Thread.sleep(500);
-      }
+              .isEmpty() && !client
+                  .newJobSearchRequest()
+                  .filter(filter -> filter.processInstanceKey(instance.getProcessInstanceKey()))
+                  .send()
+                  .join()
+                  .items()
+                  .isEmpty()),
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN),
+          "the workflow on the old shape with a job type, and its job, to reach the search");
     }
 
     final var before = output.getAll().length();

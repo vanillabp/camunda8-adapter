@@ -18,6 +18,7 @@ import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.spi.TaskDeliveryLog;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -65,6 +66,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 public class Camunda8TheKindOfATaskIT extends SpringBootTestOnTheSharedCluster {
 
   /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
+
+  /**
    * The workflow module under which these models are deployed. It is part of the question
    * which the election asks the log.
    */
@@ -106,7 +112,7 @@ public class Camunda8TheKindOfATaskIT extends SpringBootTestOnTheSharedCluster {
     // record of a task which the application still holds
     final var taskAggregateId = seedAndStart("AsyncProcess");
     Await.until(
-        () -> taskIdOf(taskAggregateId) != null,
+        Asking.atMostEvery(ASK_EVERY, () -> taskIdOf(taskAggregateId) != null),
         Duration.ofSeconds(60),
         "the asynchronous task to report its job key");
     parkedTasks.add(new ParkedTask(taskAggregateId, taskIdOf(taskAggregateId), false));
@@ -119,7 +125,7 @@ public class Camunda8TheKindOfATaskIT extends SpringBootTestOnTheSharedCluster {
     // the handler with the USER-TASK key, which is a key of the other namespace
     final var userTaskAggregateId = seedAndStart("UserTaskProcess");
     Await.until(
-        () -> taskIdOf(userTaskAggregateId) != null,
+        Asking.atMostEvery(ASK_EVERY, () -> taskIdOf(userTaskAggregateId) != null),
         Duration.ofSeconds(60),
         "the creating listener of the user task to report its user-task key");
     parkedTasks.add(new ParkedTask(userTaskAggregateId, taskIdOf(userTaskAggregateId), true));
@@ -155,9 +161,9 @@ public class Camunda8TheKindOfATaskIT extends SpringBootTestOnTheSharedCluster {
     // transaction committed. A class which ends before that leaves the task open
     for (final var task : parkedTasks) {
       Await.until(
-          () -> task.itIsAUserTask()
+          Asking.atMostEvery(ASK_EVERY, () -> task.itIsAUserTask()
               ? theClusterNoLongerKnowsTheUserTask(task.taskId())
-              : theClusterNoLongerKnowsTheJob(task.taskId()),
+              : theClusterNoLongerKnowsTheJob(task.taskId())),
           Duration.ofSeconds(60),
           "the cluster to forget task "
               + task.taskId());

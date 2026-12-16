@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.deployment.Camunda8ProcessVersions;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -37,6 +40,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 @ExtendWith(SuppressOutputExtension.class)
 @SuppressOutputExtension.SuppressBackgroundOutput
 public class Camunda8VersionsBeyondOnePageIT extends TestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
 
   /**
    * The process which this class deploys. Nothing else in this module uses this name,
@@ -122,17 +130,12 @@ public class Camunda8VersionsBeyondOnePageIT extends TestOnTheSharedCluster {
       // the test waits for the TOTAL which the cluster reports, not for what the adapter
       // reads. So a run against an adapter which stops at one page fails on the answer, and
       // does not wait out this window
-      final var deadline = System.currentTimeMillis() + THE_EXPORTER_CATCHES_UP_WITHIN;
-      while (howManyVersionsTheClusterReports(client) < VERSIONS) {
-        if (System.currentTimeMillis() > deadline) {
-          throw new AssertionError(
-              "the cluster reported %d of the %d deployed versions before this gave up"
-                  .formatted(
-                      Integer.valueOf(howManyVersionsTheClusterReports(client)),
-                      Integer.valueOf(VERSIONS)));
-        }
-        Thread.sleep(500);
-      }
+      Await.until(
+          Asking.atMostEvery(ASK_EVERY, () -> howManyVersionsTheClusterReports(client) >= VERSIONS),
+          Duration.ofMillis(THE_EXPORTER_CATCHES_UP_WITHIN),
+          "the cluster to report all %d deployed versions".formatted(Integer.valueOf(VERSIONS)),
+          () -> "the cluster reported %d of them"
+              .formatted(Integer.valueOf(howManyVersionsTheClusterReports(client))));
       final var held = versions.versionsHeldUnder("paging-module", PROCESS);
 
       assertEquals(VERSIONS, held.size(), () -> "every version the cluster holds, but got "

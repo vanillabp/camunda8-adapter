@@ -22,6 +22,7 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.response.Variable;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.integration.spi.TaskDelivery;
 import io.vanillabp.integration.spi.TaskDeliveryLog;
@@ -49,6 +50,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     classes = DockerTestApplication.class,
     properties = "spring.config.name=camunda8-it")
 public class Camunda8AnOperationWithoutTheReadModelIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
 
   /**
    * Generous on purpose: a cold cluster needs a while for its first jobs.
@@ -119,7 +125,8 @@ public class Camunda8AnOperationWithoutTheReadModelIT extends SpringBootTestOnTh
               .formatted(phaseOneOfTheCorrelation));
       // the message moves the workflow on to its next task. The engine hands out that task
       // without any read model
-      Await.until(() -> taskIdOf(aggregateId) != null, WAIT_AT_MOST, "the correlated message to move the workflow on");
+      Await.until(Asking.atMostEvery(ASK_EVERY, () -> taskIdOf(aggregateId) != null), WAIT_AT_MOST,
+          "the correlated message to move the workflow on");
 
       forgetTheHintAbout(aggregateId);
       final var phaseOneOfThePush = timed(
@@ -130,11 +137,11 @@ public class Camunda8AnOperationWithoutTheReadModelIT extends SpringBootTestOnTh
           "phase one of the push took %s, so it waited for the read model instead of asking the engine"
               .formatted(phaseOneOfThePush));
       Await.until(
-          () -> output
+          Asking.atMostEvery(ASK_EVERY, () -> output
               .getAllOfThisTest()
               .contains(
                   "pushed the changed aggregate '%s' into process instance '%s'"
-                      .formatted(aggregateId, started.workflowId())),
+                      .formatted(aggregateId, started.workflowId()))),
           WAIT_AT_MOST,
           "the push to be written into the instance the start row names");
     } finally {
@@ -143,9 +150,9 @@ public class Camunda8AnOperationWithoutTheReadModelIT extends SpringBootTestOnTh
 
     final var processInstanceKey = Long.parseLong(started.workflowId());
     Await.until(
-        () -> notesOf(processInstanceKey)
+        Asking.atMostEvery(ASK_EVERY, () -> notesOf(processInstanceKey)
             .stream()
-            .anyMatch(variable -> variable.getValue().contains("pushed-unseen")),
+            .anyMatch(variable -> variable.getValue().contains("pushed-unseen"))),
         WAIT_AT_MOST,
         "the read model to report the pushed value once the exporter caught up");
     final var notes = notesOf(processInstanceKey);
@@ -169,7 +176,7 @@ public class Camunda8AnOperationWithoutTheReadModelIT extends SpringBootTestOnTh
       final Long aggregateId) throws InterruptedException {
 
     Await.until(
-        () -> startRowOf(aggregateId) != null,
+        Asking.atMostEvery(ASK_EVERY, () -> startRowOf(aggregateId) != null),
         WAIT_AT_MOST,
         "the start of the workflow of aggregate '%s' to be recorded".formatted(aggregateId));
     final var started = startRowOf(aggregateId);

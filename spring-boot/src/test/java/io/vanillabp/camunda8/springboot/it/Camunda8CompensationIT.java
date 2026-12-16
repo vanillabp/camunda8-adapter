@@ -17,6 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -45,6 +46,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     properties = "spring.config.name=camunda8-it")
 public class Camunda8CompensationIT extends SpringBootTestOnTheSharedCluster {
 
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(250);
+
   private static final Duration WAIT_AT_MOST = Duration.ofSeconds(120);
 
   private static final Set<String> BOTH_HANDLERS = Set.of(CANCEL_BOOKING, REFUND_PAYMENT);
@@ -67,10 +73,10 @@ public class Camunda8CompensationIT extends SpringBootTestOnTheSharedCluster {
 
     // the task after the throw event is activated only when both handlers completed
     Await.until(
-        () -> repository
+        Asking.atMostEvery(ASK_EVERY, () -> repository
             .findById(aggregateId)
             .map(CompensationDockerAggregate::getReported)
-            .isPresent(),
+            .isPresent()),
         WAIT_AT_MOST,
         "the workflow to have passed the compensation throw event");
     return aggregateId;

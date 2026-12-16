@@ -28,6 +28,7 @@ import org.testcontainers.containers.GenericContainer;
 import io.quarkus.test.QuarkusProdModeTest;
 import io.restassured.RestAssured;
 import io.restassured.specification.RequestSpecification;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.OneFreePortPerJvm;
@@ -94,6 +95,11 @@ public class Camunda8WorkflowLifecycleTest {
    * nothing in a green run, where no wait ever gets that long.
    */
   private static final long PROGRESS_INTERVAL_MS = 15_000;
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(250);
 
   /**
    * What the query API needs on top. An exporter fills it. So everything read through it
@@ -234,8 +240,9 @@ public class Camunda8WorkflowLifecycleTest {
   }
 
   /**
-   * Waits for a condition, says every quarter minute what it is still missing, and, if the
-   * condition never becomes true, says what it saw at the end.
+   * Waits for a condition, says every {@link #PROGRESS_INTERVAL_MS} what it is still missing,
+   * and, if the condition never becomes true, says what it saw at the end. It asks the
+   * condition at most every {@link #ASK_EVERY}, the interval its wait loop had before.
    * <p>
    * A timeout in a runner is hard to read if its message only holds its own description. The
    * run is gone, and "the notification never came" leaves every explanation open. So a caller
@@ -254,11 +261,12 @@ public class Camunda8WorkflowLifecycleTest {
       final String description,
       final Supplier<String> whatWasSeen) {
 
+    final var asked = Asking.atMostEvery(ASK_EVERY, condition);
     final var startedAt = System.currentTimeMillis();
     final var nextProgressAt = new AtomicLong(startedAt + PROGRESS_INTERVAL_MS);
     Await.until(
         () -> {
-          if (condition.getAsBoolean()) {
+          if (asked.getAsBoolean()) {
             return true;
           }
           final var now = System.currentTimeMillis();
@@ -275,7 +283,7 @@ public class Camunda8WorkflowLifecycleTest {
         description,
         whatWasSeen == null
             ? null
-            : () -> whatWasSeenOrWhyNot(whatWasSeen));
+            : () -> whatWasSeenSafely(whatWasSeen));
 
   }
 
@@ -292,7 +300,7 @@ public class Camunda8WorkflowLifecycleTest {
   }
 
   /**
-   * What a progress line and the timeout append to their message, or nothing.
+   * What a progress line appends to its message, or nothing.
    * <p>
    * Reading the state can run into the same trouble as the wait. A diagnosis which fails must
    * not replace the timeout it was written to explain. An assertion is caught along with the
@@ -307,14 +315,24 @@ public class Camunda8WorkflowLifecycleTest {
     if (whatWasSeen == null) {
       return "";
     }
+    return ", having seen "
+        + whatWasSeenSafely(whatWasSeen);
+
+  }
+
+  /**
+   * What the supplier says about the state, or why it could not say it.
+   *
+   * @param whatWasSeen The state at the moment
+   * @return The state in words, without a prefix, for the message of the timeout
+   */
+  private static String whatWasSeenSafely(
+      final Supplier<String> whatWasSeen) {
+
     try {
-      final var seen = whatWasSeen.get();
-      return seen == null
-          ? ""
-          : ", having seen "
-              + seen;
+      return String.valueOf(whatWasSeen.get());
     } catch (final Exception | AssertionError e) {
-      return ", and what it saw could not be read either: "
+      return "nothing, because it could not be read: "
           + e;
     }
 

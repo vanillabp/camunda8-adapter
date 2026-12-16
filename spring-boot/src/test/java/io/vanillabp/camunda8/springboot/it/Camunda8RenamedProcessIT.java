@@ -21,6 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -77,6 +78,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 public class Camunda8RenamedProcessIT extends TestOnTheSharedCluster {
 
   /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
+
+  /**
    * How long a wait for the cluster and the job workers lasts. It is long on purpose. In a full
    * build this class shares its machine with everything else the module runs. A deadline close to
    * what a quiet machine needs fails while nothing is wrong.
@@ -106,7 +112,7 @@ public class Camunda8RenamedProcessIT extends TestOnTheSharedCluster {
       // the first task ran, so the workflow is on its way and reached the message it waits
       // for. It stands there while the application is upgraded
       Await.until(
-          () -> repository.findById(orderId).orElseThrow().getStartedBy() != null,
+          Asking.atMostEvery(ASK_EVERY, () -> repository.findById(orderId).orElseThrow().getStartedBy() != null),
           WAIT_AT_MOST,
           "the workflow of the old process id to reach its first task");
       assertEquals(
@@ -158,7 +164,7 @@ public class Camunda8RenamedProcessIT extends TestOnTheSharedCluster {
           .executeWithoutResult(status -> workflowService.continueWorkflow(orderId));
 
       Await.until(
-          () -> repository.findById(orderId).orElseThrow().getFinishedBy() != null,
+          Asking.atMostEvery(ASK_EVERY, () -> repository.findById(orderId).orElseThrow().getFinishedBy() != null),
           WAIT_AT_MOST,
           "the workflow started under the old process id to reach its last task");
       assertEquals(

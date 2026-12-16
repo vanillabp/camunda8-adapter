@@ -15,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.service.TaskEvent;
@@ -69,6 +70,11 @@ import io.vanillabp.spi.service.TaskEvent;
     })
 public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
 
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
+
   @Autowired
   private UserTaskProbeDockerWorkflowService workflowService;
 
@@ -90,9 +96,10 @@ public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
     assertNotNull(aggregateId);
 
     Await.until(
-        () -> (whatHappenedTo(aggregateId, "theServedUserTask") != null) && (whatHappenedTo(aggregateId,
-            "thePlainUserTask") != null) && (whatHappenedTo(aggregateId,
-                "theForeignUserTask") != null) && (whatHappenedTo(aggregateId, "keepTheWorkflowAwake") != null),
+        Asking.atMostEvery(ASK_EVERY,
+            () -> (whatHappenedTo(aggregateId, "theServedUserTask") != null) && (whatHappenedTo(aggregateId,
+                "thePlainUserTask") != null) && (whatHappenedTo(aggregateId,
+                    "theForeignUserTask") != null) && (whatHappenedTo(aggregateId, "keepTheWorkflowAwake") != null)),
         Duration.ofSeconds(120),
         "all three user tasks and the asynchronous task to be open at once");
 
@@ -102,7 +109,8 @@ public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
     completeThroughTheCluster(taskIdOf(aggregateId, "theForeignUserTask"));
 
     Await.until(
-        () -> TaskEvent.Event.CANCELED.name().equals(whatHappenedTo(aggregateId, "thePlainUserTask")),
+        Asking.atMostEvery(ASK_EVERY,
+            () -> TaskEvent.Event.CANCELED.name().equals(whatHappenedTo(aggregateId, "thePlainUserTask"))),
         Duration.ofSeconds(120),
         "the next wake-up to report the user task which is gone");
 
@@ -128,7 +136,8 @@ public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
     // half shows that the probe really reached it
     completeThroughTheCluster(taskIdOf(aggregateId, "theServedUserTask"));
     Await.until(
-        () -> TaskEvent.Event.CANCELED.name().equals(whatHappenedTo(aggregateId, "theServedUserTask")),
+        Asking.atMostEvery(ASK_EVERY,
+            () -> TaskEvent.Event.CANCELED.name().equals(whatHappenedTo(aggregateId, "theServedUserTask"))),
         Duration.ofSeconds(120),
         "the user task whose updating listener this application serves to be reported as gone");
     assertEquals(

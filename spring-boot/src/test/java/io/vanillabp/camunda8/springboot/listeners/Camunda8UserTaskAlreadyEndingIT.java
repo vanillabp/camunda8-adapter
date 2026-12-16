@@ -23,6 +23,7 @@ import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8UserTaskProbe;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -55,6 +56,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
     properties = "spring.config.name=camunda8-listeners-it")
 public class Camunda8UserTaskAlreadyEndingIT extends SpringBootTestOnTheSharedCluster {
 
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
+
   private static final String THE_CANCELING_LISTENER_NOBODY_SERVES = "aCancelingListenerNobodyServes";
 
   private static final String THE_COMPLETING_LISTENER_NOBODY_SERVES = "aCompletingListenerNobodyServes";
@@ -84,7 +90,7 @@ public class Camunda8UserTaskAlreadyEndingIT extends SpringBootTestOnTheSharedCl
         .send()
         .join();
     Await.until(
-        () -> "CANCELING".equals(whatTheSearchSaysAbout(taskId)),
+        Asking.atMostEvery(ASK_EVERY, () -> "CANCELING".equals(whatTheSearchSaysAbout(taskId))),
         Duration.ofSeconds(60),
         "the cluster to report the user task as CANCELING");
 
@@ -109,7 +115,7 @@ public class Camunda8UserTaskAlreadyEndingIT extends SpringBootTestOnTheSharedCl
         .newCompleteUserTaskCommand(Long.parseLong(taskId))
         .send();
     Await.until(
-        () -> "COMPLETING".equals(whatTheSearchSaysAbout(taskId)),
+        Asking.atMostEvery(ASK_EVERY, () -> "COMPLETING".equals(whatTheSearchSaysAbout(taskId))),
         Duration.ofSeconds(60),
         "the cluster to report the user task as COMPLETING");
 
@@ -125,12 +131,12 @@ public class Camunda8UserTaskAlreadyEndingIT extends SpringBootTestOnTheSharedCl
         .execute(status -> workflowService.startWorkflow().getId());
     assertNotNull(aggregateId);
     Await.until(
-        () -> AlreadyEndingDockerWorkflowService.TASK_IDS.get(aggregateId) != null,
+        Asking.atMostEvery(ASK_EVERY, () -> AlreadyEndingDockerWorkflowService.TASK_IDS.get(aggregateId) != null),
         Duration.ofSeconds(120),
         "the application to be told about the user task");
     final var taskId = AlreadyEndingDockerWorkflowService.TASK_IDS.get(aggregateId);
     Await.until(
-        () -> "CREATED".equals(whatTheSearchSaysAbout(taskId)),
+        Asking.atMostEvery(ASK_EVERY, () -> "CREATED".equals(whatTheSearchSaysAbout(taskId))),
         Duration.ofSeconds(60),
         "the cluster to report the user task as CREATED");
     return aggregateId;
