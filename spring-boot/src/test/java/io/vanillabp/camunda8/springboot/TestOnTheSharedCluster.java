@@ -469,35 +469,47 @@ public abstract class TestOnTheSharedCluster {
         .send()
         .join()
         .getProcessInstanceKey();
-    final var deadline = System.currentTimeMillis() + SEARCHABLE_WITHIN.toMillis();
-    while (true) {
-      try {
-        // the end of the marker, not only the marker. The Elasticsearch of line 8.8 writes the
-        // start of a workflow before its end. Otherwise the search could report the marker
-        // itself as running
-        if (client
-            .newProcessInstanceGetRequest(marker)
-            .send()
-            .join()
-            .getState() != ProcessInstanceState.ACTIVE) {
-          return;
-        }
-      } catch (final RuntimeException notThereYet) {
-        if (System.currentTimeMillis() > deadline) {
-          throw notThereYet;
-        }
-      }
-      try {
-        Thread.sleep(50);
-      } catch (final InterruptedException interrupted) {
-        Thread.currentThread().interrupt();
-        throw new IllegalStateException("Interrupted while waiting for the cluster's search", interrupted);
-      }
-    }
+    // The deadline holds on every pass. A search which keeps answering ACTIVE without an error
+    // ends here as well, instead of running until the CI job's own time limit
+    final var lastAnswer = new AtomicReference<String>("nothing, it was not asked yet");
+    Await.until(
+        () -> {
+          try {
+            // the end of the marker, not only the marker. The Elasticsearch of line 8.8 writes
+            // the start of a workflow before its end. Otherwise the search could report the
+            // marker itself as running
+            final var state = client
+                .newProcessInstanceGetRequest(marker)
+                .send()
+                .join()
+                .getState();
+            lastAnswer.set("state "
+                + state);
+            return state != ProcessInstanceState.ACTIVE;
+          } catch (final RuntimeException notThereYet) {
+            lastAnswer.set("the refusal "
+                + notThereYet);
+            return false;
+          }
+        },
+        SEARCHABLE_WITHIN,
+        THE_MARKER_IS_ASKED_EVERY,
+        "the search to report the end of the marker workflow "
+            + marker
+            + ", which says that the search knows every workflow started before it",
+        () -> "the search answered "
+            + lastAnswer.get());
 
   }
 
   private static boolean theMarkerIsDeployed;
+
+  /**
+   * How often the cleanup asks for the marker. Shorter than the pause of the other questions,
+   * because every class waits for the marker before it starts, and a short pause keeps that
+   * wait short. One question for one key costs the cluster little.
+   */
+  private static final Duration THE_MARKER_IS_ASKED_EVERY = Duration.ofMillis(50);
 
   /**
    * The process of the marker. Its id carries no prefix of a workflow module, so no
