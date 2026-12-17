@@ -545,8 +545,8 @@ A release of one line consists of:
    rule engine. What the dry run would add is which updates Renovate actually finds.
 
 Every push to `main` publishes one snapshot per line to the snapshot repository of Maven
-Central, `https://central.sonatype.com/repository/maven-snapshots/`, which needs no login:
-`2.0.1-8.8-SNAPSHOT`, `2.0.1-8.9-SNAPSHOT` and `2.0.1-8.10-SNAPSHOT`. The job `snapshot` of
+Central, `https://central.sonatype.com/repository/maven-snapshots/`, which needs no login, as
+`<version>-<line>-SNAPSHOT`, for example `2.0.2-8.10-SNAPSHOT`. The job `snapshot` of
 `deploy-to-github-packages.yaml` reads the lines from the `line-*` profiles of the parent POM,
 the same way the line matrix does, and builds each one with `-Pline-<id>,central-portal
 -Drevision=<version>-<id>-SNAPSHOT`. The version in front of the line comes from the default
@@ -558,7 +558,7 @@ A release is started by hand: run the workflow *Release 🚀* (`.github/workflow
 the version, for example `2.0.0`. The version has no line in it. The job `commit-is-green` comes
 first. It stops the release before anything is built unless every line was tested green, as point 2
 above asks. Then the workflow builds one line after the other with the line appended to the version,
-`2.0.0-8.8`, `2.0.0-8.9` and `2.0.0-8.10`, through the profiles `release` and `central-portal` of
+for example `2.0.0-8.8`, through the profiles `release` and `central-portal` of
 `io.vanillabp:release-parent`, signed and with sources and javadoc. Afterwards the workflow tags the
 commit and drafts a GitHub release. Last, it opens the pull request `Merge release/<version> into
 main`, or into the hotfix branch it was started on. The release of every other repository of a train

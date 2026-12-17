@@ -19,7 +19,14 @@
        prove the code with the version of that platform. Raise a version here when the older of
        the two BOMs raises it, and only then. Renovate leaves this file alone for that reason,
        and SharedModulesTakeTheOlderBomVersionTest in the coverage gate fails when a version
-       here is not the older one. See decision 112 in the repository's DECISIONS.md. -->
+       here is not the older one. See decision 112 in the repository's DECISIONS.md.
+
+       Behind the pins, this module imports the Spring Boot BOM. Everything else on its
+       classpath, Netty for example, would otherwise come in at whatever version each
+       dependency asks for, a mix which no application runs with. An entry of this list, or of
+       the root POM, wins over an imported one, so the pins above keep their older versions.
+       The import does not reach an application: the published POM carries no
+       dependencyManagement, see the flatten plugin in the root POM. -->
   <dependencyManagement>
     <dependencies>
       <dependency>
@@ -89,6 +96,48 @@
         <groupId>org.projectlombok</groupId>
         <artifactId>lombok</artifactId>
         <version>1.18.48</version>
+      </dependency>
+      <!-- The five entries below belong to libraries pinned above, and this module does not
+           declare them. Without them the import below would give them the newer version of
+           Spring Boot, next to the older pinned library they belong to. -->
+      <dependency>
+        <!-- Spring Boot manages 5.23.0, Quarkus 5.21.0 -->
+        <groupId>org.mockito</groupId>
+        <artifactId>mockito-junit-jupiter</artifactId>
+        <version>5.21.0</version>
+      </dependency>
+      <dependency>
+        <!-- Spring Boot manages 1.18.17, Quarkus 1.18.14 -->
+        <groupId>net.bytebuddy</groupId>
+        <artifactId>byte-buddy</artifactId>
+        <version>1.18.14</version>
+      </dependency>
+      <dependency>
+        <!-- Spring Boot manages 1.18.17, Quarkus 1.18.14 -->
+        <groupId>net.bytebuddy</groupId>
+        <artifactId>byte-buddy-agent</artifactId>
+        <version>1.18.14</version>
+      </dependency>
+      <dependency>
+        <!-- Spring Boot manages 1.17.3, Quarkus 1.17.1 -->
+        <groupId>io.micrometer</groupId>
+        <artifactId>micrometer-commons</artifactId>
+        <version>1.17.1</version>
+      </dependency>
+      <dependency>
+        <!-- Spring Boot manages 1.17.3, Quarkus 1.17.1 -->
+        <groupId>io.micrometer</groupId>
+        <artifactId>micrometer-observation</artifactId>
+        <version>1.17.1</version>
+      </dependency>
+      <dependency>
+        <!-- the last entry: it decides only what no entry above and no entry of the root POM
+             decides -->
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-dependencies</artifactId>
+        <version>${spring-boot.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
       </dependency>
     </dependencies>
   </dependencyManagement>
