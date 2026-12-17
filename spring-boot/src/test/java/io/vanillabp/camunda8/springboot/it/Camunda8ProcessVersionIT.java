@@ -14,7 +14,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -84,12 +83,12 @@ public class Camunda8ProcessVersionIT extends SpringBootTestOnTheSharedCluster {
       final String description) throws InterruptedException {
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> expected.equals(
+        () -> expected.equals(
             repository
                 .findById(aggregateId)
                 .map(VersionedDockerAggregate::getServedBy)
-                .orElse(null))),
-        WAIT_AT_MOST,
+                .orElse(null)),
+        WAIT_AT_MOST, ASK_EVERY,
         description);
 
   }
@@ -113,15 +112,15 @@ public class Camunda8ProcessVersionIT extends SpringBootTestOnTheSharedCluster {
     // an exporter feeds the query API, so the tagged version arrives there a moment later.
     // And a job of a version which no method serves would use up its retries
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> client()
+        () -> client()
             .newProcessDefinitionSearchRequest()
             .filter(filter -> filter.processDefinitionId("test-app__VersionedProcess"))
             .send()
             .join()
             .items()
             .stream()
-            .anyMatch(definition -> "release-2".equals(definition.getVersionTag()))),
-        WAIT_AT_MOST,
+            .anyMatch(definition -> "release-2".equals(definition.getVersionTag())),
+        WAIT_AT_MOST, ASK_EVERY,
         "the query API to know the tagged version");
 
     final var secondId = transactionTemplate.execute(status -> workflowService.startWorkflow().getId());

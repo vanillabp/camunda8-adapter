@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -371,41 +373,48 @@ public class Camunda8PrefixInsideAnExpressionCanaryIT extends TestOnTheSharedClu
         .send()
         .join()
         .getProcessInstanceKey();
-    final var deadline = System.currentTimeMillis() + THE_CLUSTER_ANSWERS_WITHIN.toMillis();
-    while (System.currentTimeMillis() < deadline) {
-      final var jobs = client
-          .newActivateJobsCommand()
-          .jobType(JOB_TYPE)
-          .maxJobsToActivate(1)
-          .timeout(Duration.ofSeconds(30))
-          .requestTimeout(Duration.ofSeconds(2))
-          .send()
-          .join()
-          .getJobs();
-      if (!jobs.isEmpty()) {
-        final var job = jobs.getFirst();
-        client.newCompleteCommand(job.getKey()).send().join();
-        return job.getBpmnProcessId();
-      }
-      final var incidents = client
-          .newIncidentSearchRequest()
-          .filter(filter -> filter.processInstanceKey(instance))
-          .send()
-          .join()
-          .items();
-      if (!incidents.isEmpty()) {
-        final var incident = incidents.getFirst();
-        client.newCancelInstanceCommand(instance).send().join();
-        return "INCIDENT %s on '%s': %s"
-            .formatted(incident.getErrorType(), incident.getElementId(), incident.getErrorMessage());
-      }
-      pause();
+    final var happened = new AtomicReference<String>();
+    try {
+      Await.until(
+          () -> {
+            final var jobs = client
+                .newActivateJobsCommand()
+                .jobType(JOB_TYPE)
+                .maxJobsToActivate(1)
+                .timeout(Duration.ofSeconds(30))
+                .requestTimeout(Duration.ofSeconds(2))
+                .send()
+                .join()
+                .getJobs();
+            if (!jobs.isEmpty()) {
+              final var job = jobs.getFirst();
+              client.newCompleteCommand(job.getKey()).send().join();
+              happened.set(job.getBpmnProcessId());
+              return true;
+            }
+            final var incidents = client
+                .newIncidentSearchRequest()
+                .filter(filter -> filter.processInstanceKey(instance))
+                .send()
+                .join()
+                .items();
+            if (!incidents.isEmpty()) {
+              final var incident = incidents.getFirst();
+              client.newCancelInstanceCommand(instance).send().join();
+              happened.set("INCIDENT %s on '%s': %s"
+                  .formatted(incident.getErrorType(), incident.getElementId(), incident.getErrorMessage()));
+              return true;
+            }
+            return false;
+          },
+          THE_CLUSTER_ANSWERS_WITHIN,
+          ASK_EVERY,
+          "a job or an incident. Without either, the cluster answered nothing this canary could read");
+    } catch (final AssertionError nothingCame) {
+      client.newCancelInstanceCommand(instance).send().join();
+      throw nothingCame;
     }
-    client.newCancelInstanceCommand(instance).send().join();
-    return fail(
-        "neither a job nor an incident within "
-            + THE_CLUSTER_ANSWERS_WITHIN
-            + ", so the cluster answered nothing this canary could read");
+    return happened.get();
 
   }
 
@@ -416,16 +425,11 @@ public class Camunda8PrefixInsideAnExpressionCanaryIT extends TestOnTheSharedClu
    */
   private static final Duration THE_CLUSTER_ANSWERS_WITHIN = Duration.ofSeconds(60);
 
-  private static void pause() {
-
-    try {
-      Thread.sleep(500);
-    } catch (final InterruptedException interrupted) {
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted while waiting for the cluster", interrupted);
-    }
-
-  }
+  /**
+   * How long this canary pauses between two rounds of questions. Each round asks the cluster,
+   * so it is not asked ten times a second.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
 
   private static void deploy(
       final String resourceName,

@@ -13,7 +13,6 @@ import org.springframework.context.ConfigurableApplicationContext;
 
 import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -116,8 +115,8 @@ public class Camunda8IdentifiersTheClusterHoldsIT extends TestOnTheSharedCluster
           .join();
 
       Await.until(
-          Asking.atMostEvery(ASK_EVERY, () -> theClusterAnswersWithTheOtherDefinition(client)),
-          Duration.ofSeconds(240),
+          () -> theClusterAnswersWithTheOtherDefinition(client),
+          Duration.ofSeconds(240), ASK_EVERY,
           "the query API to answer with the other application's 'NameClashProcess'");
     }
 

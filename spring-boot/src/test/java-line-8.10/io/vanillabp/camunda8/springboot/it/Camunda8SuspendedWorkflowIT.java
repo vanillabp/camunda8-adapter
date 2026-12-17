@@ -24,7 +24,6 @@ import io.camunda.client.api.search.enums.ProcessInstanceState;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.processservice.Camunda8ProcessService;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.spi.PhaseOperation;
 import io.vanillabp.integration.spi.PhaseTwoCall;
 import io.vanillabp.integration.spi.PhaseTwoRetryLater;
@@ -97,8 +96,8 @@ public class Camunda8SuspendedWorkflowIT extends SpringBootTestOnTheSharedCluste
         .executeWithoutResult(
             status -> workflowService.completeTask(aggregate(aggregateId), "answered after the resume"));
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> aggregate(aggregateId).getUserTaskId() != null),
-        Duration.ofSeconds(60),
+        () -> aggregate(aggregateId).getUserTaskId() != null,
+        Duration.ofSeconds(60), ASK_EVERY,
         "the workflow to move on to the user task");
     assertEquals("answered after the resume", aggregate(aggregateId).getAnswer());
 
@@ -110,8 +109,8 @@ public class Camunda8SuspendedWorkflowIT extends SpringBootTestOnTheSharedCluste
 
     final var aggregateId = startAndWaitFor(SuspendedDockerAggregate::getOpenTaskId, "the asynchronous task");
     transactionTemplate.executeWithoutResult(status -> workflowService.completeTask(aggregate(aggregateId), null));
-    Await.until(Asking.atMostEvery(ASK_EVERY, () -> aggregate(aggregateId).getUserTaskId() != null),
-        Duration.ofSeconds(60), "the user task");
+    Await.until(() -> aggregate(aggregateId).getUserTaskId() != null,
+        Duration.ofSeconds(60), ASK_EVERY, "the user task");
     final var instance = theInstanceOfTheUserTask(aggregate(aggregateId).getUserTaskId());
 
     suspend(instance);
@@ -128,8 +127,8 @@ public class Camunda8SuspendedWorkflowIT extends SpringBootTestOnTheSharedCluste
     transactionTemplate.executeWithoutResult(status -> workflowService
         .completeUserTask(aggregate(aggregateId), "answered after the resume"));
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> aggregate(aggregateId).getEndedAs() != null),
-        Duration.ofSeconds(60),
+        () -> aggregate(aggregateId).getEndedAs() != null,
+        Duration.ofSeconds(60), ASK_EVERY,
         "the workflow to end");
     assertEquals(WorkflowEnd.Kind.COMPLETED.name(), aggregate(aggregateId).getEndedAs());
 
@@ -155,8 +154,8 @@ public class Camunda8SuspendedWorkflowIT extends SpringBootTestOnTheSharedCluste
     resume(instance);
     assertDoesNotThrow(() -> completeInPhaseTwo(aggregateId, taskId), "the same call goes through after the resume");
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> aggregate(aggregateId).getUserTaskId() != null),
-        Duration.ofSeconds(60),
+        () -> aggregate(aggregateId).getUserTaskId() != null,
+        Duration.ofSeconds(60), ASK_EVERY,
         "the workflow to move on to the user task");
 
   }
@@ -191,7 +190,7 @@ public class Camunda8SuspendedWorkflowIT extends SpringBootTestOnTheSharedCluste
 
     final var aggregateId = transactionTemplate
         .execute(status -> workflowService.startWorkflow(new SuspendedDockerAggregate()).getId());
-    Await.until(Asking.atMostEvery(ASK_EVERY, () -> task.apply(aggregate(aggregateId)) != null), Duration.ofSeconds(60),
+    Await.until(() -> task.apply(aggregate(aggregateId)) != null, Duration.ofSeconds(60), ASK_EVERY,
         description);
     return aggregateId;
 
@@ -240,12 +239,12 @@ public class Camunda8SuspendedWorkflowIT extends SpringBootTestOnTheSharedCluste
       final ProcessInstanceState state) throws Exception {
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> client()
+        () -> client()
             .newProcessInstanceGetRequest(instance)
             .send()
             .join()
-            .getState() == state),
-        Duration.ofSeconds(30),
+            .getState() == state,
+        Duration.ofSeconds(30), ASK_EVERY,
         "the query API to report the instance as "
             + state);
 
@@ -256,7 +255,7 @@ public class Camunda8SuspendedWorkflowIT extends SpringBootTestOnTheSharedCluste
 
     final var instance = new AtomicLong(0L);
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> {
+        () -> {
           final var jobs = client()
               .newJobSearchRequest()
               .filter(filter -> filter.jobKey(Long.parseLong(jobKey)))
@@ -268,8 +267,8 @@ public class Camunda8SuspendedWorkflowIT extends SpringBootTestOnTheSharedCluste
           }
           instance.set(jobs.getFirst().getProcessInstanceKey());
           return Boolean.TRUE;
-        }),
-        Duration.ofSeconds(60),
+        },
+        Duration.ofSeconds(60), ASK_EVERY,
         "the search to report the job");
     return instance.get();
 
@@ -280,7 +279,7 @@ public class Camunda8SuspendedWorkflowIT extends SpringBootTestOnTheSharedCluste
 
     final var instance = new AtomicLong(0L);
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> {
+        () -> {
           try {
             instance
                 .set(client().newUserTaskGetRequest(Long.parseLong(userTaskKey)).send().join().getProcessInstanceKey());
@@ -288,8 +287,8 @@ public class Camunda8SuspendedWorkflowIT extends SpringBootTestOnTheSharedCluste
           } catch (final RuntimeException e) {
             return Boolean.FALSE;
           }
-        }),
-        Duration.ofSeconds(60),
+        },
+        Duration.ofSeconds(60), ASK_EVERY,
         "the search to report the user task");
     return instance.get();
 

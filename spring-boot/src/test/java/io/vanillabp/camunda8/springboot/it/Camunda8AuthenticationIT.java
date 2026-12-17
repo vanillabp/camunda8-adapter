@@ -25,7 +25,6 @@ import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
 import io.vanillabp.camunda8.client.Camunda8AuthConfiguration;
 import io.vanillabp.camunda8.client.Camunda8ClientFactory;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
@@ -115,10 +114,8 @@ public class Camunda8AuthenticationIT {
         "the worker never got its job from the authenticated cluster");
 
     Await.until(
-        Asking.atMostEvery(
-            Duration.ofMillis(200),
-            () -> repository.findById(aggregateId).map(AuthDockerAggregate::isServed).orElse(false)),
-        Duration.ofSeconds(30),
+        () -> repository.findById(aggregateId).map(AuthDockerAggregate::isServed).orElse(false),
+        Duration.ofSeconds(30), Duration.ofMillis(200),
         "the handler's change to the aggregate to be committed");
 
     // and a command of the application's own, on the same connection

@@ -3,7 +3,6 @@ package io.vanillabp.camunda8.springboot.it;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -13,6 +12,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,7 +26,6 @@ import io.vanillabp.camunda8.client.Camunda8InstanceProbe;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.camunda8.client.Camunda8UserTaskProbe;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.wiring.Camunda8TaskWiring;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -268,8 +267,8 @@ public class Camunda8ProbeWhileAnInstanceTerminatesIT extends TestOnTheSharedClu
       final long instanceKey) {
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> !userTasksOf(client, instanceKey).isEmpty()),
-        Duration.ofSeconds(120),
+        () -> !userTasksOf(client, instanceKey).isEmpty(),
+        Duration.ofSeconds(120), ASK_EVERY,
         "a user task of instance "
             + instanceKey
             + ". Without it the cluster never reached the element this measurement is about");
@@ -307,28 +306,32 @@ public class Camunda8ProbeWhileAnInstanceTerminatesIT extends TestOnTheSharedClu
    * test, not for a timeout.
    */
   private static ActivatedJob awaitTheCancelingJob(
-      final CamundaClient client) throws InterruptedException {
+      final CamundaClient client) {
 
-    final var deadline = System.currentTimeMillis() + 120_000;
-    while (System.currentTimeMillis() < deadline) {
-      final var jobs = Camunda8JobLease
-          .leaseTheActivation(
-              client
-                  .newActivateJobsCommand()
-                  .jobType(CANCELING_JOB_TYPE)
-                  .maxJobsToActivate(1)
-                  .timeout(THE_WINDOW_IS_HELD_OPEN_FOR))
-          .send()
-          .join()
-          .getJobs();
-      if (!jobs.isEmpty()) {
-        return jobs.getFirst();
-      }
-      Thread.sleep(250);
-    }
-    return fail(
-        "no 'canceling' listener job within 120 seconds of the cancellation, so there was no window "
+    final var found = new AtomicReference<ActivatedJob>();
+    Await.until(
+        () -> {
+          final var jobs = Camunda8JobLease
+              .leaseTheActivation(
+                  client
+                      .newActivateJobsCommand()
+                      .jobType(CANCELING_JOB_TYPE)
+                      .maxJobsToActivate(1)
+                      .timeout(THE_WINDOW_IS_HELD_OPEN_FOR))
+              .send()
+              .join()
+              .getJobs();
+          if (jobs.isEmpty()) {
+            return false;
+          }
+          found.set(jobs.getFirst());
+          return true;
+        },
+        Duration.ofSeconds(120),
+        ASK_EVERY,
+        "the 'canceling' listener job after the cancellation. Without it there was no window "
             + "to measure the probe in");
+    return found.get();
 
   }
 

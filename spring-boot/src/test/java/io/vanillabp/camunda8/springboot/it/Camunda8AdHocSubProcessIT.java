@@ -17,7 +17,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -70,11 +69,11 @@ public class Camunda8AdHocSubProcessIT extends SpringBootTestOnTheSharedCluster 
     // the service task AFTER the subprocess proves that the workflow left it. No completion
     // condition is modelled, so the element ends when its activated activities end
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> repository
+        () -> repository
             .findById(aggregateId)
             .map(AdHocDockerAggregate::getSummarized)
-            .isPresent()),
-        WAIT_AT_MOST,
+            .isPresent(),
+        WAIT_AT_MOST, ASK_EVERY,
         "the workflow to have left the ad-hoc subprocess");
 
     final var aggregate = repository

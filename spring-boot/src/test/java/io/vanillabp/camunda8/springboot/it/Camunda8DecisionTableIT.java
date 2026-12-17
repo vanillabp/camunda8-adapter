@@ -12,7 +12,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -77,8 +76,8 @@ public class Camunda8DecisionTableIT extends SpringBootTestOnTheSharedCluster {
       final String expected) {
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> expected.equals(ratingOf(aggregateId))),
-        Duration.ofSeconds(150),
+        () -> expected.equals(ratingOf(aggregateId)),
+        Duration.ofSeconds(150), ASK_EVERY,
         "the workflow of aggregate '%s' to carry the rating '%s'".formatted(aggregateId, expected),
         () -> "it carries '%s'".formatted(ratingOf(aggregateId)));
 

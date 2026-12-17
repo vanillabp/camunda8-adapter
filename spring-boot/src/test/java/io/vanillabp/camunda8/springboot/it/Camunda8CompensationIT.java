@@ -17,7 +17,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -73,11 +72,11 @@ public class Camunda8CompensationIT extends SpringBootTestOnTheSharedCluster {
 
     // the task after the throw event is activated only when both handlers completed
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> repository
+        () -> repository
             .findById(aggregateId)
             .map(CompensationDockerAggregate::getReported)
-            .isPresent()),
-        WAIT_AT_MOST,
+            .isPresent(),
+        WAIT_AT_MOST, ASK_EVERY,
         "the workflow to have passed the compensation throw event");
     return aggregateId;
 

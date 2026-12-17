@@ -23,7 +23,6 @@ import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8UserTaskProbe;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -90,8 +89,8 @@ public class Camunda8UserTaskAlreadyEndingIT extends SpringBootTestOnTheSharedCl
         .send()
         .join();
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> "CANCELING".equals(whatTheSearchSaysAbout(taskId))),
-        Duration.ofSeconds(60),
+        () -> "CANCELING".equals(whatTheSearchSaysAbout(taskId)),
+        Duration.ofSeconds(60), ASK_EVERY,
         "the cluster to report the user task as CANCELING");
 
     assertTheCompletionRollsBack(aggregateId, taskId);
@@ -115,8 +114,8 @@ public class Camunda8UserTaskAlreadyEndingIT extends SpringBootTestOnTheSharedCl
         .newCompleteUserTaskCommand(Long.parseLong(taskId))
         .send();
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> "COMPLETING".equals(whatTheSearchSaysAbout(taskId))),
-        Duration.ofSeconds(60),
+        () -> "COMPLETING".equals(whatTheSearchSaysAbout(taskId)),
+        Duration.ofSeconds(60), ASK_EVERY,
         "the cluster to report the user task as COMPLETING");
 
     assertTheCompletionRollsBack(aggregateId, taskId);
@@ -131,13 +130,13 @@ public class Camunda8UserTaskAlreadyEndingIT extends SpringBootTestOnTheSharedCl
         .execute(status -> workflowService.startWorkflow().getId());
     assertNotNull(aggregateId);
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> AlreadyEndingDockerWorkflowService.TASK_IDS.get(aggregateId) != null),
-        Duration.ofSeconds(120),
+        () -> AlreadyEndingDockerWorkflowService.TASK_IDS.get(aggregateId) != null,
+        Duration.ofSeconds(120), ASK_EVERY,
         "the application to be told about the user task");
     final var taskId = AlreadyEndingDockerWorkflowService.TASK_IDS.get(aggregateId);
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> "CREATED".equals(whatTheSearchSaysAbout(taskId))),
-        Duration.ofSeconds(60),
+        () -> "CREATED".equals(whatTheSearchSaysAbout(taskId)),
+        Duration.ofSeconds(60), ASK_EVERY,
         "the cluster to report the user task as CREATED");
     return aggregateId;
 

@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,7 +24,6 @@ import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.search.enums.JobState;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -167,8 +167,8 @@ public class Camunda8JobLeaseIT extends SpringBootTestOnTheSharedCluster {
     LeaseDockerWorkflowService.mayAnswer.countDown();
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> theRefusalOfJob(output, takenOver.getKey())),
-        Duration.ofSeconds(60),
+        () -> theRefusalOfJob(output, takenOver.getKey()),
+        Duration.ofSeconds(60), ASK_EVERY,
         "the adapter to be told that its answer to job "
             + takenOver.getKey()
             + " came too late");
@@ -192,8 +192,8 @@ public class Camunda8JobLeaseIT extends SpringBootTestOnTheSharedCluster {
         .join();
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> endedAsOf(aggregateId) != null),
-        Duration.ofSeconds(120),
+        () -> endedAsOf(aggregateId) != null,
+        Duration.ofSeconds(120), ASK_EVERY,
         "the workflow to end, which only the accepted answer carries it to");
 
     secondPod.close();
@@ -232,32 +232,36 @@ public class Camunda8JobLeaseIT extends SpringBootTestOnTheSharedCluster {
    *
    * @param secondPod The client of this test, which is not the adapter's
    * @return The activation which now holds the job
-   * @throws Exception Where the wait is interrupted
    */
   private ActivatedJob awaitTheJobAgain(
-      final CamundaClient secondPod) throws Exception {
+      final CamundaClient secondPod) {
 
-    final var deadline = System.currentTimeMillis() + TIME_TO_TAKE_THE_JOB_OVER.toMillis();
-    while (System.currentTimeMillis() < deadline) {
-      final List<ActivatedJob> jobs = Camunda8JobLease
-          .leaseTheActivation(
-              secondPod
-                  .newActivateJobsCommand()
-                  .jobType(JOB_TYPE)
-                  .maxJobsToActivate(1)
-                  .timeout(SECOND_ACTIVATION_LOCK)
-                  .workerName("lease-verification"))
-          .send()
-          .join()
-          .getJobs();
-      if (!jobs.isEmpty()) {
-        return jobs.getFirst();
-      }
-      TimeUnit.MILLISECONDS.sleep(500);
-    }
-    throw new AssertionError(
-        "the job of type '%s' was not handed out a second time within %s; the cluster's search says: %s"
-            .formatted(JOB_TYPE, TIME_TO_TAKE_THE_JOB_OVER, whatTheSearchSaysAbout(secondPod)));
+    final var found = new AtomicReference<ActivatedJob>();
+    Await.until(
+        () -> {
+          final List<ActivatedJob> jobs = Camunda8JobLease
+              .leaseTheActivation(
+                  secondPod
+                      .newActivateJobsCommand()
+                      .jobType(JOB_TYPE)
+                      .maxJobsToActivate(1)
+                      .timeout(SECOND_ACTIVATION_LOCK)
+                      .workerName("lease-verification"))
+              .send()
+              .join()
+              .getJobs();
+          if (jobs.isEmpty()) {
+            return false;
+          }
+          found.set(jobs.getFirst());
+          return true;
+        },
+        TIME_TO_TAKE_THE_JOB_OVER,
+        Duration.ofMillis(500),
+        "the job of type '%s' to be handed out a second time".formatted(JOB_TYPE),
+        () -> "the cluster's search says: "
+            + whatTheSearchSaysAbout(secondPod));
+    return found.get();
 
   }
 

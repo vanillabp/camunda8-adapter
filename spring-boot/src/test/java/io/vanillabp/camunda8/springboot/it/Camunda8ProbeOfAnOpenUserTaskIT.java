@@ -2,7 +2,6 @@ package io.vanillabp.camunda8.springboot.it;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -12,6 +11,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
 import org.junit.jupiter.api.DisplayName;
@@ -28,6 +28,7 @@ import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.camunda8.client.Camunda8UserTaskProbe;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
 import io.vanillabp.camunda8.wiring.Camunda8TaskWiring;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -614,30 +615,33 @@ public class Camunda8ProbeOfAnOpenUserTaskIT extends TestOnTheSharedCluster {
    */
   private static ActivatedJob awaitTheListenerJob(
       final CamundaClient client,
-      final String jobType) throws InterruptedException {
+      final String jobType) {
 
-    final var deadline = System.currentTimeMillis() + 120_000;
-    while (System.currentTimeMillis() < deadline) {
-      final var jobs = Camunda8JobLease
-          .leaseTheActivation(
-              client
-                  .newActivateJobsCommand()
-                  .jobType(jobType)
-                  .maxJobsToActivate(1)
-                  .timeout(A_LISTENER_JOB_IS_HELD_FOR))
-          .send()
-          .join()
-          .getJobs();
-      if (!jobs.isEmpty()) {
-        return jobs.getFirst();
-      }
-      Thread.sleep(250);
-    }
-    return fail(
-        "no job of type '"
+    final var found = new AtomicReference<ActivatedJob>();
+    Await.until(
+        () -> {
+          final var jobs = Camunda8JobLease
+              .leaseTheActivation(
+                  client
+                      .newActivateJobsCommand()
+                      .jobType(jobType)
+                      .maxJobsToActivate(1)
+                      .timeout(A_LISTENER_JOB_IS_HELD_FOR))
+              .send()
+              .join()
+              .getJobs();
+          if (jobs.isEmpty()) {
+            return false;
+          }
+          found.set(jobs.getFirst());
+          return true;
+        },
+        Duration.ofSeconds(120),
+        Duration.ofMillis(250),
+        "a job of type '"
             + jobType
-            + "' within 120 seconds, so the cluster never reached the element this measurement is "
-            + "about");
+            + "'. Without one, the cluster never reached the element this measurement is about");
+    return found.get();
 
   }
 

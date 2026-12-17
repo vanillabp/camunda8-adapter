@@ -1,7 +1,6 @@
 package io.vanillabp.camunda8.springboot.it;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -13,6 +12,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.DisplayName;
@@ -28,6 +28,7 @@ import io.vanillabp.camunda8.client.Camunda8UnservedUserTaskJobs;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.camunda8.wiring.Camunda8TaskWiring;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -268,35 +269,38 @@ public class Camunda8CountOfOpenUnservedUserTasksIT extends TestOnTheSharedClust
    */
   private static ActivatedJob awaitTheJobOf(
       final CamundaClient client,
-      final long instanceKey) throws InterruptedException {
+      final long instanceKey) {
 
-    final var deadline = System.currentTimeMillis() + 120_000;
-    while (System.currentTimeMillis() < deadline) {
-      final var jobs = Camunda8JobLease
-          .leaseTheActivation(
-              client
-                  .newActivateJobsCommand()
-                  .jobType(Camunda8TaskWiring.TASKDEFINITION_USERTASK_WORKER_V1)
-                  .maxJobsToActivate(10)
-                  .timeout(THE_JOB_IS_HELD_FOR))
-          .send()
-          .join()
-          .getJobs()
-          .stream()
-          .filter(job -> job.getProcessInstanceKey() == instanceKey)
-          .toList();
-      if (!jobs.isEmpty()) {
-        return jobs.getFirst();
-      }
-      Thread.sleep(250);
-    }
-    return fail(
-        "no job of type '"
+    final var found = new AtomicReference<ActivatedJob>();
+    Await.until(
+        () -> {
+          final var jobs = Camunda8JobLease
+              .leaseTheActivation(
+                  client
+                      .newActivateJobsCommand()
+                      .jobType(Camunda8TaskWiring.TASKDEFINITION_USERTASK_WORKER_V1)
+                      .maxJobsToActivate(10)
+                      .timeout(THE_JOB_IS_HELD_FOR))
+              .send()
+              .join()
+              .getJobs()
+              .stream()
+              .filter(job -> job.getProcessInstanceKey() == instanceKey)
+              .toList();
+          if (jobs.isEmpty()) {
+            return false;
+          }
+          found.set(jobs.getFirst());
+          return true;
+        },
+        Duration.ofSeconds(120),
+        Duration.ofMillis(250),
+        "a job of type '"
             + Camunda8TaskWiring.TASKDEFINITION_USERTASK_WORKER_V1
             + "' for workflow "
             + instanceKey
-            + " within 120 seconds, so the cluster never reached the element this measurement is "
-            + "about");
+            + ". Without one, the cluster never reached the element this measurement is about");
+    return found.get();
 
   }
 

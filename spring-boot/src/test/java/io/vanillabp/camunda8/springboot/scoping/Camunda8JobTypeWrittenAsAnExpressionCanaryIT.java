@@ -1,11 +1,11 @@
 package io.vanillabp.camunda8.springboot.scoping;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -15,6 +15,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -121,32 +122,38 @@ public class Camunda8JobTypeWrittenAsAnExpressionCanaryIT extends TestOnTheShare
   private static String whichNameTheJobCameUnder(
       final long instance) {
 
-    final var deadline = System.currentTimeMillis() + THE_CLUSTER_ANSWERS_WITHIN.toMillis();
-    while (System.currentTimeMillis() < deadline) {
-      for (final var name : new String[]{
-          WHAT_IT_YIELDS, THE_EXPRESSION
-      }) {
-        final var jobs = client
-            .newActivateJobsCommand()
-            .jobType(name)
-            .maxJobsToActivate(1)
-            .timeout(Duration.ofSeconds(30))
-            .requestTimeout(Duration.ofSeconds(2))
-            .send()
-            .join()
-            .getJobs();
-        if (!jobs.isEmpty()) {
-          client.newCompleteCommand(jobs.getFirst().getKey()).send().join();
-          return name;
-        }
-      }
-      pause();
+    final var cameUnder = new AtomicReference<String>();
+    try {
+      Await.until(
+          () -> {
+            for (final var name : new String[]{
+                WHAT_IT_YIELDS, THE_EXPRESSION
+            }) {
+              final var jobs = client
+                  .newActivateJobsCommand()
+                  .jobType(name)
+                  .maxJobsToActivate(1)
+                  .timeout(Duration.ofSeconds(30))
+                  .requestTimeout(Duration.ofSeconds(2))
+                  .send()
+                  .join()
+                  .getJobs();
+              if (!jobs.isEmpty()) {
+                client.newCompleteCommand(jobs.getFirst().getKey()).send().join();
+                cameUnder.set(name);
+                return true;
+              }
+            }
+            return false;
+          },
+          THE_CLUSTER_ANSWERS_WITHIN,
+          ASK_EVERY,
+          "a job under either name. Without one, the cluster answered nothing this canary could read");
+    } catch (final AssertionError nothingCame) {
+      endWhatIsLeftOf(instance);
+      throw nothingCame;
     }
-    endWhatIsLeftOf(instance);
-    return fail(
-        "no job under either name within "
-            + THE_CLUSTER_ANSWERS_WITHIN
-            + ", so the cluster answered nothing this canary could read");
+    return cameUnder.get();
 
   }
 
@@ -175,16 +182,11 @@ public class Camunda8JobTypeWrittenAsAnExpressionCanaryIT extends TestOnTheShare
    */
   private static final Duration THE_CLUSTER_ANSWERS_WITHIN = Duration.ofSeconds(60);
 
-  private static void pause() {
-
-    try {
-      Thread.sleep(500);
-    } catch (final InterruptedException interrupted) {
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted while waiting for the cluster", interrupted);
-    }
-
-  }
+  /**
+   * How long this canary pauses between two rounds of questions. Each round asks the cluster,
+   * so it is not asked ten times a second.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
 
   /**
    * One process with one service task, whose job type is whatever is handed in.

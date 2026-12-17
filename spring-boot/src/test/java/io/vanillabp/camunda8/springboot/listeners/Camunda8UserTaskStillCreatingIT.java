@@ -19,7 +19,6 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.response.UserTask;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -93,16 +92,16 @@ public class Camunda8UserTaskStillCreatingIT extends SpringBootTestOnTheSharedCl
     // one of the element. So the application holds the key, while the second listener keeps
     // the task from ever becoming CREATED
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> StillCreatingDockerWorkflowService.TASK_IDS.get(aggregateId) != null),
-        Duration.ofSeconds(120),
+        () -> StillCreatingDockerWorkflowService.TASK_IDS.get(aggregateId) != null,
+        Duration.ofSeconds(120), ASK_EVERY,
         "the application to be told about the user task");
     final var taskId = StillCreatingDockerWorkflowService.TASK_IDS.get(aggregateId);
 
     // the state is held, not awaited. The listener job of the second listener is open, and
     // nothing in this application will answer it
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> "CREATING".equals(whatTheSearchSaysAbout(taskId))),
-        Duration.ofSeconds(60),
+        () -> "CREATING".equals(whatTheSearchSaysAbout(taskId)),
+        Duration.ofSeconds(60), ASK_EVERY,
         "the cluster to report the user task as CREATING");
     assertEquals(
         "CREATING",
@@ -126,9 +125,8 @@ public class Camunda8UserTaskStillCreatingIT extends SpringBootTestOnTheSharedCl
     answerTheListenerNobodyServes();
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY,
-            () -> StillCreatingDockerWorkflowService.WHAT_CAME_AFTER.get(aggregateId) != null),
-        Duration.ofSeconds(120),
+        () -> StillCreatingDockerWorkflowService.WHAT_CAME_AFTER.get(aggregateId) != null,
+        Duration.ofSeconds(120), ASK_EVERY,
         "the workflow to move past the user task");
 
   }

@@ -2,12 +2,12 @@ package io.vanillabp.camunda8.springboot.it;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,6 +16,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.response.ActivatedJob;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -289,23 +290,28 @@ public class Camunda8CallActivityVariablesCanaryIT extends TestOnTheSharedCluste
       final CamundaClient client,
       final String jobType) {
 
-    final var deadline = System.currentTimeMillis() + ANSWER_WITHIN.toMillis();
-    while (System.currentTimeMillis() < deadline) {
-      final var jobs = client
-          .newActivateJobsCommand()
-          .jobType(jobType)
-          .maxJobsToActivate(1)
-          .timeout(Duration.ofMinutes(2))
-          .requestTimeout(Duration.ofSeconds(2))
-          .send()
-          .join()
-          .getJobs();
-      if (!jobs.isEmpty()) {
-        return jobs.getFirst();
-      }
-      pauseBeforeAskingAgain();
-    }
-    return fail("no job of type '%s' within %s".formatted(jobType, ANSWER_WITHIN));
+    final var found = new AtomicReference<ActivatedJob>();
+    Await.until(
+        () -> {
+          final var jobs = client
+              .newActivateJobsCommand()
+              .jobType(jobType)
+              .maxJobsToActivate(1)
+              .timeout(Duration.ofMinutes(2))
+              .requestTimeout(Duration.ofSeconds(2))
+              .send()
+              .join()
+              .getJobs();
+          if (jobs.isEmpty()) {
+            return false;
+          }
+          found.set(jobs.getFirst());
+          return true;
+        },
+        ANSWER_WITHIN,
+        ASK_EVERY,
+        "a job of type '%s'".formatted(jobType));
+    return found.get();
 
   }
 
@@ -350,31 +356,35 @@ public class Camunda8CallActivityVariablesCanaryIT extends TestOnTheSharedCluste
         .variables(variables)
         .send()
         .join();
-    final var deadline = System.currentTimeMillis() + ANSWER_WITHIN.toMillis();
-    while (System.currentTimeMillis() < deadline) {
-      var command = client
-          .newActivateJobsCommand()
-          .jobType(jobType)
-          .maxJobsToActivate(1)
-          .timeout(Duration.ofMinutes(2));
-      if (!fetch.isEmpty()) {
-        command = command.fetchVariables(fetch);
-      }
-      final var jobs = command
-          .requestTimeout(Duration.ofSeconds(2))
-          .send()
-          .join()
-          .getJobs();
-      if (!jobs.isEmpty()) {
-        return jobs.getFirst();
-      }
-      pauseBeforeAskingAgain();
-    }
-    return fail(
-        ("no job of type '%s' within %s, so the process '%s' never reached the bottom of its "
+    final var found = new AtomicReference<ActivatedJob>();
+    Await.until(
+        () -> {
+          var command = client
+              .newActivateJobsCommand()
+              .jobType(jobType)
+              .maxJobsToActivate(1)
+              .timeout(Duration.ofMinutes(2));
+          if (!fetch.isEmpty()) {
+            command = command.fetchVariables(fetch);
+          }
+          final var jobs = command
+              .requestTimeout(Duration.ofSeconds(2))
+              .send()
+              .join()
+              .getJobs();
+          if (jobs.isEmpty()) {
+            return false;
+          }
+          found.set(jobs.getFirst());
+          return true;
+        },
+        ANSWER_WITHIN,
+        ASK_EVERY,
+        ("a job of type '%s'. Without one, the process '%s' never reached the bottom of its "
             + "calls and this canary has nothing to read. Look at the incidents of the cluster: "
-            + "an input mapping the cluster cannot evaluate stops the call activity.")
-            .formatted(jobType, ANSWER_WITHIN, process));
+            + "an input mapping the cluster cannot evaluate stops the call activity")
+            .formatted(jobType, process));
+    return found.get();
 
   }
 
@@ -385,16 +395,11 @@ public class Camunda8CallActivityVariablesCanaryIT extends TestOnTheSharedCluste
    */
   private static final Duration ANSWER_WITHIN = Duration.ofSeconds(60);
 
-  private static void pauseBeforeAskingAgain() {
-
-    try {
-      Thread.sleep(250);
-    } catch (final InterruptedException interrupted) {
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted while waiting for the cluster", interrupted);
-    }
-
-  }
+  /**
+   * How long this canary pauses between two activations. An activation asks the cluster, so
+   * it is not asked ten times a second.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(250);
 
   private void deploy(
       final CamundaClient client,

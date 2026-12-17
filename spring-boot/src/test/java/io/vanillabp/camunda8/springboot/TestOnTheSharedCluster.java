@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -40,6 +41,7 @@ import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.camunda8.wiring.Camunda8Listeners;
+import io.vanillabp.integration.test.utils.Await;
 
 /**
  * A test of this module which runs against the one cluster the module starts.
@@ -378,37 +380,49 @@ public abstract class TestOnTheSharedCluster {
     }
     try (final var client = clientOfTheTest()) {
       waitUntilTheSearchHasCaughtUp(client);
-      final var deadline = System.currentTimeMillis() + THE_ENGINE_LETS_GO_WITHIN.toMillis();
       final var toEnd = new LinkedHashMap<Long, Long>();
       final var refusals = new LinkedHashMap<Long, String>();
-      while (true) {
-        stillRunning(client)
-            .stream()
-            .filter(workflow -> workflow.getParentProcessInstanceKey() == null)
-            .filter(workflow -> !toEnd.containsKey(workflow.getProcessInstanceKey()))
-            .forEach(workflow -> {
-              cancel(client, workflow.getProcessInstanceKey(), refusals);
-              toEnd.put(workflow.getProcessInstanceKey(), workflow.getProcessDefinitionKey());
-            });
-        // a task between two states belongs to a workflow which is ending already. It may be a
-        // child, which the search above skips. This waits for its workflow the same way
-        userTasksBetweenTwoStates(client)
-            .forEach(task -> toEnd.putIfAbsent(task.getProcessInstanceKey(), task.getProcessDefinitionKey()));
-        answerTheListenerJobsOf(client, toEnd);
-        final var notOverYet = toEnd
-            .keySet()
-            .stream()
-            .filter(processInstanceKey -> !hasEnded(client, processInstanceKey))
-            .toList();
-        if (notOverYet.isEmpty()) {
-          return toEnd.size();
+      final var notOverYet = new AtomicReference<List<Long>>();
+      try {
+        Await.until(
+            () -> {
+              stillRunning(client)
+                  .stream()
+                  .filter(workflow -> workflow.getParentProcessInstanceKey() == null)
+                  .filter(workflow -> !toEnd.containsKey(workflow.getProcessInstanceKey()))
+                  .forEach(workflow -> {
+                    cancel(client, workflow.getProcessInstanceKey(), refusals);
+                    toEnd.put(workflow.getProcessInstanceKey(), workflow.getProcessDefinitionKey());
+                  });
+              // a task between two states belongs to a workflow which is ending already. It may
+              // be a child, which the search above skips. This waits for its workflow the same way
+              userTasksBetweenTwoStates(client)
+                  .forEach(task -> toEnd.putIfAbsent(task.getProcessInstanceKey(), task.getProcessDefinitionKey()));
+              answerTheListenerJobsOf(client, toEnd);
+              notOverYet.set(toEnd
+                  .keySet()
+                  .stream()
+                  .filter(processInstanceKey -> !hasEnded(client, processInstanceKey))
+                  .toList());
+              return notOverYet.get().isEmpty();
+            },
+            THE_ENGINE_LETS_GO_WITHIN,
+            ASK_AGAIN_AFTER,
+            "the workflows which "
+                + whoLeftIt
+                + " left to end");
+      } catch (final AssertionError timedOut) {
+        if (Thread.currentThread().isInterrupted()) {
+          // interrupted, not timed out: no workflow failed to end
+          throw timedOut;
         }
-        if (System.currentTimeMillis() > deadline) {
-          whyTheClusterCannotBeHandedOver = whyItCouldNotBeEnded(client, whoLeftIt, notOverYet, refusals);
-          throw new IllegalStateException(whyTheClusterCannotBeHandedOver);
-        }
-        pauseBeforeAskingAgain();
+        // the sentence of whyItCouldNotBeEnded explains the cause better than the timeout.
+        // Every later class reads it, so it is kept, and it is an IllegalStateException
+        // like every other refusal to hand the cluster over
+        whyTheClusterCannotBeHandedOver = whyItCouldNotBeEnded(client, whoLeftIt, notOverYet.get(), refusals);
+        throw new IllegalStateException(whyTheClusterCannotBeHandedOver, timedOut);
       }
+      return toEnd.size();
     }
 
   }
@@ -905,17 +919,29 @@ public abstract class TestOnTheSharedCluster {
   private static <T> T whatTheClusterAnswers(
       final Supplier<T> search) {
 
-    final var deadline = System.currentTimeMillis() + SEARCHABLE_WITHIN.toMillis();
-    while (true) {
-      try {
-        return search.get();
-      } catch (final RuntimeException refused) {
-        if (System.currentTimeMillis() > deadline) {
-          throw refused;
-        }
-        pauseBeforeAskingAgain();
-      }
+    final var answer = new AtomicReference<T>();
+    final var lastRefusal = new AtomicReference<RuntimeException>();
+    try {
+      Await.until(
+          () -> {
+            try {
+              answer.set(search.get());
+              return true;
+            } catch (final RuntimeException refused) {
+              lastRefusal.set(refused);
+              return false;
+            }
+          },
+          SEARCHABLE_WITHIN,
+          ASK_AGAIN_AFTER,
+          "the cluster to answer");
+    } catch (final AssertionError timedOut) {
+      // the refusal says more about a broken search than the timeout does
+      final var refused = lastRefusal.get();
+      refused.addSuppressed(timedOut);
+      throw refused;
     }
+    return answer.get();
 
   }
 
@@ -924,16 +950,11 @@ public abstract class TestOnTheSharedCluster {
    */
   private static final Duration SEARCHABLE_WITHIN = Duration.ofSeconds(60);
 
-  private static void pauseBeforeAskingAgain() {
-
-    try {
-      Thread.sleep(500);
-    } catch (final InterruptedException interrupted) {
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted while waiting for the cluster's search", interrupted);
-    }
-
-  }
+  /**
+   * How long the cleanup pauses before it asks the cluster again. Each question is a search
+   * or a command, so it is not sent ten times a second.
+   */
+  private static final Duration ASK_AGAIN_AFTER = Duration.ofMillis(500);
 
   /**
    * Cancels one workflow.

@@ -13,7 +13,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -76,12 +75,12 @@ public class Camunda8EventSubprocessIT extends SpringBootTestOnTheSharedCluster 
     assertNotNull(aggregateId);
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> "recordTakeOver".equals(
+        () -> "recordTakeOver".equals(
             repository
                 .findById(aggregateId)
                 .map(EventSubprocessDockerAggregate::getProcessedBy)
-                .orElse(null))),
-        WAIT_AT_MOST,
+                .orElse(null)),
+        WAIT_AT_MOST, ASK_EVERY,
         "the event subprocess to take the workflow over");
 
   }
@@ -99,24 +98,24 @@ public class Camunda8EventSubprocessIT extends SpringBootTestOnTheSharedCluster 
     transactionTemplate.executeWithoutResult(status -> messageWorkflowService
         .correlate(messageRepository.findById(aggregateId).orElseThrow(), "C8NoteAdded"));
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> "note;".equals(
+        () -> "note;".equals(
             messageRepository
                 .findById(aggregateId)
                 .map(MessageEventSubprocessDockerAggregate::getNotes)
-                .orElse(null))),
-        WAIT_AT_MOST,
+                .orElse(null)),
+        WAIT_AT_MOST, ASK_EVERY,
         "the message to start the event subprocess which does not interrupt the workflow");
 
     // the event subprocess which takes the workflow over
     transactionTemplate.executeWithoutResult(status -> messageWorkflowService
         .correlate(messageRepository.findById(aggregateId).orElseThrow(), "C8TakeOver"));
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> "recordMessageTakeOver".equals(
+        () -> "recordMessageTakeOver".equals(
             messageRepository
                 .findById(aggregateId)
                 .map(MessageEventSubprocessDockerAggregate::getTakenOverBy)
-                .orElse(null))),
-        WAIT_AT_MOST,
+                .orElse(null)),
+        WAIT_AT_MOST, ASK_EVERY,
         "the message to start the event subprocess which takes the workflow over");
     assertEquals(
         "note;",

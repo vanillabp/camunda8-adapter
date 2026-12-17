@@ -3,11 +3,11 @@ package io.vanillabp.camunda8.springboot.listeners;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +18,7 @@ import io.camunda.client.api.response.ActivatedJob;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -153,33 +154,37 @@ public class Camunda8TaskListenerVariablesCanaryIT extends TestOnTheSharedCluste
    * @return The activated job
    */
   private ActivatedJob awaitTheListenerJob(
-      final CamundaClient client) throws InterruptedException {
+      final CamundaClient client) {
 
-    final var deadline = System.currentTimeMillis() + 120_000;
-    while (System.currentTimeMillis() < deadline) {
-      // the cluster never hands a leased job to an activation which does not ask for a lease.
-      // This suite configures 'job-lease: use'
-      final var jobs = Camunda8JobLease
-          .leaseTheActivation(
-              client
-                  .newActivateJobsCommand()
-                  .jobType(JOB_TYPE)
-                  .maxJobsToActivate(1)
-                  .timeout(Duration.ofMinutes(2)))
-          .send()
-          .join()
-          .getJobs();
-      if (!jobs.isEmpty()) {
-        final var job = jobs.getFirst();
-        assertNotNull(job.getKey());
-        return job;
-      }
-      Thread.sleep(1000);
-    }
-    return fail(
-        "no task-listener job of type '"
+    final var found = new AtomicReference<ActivatedJob>();
+    Await.until(
+        () -> {
+          // the cluster never hands a leased job to an activation which does not ask for a
+          // lease. This suite configures 'job-lease: use'
+          final var jobs = Camunda8JobLease
+              .leaseTheActivation(
+                  client
+                      .newActivateJobsCommand()
+                      .jobType(JOB_TYPE)
+                      .maxJobsToActivate(1)
+                      .timeout(Duration.ofMinutes(2)))
+              .send()
+              .join()
+              .getJobs();
+          if (jobs.isEmpty()) {
+            return false;
+          }
+          found.set(jobs.getFirst());
+          return true;
+        },
+        Duration.ofSeconds(120),
+        Duration.ofSeconds(1),
+        "a task-listener job of type '"
             + JOB_TYPE
-            + "' within 120 seconds, so the cluster answered nothing this canary could read");
+            + "'. Without one, the cluster answered nothing this canary could read");
+    final var job = found.get();
+    assertNotNull(job.getKey());
+    return job;
 
   }
 

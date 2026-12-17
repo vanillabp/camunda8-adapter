@@ -21,7 +21,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.enums.JobState;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -70,12 +69,12 @@ public class Camunda8OpenJobsWithoutARecordIT extends TestOnTheSharedCluster {
         repository.save(aggregate("open-1"));
         workflowService.startWorkflow(aggregate("done-1"));
       });
-      Await.until(Asking.atMostEvery(ASK_EVERY, () -> OpenJobsWorkflowService.SERVED_AGGREGATE_IDS.contains("done-1")),
-          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), "the method to run");
+      Await.until(() -> OpenJobsWorkflowService.SERVED_AGGREGATE_IDS.contains("done-1"),
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), ASK_EVERY, "the method to run");
     }
     try (var client = testClient()) {
-      Await.until(Asking.atMostEvery(ASK_EVERY, () -> jobs(client, JobState.COMPLETED) == 1),
-          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), "the index to show the job completed");
+      Await.until(() -> jobs(client, JobState.COMPLETED) == 1,
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), ASK_EVERY, "the index to show the job completed");
     }
 
   }
@@ -97,8 +96,8 @@ public class Camunda8OpenJobsWithoutARecordIT extends TestOnTheSharedCluster {
       // the start event carries the listener which VanillaBP writes for a start the BPMS decides
       // on, and no application answers it now. The test answers it, the way the cleanup of the
       // shared cluster does, so the workflow reaches its service task
-      Await.until(Asking.atMostEvery(ASK_EVERY, () -> listenerJobsOfTheStart(client) > 0),
-          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN),
+      Await.until(() -> listenerJobsOfTheStart(client) > 0,
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), ASK_EVERY,
           "the index to show the listener job of the start event");
       final var startListenerType = client
           .newJobSearchRequest()
@@ -119,8 +118,8 @@ public class Camunda8OpenJobsWithoutARecordIT extends TestOnTheSharedCluster {
           .join()
           .getJobs()
           .forEach(job -> client.newCompleteCommand(job.getKey()).send().join());
-      Await.until(Asking.atMostEvery(ASK_EVERY, () -> jobs(client, JobState.CREATED) == 1),
-          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), "the index to show the open job");
+      Await.until(() -> jobs(client, JobState.CREATED) == 1,
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), ASK_EVERY, "the index to show the open job");
     }
     emptyTheDeliveryLog();
     final var before = output.getAll().length();
@@ -131,12 +130,12 @@ public class Camunda8OpenJobsWithoutARecordIT extends TestOnTheSharedCluster {
               + THE_FINDING),
           () -> "the open job, and not the completed one: "
               + said);
-      Await.until(Asking.atMostEvery(ASK_EVERY, () -> OpenJobsWorkflowService.SERVED_AGGREGATE_IDS.contains("open-1")),
-          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), "the open job to be delivered");
+      Await.until(() -> OpenJobsWorkflowService.SERVED_AGGREGATE_IDS.contains("open-1"),
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), ASK_EVERY, "the open job to be delivered");
     }
     try (var client = testClient()) {
-      Await.until(Asking.atMostEvery(ASK_EVERY, () -> jobs(client, JobState.COMPLETED) == 2),
-          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), "the index to show both jobs completed");
+      Await.until(() -> jobs(client, JobState.COMPLETED) == 2,
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), ASK_EVERY, "the index to show both jobs completed");
     }
 
   }

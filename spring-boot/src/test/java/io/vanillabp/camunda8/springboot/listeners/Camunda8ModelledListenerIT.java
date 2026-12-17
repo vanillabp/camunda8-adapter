@@ -3,8 +3,9 @@ package io.vanillabp.camunda8.springboot.listeners;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
 import org.junit.jupiter.api.DisplayName;
@@ -15,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -60,7 +62,7 @@ public class Camunda8ModelledListenerIT extends SpringBootTestOnTheSharedCluster
   public void everyListenerReachesAMethod() throws Exception {
 
     final var aggregate = runAWorkflow(
-        "the listeners did not all reach a method",
+        "every listener to reach a method",
         Camunda8ModelledListenerIT::everyListenerRan);
 
     assertTrue(aggregate.isTheWorkWasDone(), "the ordinary task ran as it always did");
@@ -72,7 +74,7 @@ public class Camunda8ModelledListenerIT extends SpringBootTestOnTheSharedCluster
   public void whatAnEndListenerWroteReachesTheProcess() throws Exception {
 
     final var aggregate = runAWorkflow(
-        "the gateway behind the task never decided",
+        "the gateway behind the task to decide",
         candidate -> candidate.isTheProcessSawTheAudit() || candidate.isTheProcessMissedTheAudit());
 
     assertTrue(
@@ -97,44 +99,39 @@ public class Camunda8ModelledListenerIT extends SpringBootTestOnTheSharedCluster
    * Starts a workflow and waits until the aggregate in the database says what the test is
    * about.
    *
-   * @param whatWasMissing What the failure message says did not happen
+   * @param whatIsAwaited What the test waits for, as the failure message says it
    * @param done Whether the aggregate has reached the state the test waits for
    * @return The aggregate as the database holds it
    */
   private ListenerDockerAggregate runAWorkflow(
-      final String whatWasMissing,
-      final Predicate<ListenerDockerAggregate> done) throws Exception {
+      final String whatIsAwaited,
+      final Predicate<ListenerDockerAggregate> done) {
 
     final var aggregateId = transactionTemplate
         .execute(status -> workflowService.startWorkflow().getId());
     assertNotNull(aggregateId);
 
-    final var deadline = System.currentTimeMillis() + 150_000;
-    while (System.currentTimeMillis() < deadline) {
-      final var aggregate = transactionTemplate
-          .execute(status -> repository.findById(aggregateId).orElseThrow());
-      if (done.test(aggregate)) {
-        return aggregate;
-      }
-      Thread.sleep(1000);
-    }
-
-    final var aggregate = transactionTemplate
-        .execute(status -> repository.findById(aggregateId).orElseThrow());
-    fail(
-        ("%s within 150 seconds: prepared %s, the work done %s, audited %s, archived %s, the "
-            + "process saw the audit %s, the process missed it %s. A listener job nothing serves "
-            + "stops the workflow there with no incident and no message, which is what this key "
-            + "exists for")
+    final var aggregate = new AtomicReference<ListenerDockerAggregate>();
+    Await.until(
+        () -> {
+          aggregate.set(transactionTemplate
+              .execute(status -> repository.findById(aggregateId).orElseThrow()));
+          return done.test(aggregate.get());
+        },
+        Duration.ofSeconds(150),
+        Duration.ofSeconds(1),
+        whatIsAwaited,
+        () -> ("prepared %s, the work done %s, audited %s, archived %s, the process saw the "
+            + "audit %s, the process missed it %s. A listener job nothing serves stops the "
+            + "workflow there with no incident and no message, which is what this key exists for")
             .formatted(
-                whatWasMissing,
-                aggregate.isTheWorkWasPrepared(),
-                aggregate.isTheWorkWasDone(),
-                aggregate.isTheWorkWasAudited(),
-                aggregate.isTheOrderWasArchived(),
-                aggregate.isTheProcessSawTheAudit(),
-                aggregate.isTheProcessMissedTheAudit()));
-    return aggregate;
+                aggregate.get().isTheWorkWasPrepared(),
+                aggregate.get().isTheWorkWasDone(),
+                aggregate.get().isTheWorkWasAudited(),
+                aggregate.get().isTheOrderWasArchived(),
+                aggregate.get().isTheProcessSawTheAudit(),
+                aggregate.get().isTheProcessMissedTheAudit()));
+    return aggregate.get();
 
   }
 

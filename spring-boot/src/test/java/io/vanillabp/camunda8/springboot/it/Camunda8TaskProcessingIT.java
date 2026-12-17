@@ -41,7 +41,6 @@ import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.camunda8.processservice.Camunda8ProcessService;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
 import io.vanillabp.camunda8.springboot.client.VanillaBpCamunda8Properties;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.test.ClusterLog;
 import io.vanillabp.camunda8.wiring.Camunda8TaskWiring;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
@@ -196,7 +195,7 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
   /**
    * Waits for a condition, says every {@link #PROGRESS_INTERVAL_MS} what it is still missing,
    * and, if the condition never becomes true, says what it saw at the end. It asks the
-   * condition at most every {@link #ASK_EVERY}, the interval its wait loop had before.
+   * condition every {@link #ASK_EVERY}, the interval its wait loop had before.
    * <p>
    * A message which holds nothing but its own description makes a timeout in a runner
    * impossible to read. The run is gone, and "the notification never came" leaves every
@@ -215,12 +214,11 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
       final String description,
       final Supplier<String> whatWasSeen) {
 
-    final var asked = Asking.atMostEvery(ASK_EVERY, condition);
     final var startedAt = System.currentTimeMillis();
     final var nextProgressAt = new AtomicLong(startedAt + PROGRESS_INTERVAL_MS);
     Await.until(
         () -> {
-          if (asked.getAsBoolean()) {
+          if (condition.getAsBoolean()) {
             return true;
           }
           final var now = System.currentTimeMillis();
@@ -234,6 +232,7 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
           return false;
         },
         timeout,
+        ASK_EVERY,
         description,
         whatWasSeen == null
             ? null

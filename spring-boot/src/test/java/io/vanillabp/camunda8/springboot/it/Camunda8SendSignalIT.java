@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.time.Duration;
 import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
@@ -17,6 +18,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -91,18 +93,21 @@ public class Camunda8SendSignalIT extends SpringBootTestOnTheSharedCluster {
    * @param aggregateIds The workflows waiting for the signal
    */
   private void broadcastUntilEveryWorkflowContinued(
-      final Long... aggregateIds) throws Exception {
+      final Long... aggregateIds) {
 
-    final var deadline = System.currentTimeMillis() + 150_000;
-    while (!everyWorkflowContinued(aggregateIds)) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("the workflows waiting for the signal never continued");
-      }
-      // the application passes the PLAIN signal name. The deployed model carries the
-      // prefixed one
-      transactionTemplate.executeWithoutResult(status -> workflowService.broadcast("OrderReceived"));
-      Thread.sleep(2000);
-    }
+    Await.until(
+        () -> {
+          if (everyWorkflowContinued(aggregateIds)) {
+            return true;
+          }
+          // the application passes the PLAIN signal name. The deployed model carries the
+          // prefixed one
+          transactionTemplate.executeWithoutResult(status -> workflowService.broadcast("OrderReceived"));
+          return false;
+        },
+        Duration.ofSeconds(150),
+        Duration.ofSeconds(2),
+        "the workflows waiting for the signal to continue");
 
   }
 

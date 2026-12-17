@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -21,7 +22,6 @@ import io.camunda.client.api.search.enums.ProcessInstanceState;
 import io.camunda.client.api.search.response.Incident;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -121,9 +121,9 @@ public class Camunda8RetriesOfTheListenersVanillaBpWritesIT extends SpringBootTe
     whatAnOperatorDoes(incident);
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> "COMPLETED".equals(transactionTemplate
-            .execute(status -> repository.findById(aggregateId).orElseThrow().getEndedAs()))),
-        WAIT_AT_MOST,
+        () -> "COMPLETED".equals(transactionTemplate
+            .execute(status -> repository.findById(aggregateId).orElseThrow().getEndedAs())),
+        WAIT_AT_MOST, ASK_EVERY,
         "the end of the workflow to be reported once the operator gave the job a retry");
     awaitTheEndOf(incident.getProcessInstanceKey());
 
@@ -183,32 +183,36 @@ public class Camunda8RetriesOfTheListenersVanillaBpWritesIT extends SpringBootTe
 
   }
 
-  private Incident awaitTheIncident() throws InterruptedException {
+  private Incident awaitTheIncident() {
 
-    final var deadline = System.currentTimeMillis() + INCIDENT_WITHIN_MILLIS;
-    while (System.currentTimeMillis() < deadline) {
-      final var incidents = client()
-          .newIncidentSearchRequest()
-          .filter(filter -> filter
-              .processDefinitionId(PROCESS_ID)
-              .state(IncidentState.ACTIVE))
-          .send()
-          .join()
-          .items()
-          .stream()
-          .filter(incident -> !RESOLVED_INCIDENTS.contains(incident.getIncidentKey()))
-          .toList();
-      if (!incidents.isEmpty()) {
-        return incidents.getFirst();
-      }
-      Thread.sleep(500);
-    }
-    throw new AssertionError(
-        "no incident within %d seconds. The method was called %d times at the end and %d times at the start"
+    final var found = new AtomicReference<Incident>();
+    Await.until(
+        () -> {
+          final var incidents = client()
+              .newIncidentSearchRequest()
+              .filter(filter -> filter
+                  .processDefinitionId(PROCESS_ID)
+                  .state(IncidentState.ACTIVE))
+              .send()
+              .join()
+              .items()
+              .stream()
+              .filter(incident -> !RESOLVED_INCIDENTS.contains(incident.getIncidentKey()))
+              .toList();
+          if (incidents.isEmpty()) {
+            return false;
+          }
+          found.set(incidents.getFirst());
+          return true;
+        },
+        Duration.ofMillis(INCIDENT_WITHIN_MILLIS),
+        Duration.ofMillis(500),
+        "an incident",
+        () -> "the method was called %d times at the end and %d times at the start"
             .formatted(
-                INCIDENT_WITHIN_MILLIS / 1000,
                 OwnListenerRetriesDockerWorkflowService.ENDS_REPORTED.get(),
                 OwnListenerRetriesDockerWorkflowService.STARTS_ASKED_FOR.get()));
+    return found.get();
 
   }
 
@@ -216,7 +220,7 @@ public class Camunda8RetriesOfTheListenersVanillaBpWritesIT extends SpringBootTe
       final long processInstanceKey) throws InterruptedException {
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> {
+        () -> {
           try {
             return client()
                 .newProcessInstanceGetRequest(processInstanceKey)
@@ -226,8 +230,8 @@ public class Camunda8RetriesOfTheListenersVanillaBpWritesIT extends SpringBootTe
           } catch (final RuntimeException notSearchableYet) {
             return false;
           }
-        }),
-        WAIT_AT_MOST,
+        },
+        WAIT_AT_MOST, ASK_EVERY,
         "the workflow to complete once the operator gave the job a retry");
 
   }
