@@ -20,7 +20,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.adapter.spi.MigratableProcessService;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -125,7 +124,7 @@ public class Camunda8LocatingWorkflowsIT extends SpringBootTestOnTheSharedCluste
     final var aggregateId = transactionTemplate
         .execute(status -> workflowService.startWorkflow().getLoanRequestId());
     assertNotNull(aggregateId);
-    Await.until(Asking.atMostEvery(ASK_EVERY, () -> queryApiKnows(aggregateId)), WAIT_AT_MOST,
+    Await.until(() -> queryApiKnows(aggregateId), WAIT_AT_MOST, ASK_EVERY,
         "the query API to know the started workflow");
     return aggregateId;
 
@@ -143,12 +142,12 @@ public class Camunda8LocatingWorkflowsIT extends SpringBootTestOnTheSharedCluste
     transactionTemplate.executeWithoutResult(status -> workflowService.correlate(aggregateId));
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> "messageArrived".equals(
+        () -> "messageArrived".equals(
             repository
                 .findById(aggregateId)
                 .map(SecondaryStorageDockerAggregate::getProcessedBy)
-                .orElse(null))),
-        WAIT_AT_MOST,
+                .orElse(null)),
+        WAIT_AT_MOST, ASK_EVERY,
         "the task behind the message catch event to run");
 
   }
@@ -168,12 +167,12 @@ public class Camunda8LocatingWorkflowsIT extends SpringBootTestOnTheSharedCluste
     transactionTemplate.executeWithoutResult(status -> workflowService.correlate(aggregateId));
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> "messageArrived".equals(
+        () -> "messageArrived".equals(
             repository
                 .findById(aggregateId)
                 .map(SecondaryStorageDockerAggregate::getProcessedBy)
-                .orElse(null))),
-        WAIT_AT_MOST,
+                .orElse(null)),
+        WAIT_AT_MOST, ASK_EVERY,
         "the task behind the message catch event to run");
 
   }
@@ -205,21 +204,21 @@ public class Camunda8LocatingWorkflowsIT extends SpringBootTestOnTheSharedCluste
 
     transactionTemplate.executeWithoutResult(status -> workflowService.correlate(aggregateId));
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> "messageArrived".equals(
+        () -> "messageArrived".equals(
             repository
                 .findById(aggregateId)
                 .map(SecondaryStorageDockerAggregate::getProcessedBy)
-                .orElse(null))),
-        WAIT_AT_MOST,
+                .orElse(null)),
+        WAIT_AT_MOST, ASK_EVERY,
         "the task behind the message catch event to run");
 
     // the instance ends right after that task. The exporter needs a moment to say so
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> {
+        () -> {
           final var history = transactionTemplate.execute(status -> workflowService.historyOf(aggregateId));
           return (history != null) && (history.endTime() != null);
-        }),
-        WAIT_AT_MOST,
+        },
+        WAIT_AT_MOST, ASK_EVERY,
         "the query API to report the workflow as ended");
 
     // the probe must answer COMPLETED here, not UNKNOWN_TO_BPMS. An ended workflow still

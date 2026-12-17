@@ -18,7 +18,6 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -90,7 +89,7 @@ public class Camunda8BpmsInitiatedStartIT {
 
     // the timer fires a second after the deployment. The start execution listener holds
     // the instance back until the application's method has built the aggregate
-    Await.until(Asking.atMostEvery(ASK_EVERY, () -> !repository.findAll().isEmpty()), WAIT_AT_MOST,
+    Await.until(() -> !repository.findAll().isEmpty(), WAIT_AT_MOST, ASK_EVERY,
         "the timer to fire and the aggregate to be created");
 
     final var aggregates = repository.findAll();
@@ -109,23 +108,23 @@ public class Camunda8BpmsInitiatedStartIT {
     // the service task after the start event ran against exactly that aggregate. This
     // proves that the listener completion wrote the aggregate-ID variable
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> "recordTimerStart".equals(
+        () -> "recordTimerStart".equals(
             repository
                 .findById(aggregate.getId())
                 .map(TimerStartDockerAggregate::getProcessedBy)
-                .orElse(null))),
-        WAIT_AT_MOST,
+                .orElse(null)),
+        WAIT_AT_MOST, ASK_EVERY,
         "the task following the timer start event to be processed");
 
     // The cluster reports the end of the workflow, and the application's
     // method ran against the aggregate
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> "COMPLETED".equals(
+        () -> "COMPLETED".equals(
             repository
                 .findById(aggregate.getId())
                 .map(TimerStartDockerAggregate::getEndedAs)
-                .orElse(null))),
-        WAIT_AT_MOST,
+                .orElse(null)),
+        WAIT_AT_MOST, ASK_EVERY,
         "the end of the workflow to be reported");
 
   }

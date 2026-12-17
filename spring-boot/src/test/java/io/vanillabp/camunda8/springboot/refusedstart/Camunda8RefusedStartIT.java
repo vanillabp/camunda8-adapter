@@ -27,7 +27,6 @@ import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8RefusedStart;
 import io.vanillabp.camunda8.processservice.Camunda8ProcessService;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.integration.test.utils.outbox.PhaseTwoOutboxReader;
@@ -256,14 +255,14 @@ public class Camunda8RefusedStartIT extends SpringBootTestOnTheSharedCluster {
     // is the difference worth writing down. The Camunda 7 case loses the workflow without a
     // word. This one keeps it and says what is wrong with it
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> !client()
+        () -> !client()
             .newIncidentSearchRequest()
             .filter(filter -> filter.processInstanceKey(instance.getProcessInstanceKey()))
             .send()
             .join()
             .items()
-            .isEmpty()),
-        WAIT_AT_MOST,
+            .isEmpty(),
+        WAIT_AT_MOST, ASK_EVERY,
         "the incident of the instance whose gateway condition cannot be evaluated");
 
   }
@@ -329,7 +328,7 @@ public class Camunda8RefusedStartIT extends SpringBootTestOnTheSharedCluster {
 
     // the search reads secondary storage, and the exporter fills it. So the deployment of
     // the boot shows up a moment after the application is up
-    Await.until(Asking.atMostEvery(ASK_EVERY, () -> !deployedProcesses().isEmpty()), WAIT_AT_MOST,
+    Await.until(() -> !deployedProcesses().isEmpty(), WAIT_AT_MOST, ASK_EVERY,
         "the deployment of the application under test");
     return deployedProcesses().getFirst();
 
@@ -384,10 +383,10 @@ public class Camunda8RefusedStartIT extends SpringBootTestOnTheSharedCluster {
       final List<String> entryIdsBefore) throws InterruptedException {
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> theEntryAddedTo(entryIdsBefore)
+        () -> theEntryAddedTo(entryIdsBefore)
             .map(Entry::isBlocked)
-            .orElse(Boolean.FALSE)),
-        WAIT_AT_MOST,
+            .orElse(Boolean.FALSE),
+        WAIT_AT_MOST, ASK_EVERY,
         "the outbox entry of the refused start to be blocked");
 
     // one attempt, not fifty. The adapter called the refusal permanent. So the store wrote

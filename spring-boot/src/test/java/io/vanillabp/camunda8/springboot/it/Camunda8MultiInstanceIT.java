@@ -14,7 +14,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -84,12 +83,12 @@ public class Camunda8MultiInstanceIT extends SpringBootTestOnTheSharedCluster {
     assertNotNull(aggregateId);
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> repository
+        () -> repository
             .findById(aggregateId)
             .map(MiDockerAggregate::getNested)
             .filter(nested -> nested.split(",").length == 6)
-            .isPresent()),
-        WAIT_AT_MOST,
+            .isPresent(),
+        WAIT_AT_MOST, ASK_EVERY,
         "all six iterations of the nested multi-instance task to have run");
 
     final var aggregate = repository
@@ -118,12 +117,12 @@ public class Camunda8MultiInstanceIT extends SpringBootTestOnTheSharedCluster {
     assertNotNull(aggregateId);
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> callRepository
+        () -> callRepository
             .findById(aggregateId)
             .map(MiCallDockerAggregate::getTwoLevelsDown)
             .filter(reported -> reported.split(",").length == 2)
-            .isPresent()),
-        WAIT_AT_MOST,
+            .isPresent(),
+        WAIT_AT_MOST, ASK_EVERY,
         "both groups to have run through the called process and the one it calls");
 
     final var aggregate = callRepository
@@ -162,12 +161,12 @@ public class Camunda8MultiInstanceIT extends SpringBootTestOnTheSharedCluster {
     assertNotNull(aggregateId);
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> feelRepository
+        () -> feelRepository
             .findById(aggregateId)
             .map(MiFeelDockerAggregate::getReported)
             .filter(reported -> reported.split(",").length == 6)
-            .isPresent()),
-        WAIT_AT_MOST,
+            .isPresent(),
+        WAIT_AT_MOST, ASK_EVERY,
         "all six calls of the three subprocesses to have run");
 
     final var reported = feelRepository
@@ -196,12 +195,12 @@ public class Camunda8MultiInstanceIT extends SpringBootTestOnTheSharedCluster {
     assertNotNull(aggregateId);
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> feelRepository
+        () -> feelRepository
             .findById(aggregateId)
             .map(MiFeelDockerAggregate::getReported)
             .filter(reported -> reported.split(",").length == 6)
-            .isPresent()),
-        WAIT_AT_MOST,
+            .isPresent(),
+        WAIT_AT_MOST, ASK_EVERY,
         "all six calls of the three subprocesses to have run");
 
     final var lines = List

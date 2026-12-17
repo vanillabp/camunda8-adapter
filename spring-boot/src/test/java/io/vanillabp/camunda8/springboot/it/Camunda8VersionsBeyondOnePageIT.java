@@ -14,7 +14,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.deployment.Camunda8ProcessVersions;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -131,8 +130,8 @@ public class Camunda8VersionsBeyondOnePageIT extends TestOnTheSharedCluster {
       // reads. So a run against an adapter which stops at one page fails on the answer, and
       // does not wait out this window
       Await.until(
-          Asking.atMostEvery(ASK_EVERY, () -> howManyVersionsTheClusterReports(client) >= VERSIONS),
-          Duration.ofMillis(THE_EXPORTER_CATCHES_UP_WITHIN),
+          () -> howManyVersionsTheClusterReports(client) >= VERSIONS,
+          Duration.ofMillis(THE_EXPORTER_CATCHES_UP_WITHIN), ASK_EVERY,
           "the cluster to report all %d deployed versions".formatted(Integer.valueOf(VERSIONS)),
           () -> "the cluster reported %d of them"
               .formatted(Integer.valueOf(howManyVersionsTheClusterReports(client))));

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -15,7 +16,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.service.TaskEvent;
@@ -96,11 +96,10 @@ public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
     assertNotNull(aggregateId);
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY,
-            () -> (whatHappenedTo(aggregateId, "theServedUserTask") != null) && (whatHappenedTo(aggregateId,
-                "thePlainUserTask") != null) && (whatHappenedTo(aggregateId,
-                    "theForeignUserTask") != null) && (whatHappenedTo(aggregateId, "keepTheWorkflowAwake") != null)),
-        Duration.ofSeconds(120),
+        () -> (whatHappenedTo(aggregateId, "theServedUserTask") != null) && (whatHappenedTo(aggregateId,
+            "thePlainUserTask") != null) && (whatHappenedTo(aggregateId,
+                "theForeignUserTask") != null) && (whatHappenedTo(aggregateId, "keepTheWorkflowAwake") != null),
+        Duration.ofSeconds(120), ASK_EVERY,
         "all three user tasks and the asynchronous task to be open at once");
 
     // completed through the raw client, as a task list does. VanillaBP's own 'canceling'
@@ -109,9 +108,8 @@ public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
     completeThroughTheCluster(taskIdOf(aggregateId, "theForeignUserTask"));
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY,
-            () -> TaskEvent.Event.CANCELED.name().equals(whatHappenedTo(aggregateId, "thePlainUserTask"))),
-        Duration.ofSeconds(120),
+        () -> TaskEvent.Event.CANCELED.name().equals(whatHappenedTo(aggregateId, "thePlainUserTask")),
+        Duration.ofSeconds(120), ASK_EVERY,
         "the next wake-up to report the user task which is gone");
 
     assertEquals(
@@ -136,9 +134,8 @@ public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
     // half shows that the probe really reached it
     completeThroughTheCluster(taskIdOf(aggregateId, "theServedUserTask"));
     Await.until(
-        Asking.atMostEvery(ASK_EVERY,
-            () -> TaskEvent.Event.CANCELED.name().equals(whatHappenedTo(aggregateId, "theServedUserTask"))),
-        Duration.ofSeconds(120),
+        () -> TaskEvent.Event.CANCELED.name().equals(whatHappenedTo(aggregateId, "theServedUserTask")),
+        Duration.ofSeconds(120), ASK_EVERY,
         "the user task whose updating listener this application serves to be reported as gone");
     assertEquals(
         0,
@@ -183,26 +180,33 @@ public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
    * helper and gets the <code>409</code>. So the test, which plays the task list, waits here.
    */
   private void completeThroughTheCluster(
-      final String userTaskKey) throws InterruptedException {
+      final String userTaskKey) {
 
     assertNotNull(userTaskKey, "the user task has to be known before it can be completed elsewhere");
-    final var deadline = System.currentTimeMillis() + 10000;
-    while (true) {
-      try {
-        clientFactoryRegistry
-            .getFactory("c8")
-            .getClient()
-            .newCompleteUserTaskCommand(Long.parseLong(userTaskKey))
-            .send()
-            .join();
-        return;
-      } catch (final RuntimeException e) {
-        if (!Camunda8Errors.refusedAboutAUserTaskItHolds(e) || (System.currentTimeMillis() > deadline)) {
-          throw e;
-        }
-        Thread.sleep(100);
-      }
-    }
+    final var lastRefusal = new AtomicReference<RuntimeException>();
+    Await.until(
+        () -> {
+          try {
+            clientFactoryRegistry
+                .getFactory("c8")
+                .getClient()
+                .newCompleteUserTaskCommand(Long.parseLong(userTaskKey))
+                .send()
+                .join();
+            return true;
+          } catch (final RuntimeException e) {
+            if (!Camunda8Errors.refusedAboutAUserTaskItHolds(e)) {
+              throw e;
+            }
+            lastRefusal.set(e);
+            return false;
+          }
+        },
+        Duration.ofSeconds(10),
+        "the cluster to take the completion of user task "
+            + userTaskKey,
+        () -> "the last refusal: "
+            + lastRefusal.get());
 
   }
 

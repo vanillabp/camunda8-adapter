@@ -13,7 +13,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.service.TaskEvent;
@@ -71,9 +70,8 @@ public class Camunda8OtherOpenTasksIT extends SpringBootTestOnTheSharedCluster {
     OtherOpenTasksDockerWorkflowService.WHAT_HAPPENED.remove(String.valueOf(aggregateId));
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY,
-            () -> (taskOf(aggregateId, true) != null) && (taskOf(aggregateId, false) != null)),
-        Duration.ofSeconds(60),
+        () -> (taskOf(aggregateId, true) != null) && (taskOf(aggregateId, false) != null),
+        Duration.ofSeconds(60), ASK_EVERY,
         "both asynchronous tasks to be open at once");
     final var takenAwayTaskId = taskOf(aggregateId, true);
     assertNotNull(takenAwayTaskId);
@@ -90,11 +88,11 @@ public class Camunda8OtherOpenTasksIT extends SpringBootTestOnTheSharedCluster {
     // open. So a test which waited for the map and read the aggregate right after could
     // read the aggregate before the commit wrote anything into it
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> repository
+        () -> repository
             .findById(aggregateId)
             .map(OtherOpenTasksDockerAggregate::getWhatHappenedToTheTakenTask)
-            .orElse(null) != null),
-        Duration.ofSeconds(120),
+            .orElse(null) != null,
+        Duration.ofSeconds(120), ASK_EVERY,
         "the next wake-up of the workflow to report the task which is gone");
 
     assertEquals(

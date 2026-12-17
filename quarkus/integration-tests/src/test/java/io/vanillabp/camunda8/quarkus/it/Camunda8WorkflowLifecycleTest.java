@@ -28,7 +28,6 @@ import org.testcontainers.containers.GenericContainer;
 import io.quarkus.test.QuarkusProdModeTest;
 import io.restassured.RestAssured;
 import io.restassured.specification.RequestSpecification;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.OneFreePortPerJvm;
@@ -242,7 +241,7 @@ public class Camunda8WorkflowLifecycleTest {
   /**
    * Waits for a condition, says every {@link #PROGRESS_INTERVAL_MS} what it is still missing,
    * and, if the condition never becomes true, says what it saw at the end. It asks the
-   * condition at most every {@link #ASK_EVERY}, the interval its wait loop had before.
+   * condition every {@link #ASK_EVERY}, the interval its wait loop had before.
    * <p>
    * A timeout in a runner is hard to read if its message only holds its own description. The
    * run is gone, and "the notification never came" leaves every explanation open. So a caller
@@ -261,12 +260,11 @@ public class Camunda8WorkflowLifecycleTest {
       final String description,
       final Supplier<String> whatWasSeen) {
 
-    final var asked = Asking.atMostEvery(ASK_EVERY, condition);
     final var startedAt = System.currentTimeMillis();
     final var nextProgressAt = new AtomicLong(startedAt + PROGRESS_INTERVAL_MS);
     Await.until(
         () -> {
-          if (asked.getAsBoolean()) {
+          if (condition.getAsBoolean()) {
             return true;
           }
           final var now = System.currentTimeMillis();
@@ -280,6 +278,7 @@ public class Camunda8WorkflowLifecycleTest {
           return false;
         },
         timeout,
+        ASK_EVERY,
         description,
         whatWasSeen == null
             ? null

@@ -55,8 +55,9 @@
       "enabled": false
     },
     {
-      "description": "The modules which both platforms use take the older of the two versions which the Spring Boot BOM and the Quarkus BOM manage. Those versions move when the older BOM moves, never on their own, so Renovate leaves the files which hold them alone. SharedModulesTakeTheOlderBomVersionTest in the coverage gate says when one of them has to move.",
+      "description": "The modules which both platforms use take the older of the two versions which the Spring Boot BOM and the Quarkus BOM manage. Those versions move when the older BOM moves, never on their own, so Renovate leaves the files which hold them alone. SharedModulesTakeTheOlderBomVersionTest in the coverage gate says when one of them has to move. The import of the Spring Boot BOM in core/pom.xml is not such a version: it reads 'spring-boot.version' of the root POM, the same property the Spring Boot modules use, so it stays out of this rule and moves with Spring Boot.",
       "matchFileNames": ["core/pom.xml", "test-support/pom.xml", "test-coverage-report/coverage-gate/pom.xml"],
+      "matchPackageNames": ["!org.springframework.boot:spring-boot-dependencies"],
       "enabled": false
     },
     {

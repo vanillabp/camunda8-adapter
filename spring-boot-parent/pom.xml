@@ -18,11 +18,10 @@
        it too. A library which the Spring Boot BOM manages gets no version of ours in these
        modules. See decision 112 in the repository's DECISIONS.md.
 
-       The property stands in this file, next to the import which uses it, so whoever raises
-       Spring Boot finds both in one place. -->
+       The version of the import, 'spring-boot.version', stands in the root POM, because
+       core/pom.xml imports the same BOM. -->
 
   <properties>
-    <spring-boot.version>4.1.3</spring-boot.version>
     <!-- this parent POM stays off Maven Central, see 'central.publishing.excluded' in the
          root POM. Its modules inherit the name, which is not theirs, so they are still
          published -->

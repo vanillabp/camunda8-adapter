@@ -4954,6 +4954,29 @@ path reads its version from the module's `dependencyManagement`. The Quarkus BOM
 Lombok, so `quarkus/pom.xml` and the shared modules pin the version which the Spring Boot BOM
 manages.
 
+**Addendum:** the tests of `core` now run on a classpath which a BOM aligns. `core` imports the
+Spring Boot BOM as the last entry of its `dependencyManagement`. Maven cannot limit an import to the
+test scope. But an entry of the module's own `dependencyManagement`, or of a parent's, wins over an
+imported one. So the pins of `core` keep the older of the two BOM versions, and the pins of the root
+POM (the Camunda client, protobuf) stay as well. The BOM decides only what nobody pins. Netty, for
+example, came as 4.2.22 next to 4.1.124 on line 8.8 and as 4.2.21 next to 4.2.15 on line 8.10, and
+now comes as one version on every line. Where a pinned library has sibling artifacts which `core`
+does not declare (`mockito-junit-jupiter`, Byte Buddy, `micrometer-commons` and
+`micrometer-observation`), `core` pins them as well, at the older version. Otherwise the import
+would give them the newer version of Spring Boot, next to the older library they belong to.
+
+The sentence of the first addendum "Importing one of the two BOMs would bring back the problem this
+entry describes" does not hold for this import, for two reasons. First, the pins still win, so the
+code of `core` still compiles against the older version. Second, the import does not reach an
+application. `core` publishes a flattened POM without `dependencyManagement` (decision 39). The
+published POM of `core` was the same before and after the import. A Quarkus application and a Spring
+Boot application which depend on `core` resolved the same versions before and after, with Maven 3.9
+and with Maven 4. The version of the import is `spring-boot.version`, which now stands in the root
+POM, so `core` and the Spring Boot modules always take the same Spring Boot BOM. `test-support`
+imports nothing, because it has no tests. `SharedModulesTakeTheOlderBomVersionTest` still counts
+`core` as shared, because a module now counts as shared when no PARENT of it imports a BOM. The test
+fails when a shared module imports any BOM other than the Spring Boot BOM of that property.
+
 ### 113. A key which holds a time takes an ISO-8601 duration only, on every platform
 
 Proposed on 2026-12-07, for the patch release 2.0.1.

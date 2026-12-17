@@ -19,7 +19,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.processservice.Camunda8ProcessService;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.adapter.spi.WorkflowAwareness;
 import io.vanillabp.integration.adapter.spi.WorkflowScope;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
@@ -156,9 +155,8 @@ public class Camunda8DeploymentAndStartIT extends SpringBootTestOnTheSharedClust
     // after the commit, the phase-two outbox dispatches the create. Later the worker
     // activates the service task of the started instance, which carries the aggregateId
     Await.until(
-        Asking.atMostEvery(ASK_EVERY,
-            () -> DockerWorkflowService.ACTIVATED_AGGREGATE_IDS.contains(expectedAggregateId)),
-        Duration.ofSeconds(20),
+        () -> DockerWorkflowService.ACTIVATED_AGGREGATE_IDS.contains(expectedAggregateId),
+        Duration.ofSeconds(20), ASK_EVERY,
         "a process instance with aggregateId '"
             + expectedAggregateId
             + "' after commit",

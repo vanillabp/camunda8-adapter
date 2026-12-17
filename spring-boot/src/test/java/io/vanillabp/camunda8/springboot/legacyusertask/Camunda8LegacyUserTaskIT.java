@@ -15,6 +15,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.MethodOrderer;
@@ -29,7 +30,6 @@ import org.springframework.context.ConfigurableApplicationContext;
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.enums.ProcessInstanceState;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.wiring.Camunda8TaskWiring;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
@@ -114,8 +114,8 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
       record("the earlier deployment: version %d, workflow %d".formatted(version, instance.getProcessInstanceKey()));
 
       Await.until(
-          Asking.atMostEvery(ASK_EVERY, () -> jobsOfTheOldShape(client) > 0),
-          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN),
+          () -> jobsOfTheOldShape(client) > 0,
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), ASK_EVERY,
           "the job of the old shape to reach the search");
 
       // the same tag with a job type of its own, under a process id of its own: which job type
@@ -324,25 +324,31 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
     try (var client = testClient()) {
       // the version this boot deployed: the newest one which carries the listeners VanillaBP
       // writes into a Camunda user task
-      io.camunda.client.api.search.response.ProcessDefinition found = null;
-      final var targetDeadline = System.currentTimeMillis() + THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN;
-      while ((found == null) && (System.currentTimeMillis() < targetDeadline)) {
-        Thread.sleep(500);
-        for (final var definition : client
-            .newProcessDefinitionSearchRequest()
-            .filter(filter -> filter.processDefinitionId(THE_PROCESS_AS_THE_CLUSTER_KNOWS_IT))
-            .sort(sort -> sort.version().desc())
-            .send()
-            .join()
-            .items()) {
-          final var xml = client.newProcessDefinitionGetXmlRequest(definition.getProcessDefinitionKey()).send().join();
-          if (xml.contains("zeebe:userTask") && xml.contains("io.vanillabp.userTask:")) {
-            found = definition;
-            break;
-          }
-        }
-      }
-      final var target = java.util.Objects.requireNonNull(found, "the boot deployed no Camunda user task");
+      final var found = new AtomicReference<io.camunda.client.api.search.response.ProcessDefinition>();
+      Await.until(
+          () -> {
+            for (final var definition : client
+                .newProcessDefinitionSearchRequest()
+                .filter(filter -> filter.processDefinitionId(THE_PROCESS_AS_THE_CLUSTER_KNOWS_IT))
+                .sort(sort -> sort.version().desc())
+                .send()
+                .join()
+                .items()) {
+              final var xml = client
+                  .newProcessDefinitionGetXmlRequest(definition.getProcessDefinitionKey())
+                  .send()
+                  .join();
+              if (xml.contains("zeebe:userTask") && xml.contains("io.vanillabp.userTask:")) {
+                found.set(definition);
+                return true;
+              }
+            }
+            return false;
+          },
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN),
+          Duration.ofMillis(500),
+          "the search to show a version deployed by the boot which carries a Camunda user task");
+      final var target = found.get();
       lines.add("target: version %d, key %d".formatted(target.getVersion(), target.getProcessDefinitionKey()));
       final var deliveredBefore = LegacyUserTaskWorkflowService.DELIVERED_TASK_IDS.size();
       try {
@@ -489,7 +495,7 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
       // job index is a different one, and it can be ahead of the index of process instances
       final var definitionKey = deployed.getProcesses().getFirst().getProcessDefinitionKey();
       Await.until(
-          Asking.atMostEvery(ASK_EVERY, () -> !client
+          () -> !client
               .newProcessInstanceSearchRequest()
               .filter(filter -> filter
                   .processInstanceKey(instance.getProcessInstanceKey())
@@ -504,8 +510,8 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
                   .send()
                   .join()
                   .items()
-                  .isEmpty()),
-          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN),
+                  .isEmpty(),
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), ASK_EVERY,
           "the workflow on the old shape with a job type, and its job, to reach the search");
     }
 

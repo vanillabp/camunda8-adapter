@@ -19,7 +19,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -71,8 +70,8 @@ public class Camunda8ForeignClusterAtStartupIT {
       final var workflowService = application.getBean(ForeignClusterWorkflowService.class);
       transactions.executeWithoutResult(status -> workflowService.startWorkflow(aggregate("first")));
       Await.until(
-          Asking.atMostEvery(ASK_EVERY, () -> ForeignClusterWorkflowService.SERVED_AGGREGATE_IDS.contains("first")),
-          Duration.ofMillis(THE_METHOD_RUNS_WITHIN),
+          () -> ForeignClusterWorkflowService.SERVED_AGGREGATE_IDS.contains("first"),
+          Duration.ofMillis(THE_METHOD_RUNS_WITHIN), ASK_EVERY,
           "the method to run");
     }
 

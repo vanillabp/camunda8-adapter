@@ -16,7 +16,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.processservice.Camunda8ProcessService;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.adapter.spi.WorkflowAwareness;
 import io.vanillabp.integration.adapter.spi.WorkflowScope;
 import io.vanillabp.integration.spi.AggregatePersistenceAware;
@@ -143,10 +142,10 @@ public class Camunda8EngineProbeIT extends SpringBootTestOnTheSharedCluster {
     // the engine forgets a canceled instance at once, while the search needs a moment to
     // agree. This test is about the answer which the search gives
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> processService()
+        () -> processService()
             .awarenessOfWorkflow(SCOPE, AGGREGATE_PERSISTENCE, aggregateId,
-                String.valueOf(instanceKey)) == WorkflowAwareness.COMPLETED),
-        Duration.ofSeconds(60),
+                String.valueOf(instanceKey)) == WorkflowAwareness.COMPLETED,
+        Duration.ofSeconds(60), ASK_EVERY,
         "the search to report the canceled workflow as ended");
 
   }
@@ -176,8 +175,8 @@ public class Camunda8EngineProbeIT extends SpringBootTestOnTheSharedCluster {
     final var aggregateId = transactionTemplate
         .execute(status -> workflowService.startWorkflow(new CanceledDockerAggregate()).getId());
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> openTaskOf(aggregateId) != null),
-        Duration.ofSeconds(60),
+        () -> openTaskOf(aggregateId) != null,
+        Duration.ofSeconds(60), ASK_EVERY,
         "the instance to reach its asynchronous task");
     return aggregateId;
 
@@ -205,7 +204,7 @@ public class Camunda8EngineProbeIT extends SpringBootTestOnTheSharedCluster {
 
     final var instanceKey = new AtomicLong(0L);
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> {
+        () -> {
           final var jobs = clientFactoryRegistry
               .getFactory("c8")
               .getClient()
@@ -219,8 +218,8 @@ public class Camunda8EngineProbeIT extends SpringBootTestOnTheSharedCluster {
           }
           instanceKey.set(jobs.getFirst().getProcessInstanceKey());
           return Boolean.TRUE;
-        }),
-        Duration.ofSeconds(60),
+        },
+        Duration.ofSeconds(60), ASK_EVERY,
         "the search to report the job the application holds open");
     return instanceKey.get();
 

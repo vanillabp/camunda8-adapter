@@ -18,7 +18,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.process.ProcessDefinitionNotFoundException;
@@ -113,14 +112,14 @@ public class Camunda8ViewerApiIT extends SpringBootTestOnTheSharedCluster {
     // elements arrive a moment after the workflow does
     final var read = new AtomicReference<WorkflowHistory>();
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> {
+        () -> {
           read.set(processService.getWorkflowHistory(aggregate, null));
           return (read.get() != null) && (read.get().elementsHistory() != null) && !read
               .get()
               .elementsHistory()
               .isEmpty();
-        }),
-        Duration.ofSeconds(240),
+        },
+        Duration.ofSeconds(240), ASK_EVERY,
         "the element history of the started workflow");
     final var history = read.get();
 

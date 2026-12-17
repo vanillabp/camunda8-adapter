@@ -147,6 +147,16 @@
       <groupId>io.grpc</groupId>
       <artifactId>grpc-api</artifactId>
       <scope>test</scope>
+      <!-- grpc-api asks for the Android flavour of Guava. Declared here, it is nearer to the
+           tests than the Camunda client, and its Guava would win. An application declares no
+           grpc-api, so it gets the Guava of the client, the jre flavour. The tests take that
+           one too -->
+      <exclusions>
+        <exclusion>
+          <groupId>com.google.guava</groupId>
+          <artifactId>guava</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
     <dependency>
       <groupId>org.springframework</groupId>

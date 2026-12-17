@@ -20,7 +20,6 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.enums.ElementInstanceState;
 import io.camunda.client.api.search.enums.UserTaskState;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -85,15 +84,15 @@ public class Camunda8UnservedUserTaskOfARenamedProcessIT extends TestOnTheShared
           .getOrderId();
       // the start event carries a listener of this application. So the workflow has to get
       // past it before this generation goes down
-      Await.until(Asking.atMostEvery(ASK_EVERY, () -> client
+      Await.until(() -> client
           .newElementInstanceSearchRequest()
           .filter(filter -> filter.elementId("UR_Wait"))
           .send()
           .join()
           .items()
           .stream()
-          .anyMatch(element -> element.getState() == ElementInstanceState.ACTIVE)),
-          WAIT_AT_MOST,
+          .anyMatch(element -> element.getState() == ElementInstanceState.ACTIVE),
+          WAIT_AT_MOST, ASK_EVERY,
           "the workflow of the old process id to wait for its message",
           () -> "the search saw %s".formatted(whereTheWorkflowsOfTheOldIdStand(client)));
     } finally {
@@ -114,7 +113,7 @@ public class Camunda8UnservedUserTaskOfARenamedProcessIT extends TestOnTheShared
       final var workflowService = application.getBean(UnservedRenameAfterDockerWorkflowService.class);
       // the subscription of the message is created when the workflow reaches the wait. The
       // first generation did not wait for that. So the correlation is repeated until it lands
-      Await.until(Asking.atMostEvery(ASK_EVERY, () -> {
+      Await.until(() -> {
         try {
           application
               .getBean(TransactionTemplate.class)
@@ -123,26 +122,26 @@ public class Camunda8UnservedUserTaskOfARenamedProcessIT extends TestOnTheShared
         } catch (final RuntimeException e) {
           return false;
         }
-      }), WAIT_AT_MOST, "the message to reach the workflow of the old process id");
+      }, WAIT_AT_MOST, ASK_EVERY, "the message to reach the workflow of the old process id");
 
       // first the wait for the message. Once it is over, the workflow went on to the user
       // task. So what follows is about the task and not about the message. The user task
       // itself is no proof here. The search shows its element only once the creating
       // listener was answered, and that is the very thing in question
-      Await.until(Asking.atMostEvery(ASK_EVERY, () -> client
+      Await.until(() -> client
           .newElementInstanceSearchRequest()
           .filter(filter -> filter.elementId("UR_Wait"))
           .send()
           .join()
           .items()
           .stream()
-          .anyMatch(element -> element.getState() == ElementInstanceState.COMPLETED)),
-          WAIT_AT_MOST,
+          .anyMatch(element -> element.getState() == ElementInstanceState.COMPLETED),
+          WAIT_AT_MOST, ASK_EVERY,
           "the workflow of the old process id to get past its message",
           () -> "the search saw %s".formatted(whereTheWorkflowsOfTheOldIdStand(client)));
 
       final var seen = new StringBuilder();
-      Await.until(Asking.atMostEvery(ASK_EVERY, () -> {
+      Await.until(() -> {
         final var tasks = client
             .newUserTaskSearchRequest()
             .filter(filter -> filter.elementId("UR_Review"))
@@ -152,8 +151,8 @@ public class Camunda8UnservedUserTaskOfARenamedProcessIT extends TestOnTheShared
         seen.setLength(0);
         tasks.forEach(task -> seen.append(task.getUserTaskKey()).append('=').append(task.getState()).append(' '));
         return tasks.stream().anyMatch(task -> task.getState() == UserTaskState.CREATED);
-      }),
-          WAIT_AT_MOST,
+      },
+          WAIT_AT_MOST, ASK_EVERY,
           "the user task of the old process id to reach CREATED, which needs somebody to answer its "
               + "creating listener",
           () -> "the search saw the user task(s) [%s] and the listener job(s) %s"

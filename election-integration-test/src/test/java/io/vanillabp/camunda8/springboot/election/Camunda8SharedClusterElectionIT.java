@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Duration;
 import java.util.LinkedList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -19,7 +20,6 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
@@ -164,10 +164,9 @@ public class Camunda8SharedClusterElectionIT {
     // the restart, where the prefixed adapter is already deployed. The instance which the
     // election has to find would then be created seconds before the message asks for it.
     Await.until(
-        Asking.atMostEvery(ASK_EVERY,
-            () -> output.getAllOfThisTest()
-                .contains("Started Camunda 8 workflow 'ElectionProcess' (adapter 'c8-plain'")),
-        Duration.ofMinutes(1),
+        () -> output.getAllOfThisTest()
+            .contains("Started Camunda 8 workflow 'ElectionProcess' (adapter 'c8-plain'"),
+        Duration.ofMinutes(1), ASK_EVERY,
         "the workflow to reach the cluster while only 'c8-plain' exists");
     application.close();
 
@@ -193,9 +192,8 @@ public class Camunda8SharedClusterElectionIT {
     // waits for the line it judges by. If you delay that line on purpose, the test fails
     // without this wait and passes with it.
     Await.until(
-        Asking.atMostEvery(ASK_EVERY,
-            () -> output.getAllOfThisTest().contains("Camunda8[c8-plain]: published message")),
-        Duration.ofMinutes(1),
+        () -> output.getAllOfThisTest().contains("Camunda8[c8-plain]: published message"),
+        Duration.ofMinutes(1), ASK_EVERY,
         "the adapter holding the workflow to report that IT published the message - the one in first "
             + "priority publishing instead is what the scope check prevents");
 
@@ -223,27 +221,30 @@ public class Camunda8SharedClusterElectionIT {
    * @param aggregateId The aggregate whose workflow waits for the message
    */
   private void correlateUntilTheClusterKnowsTheWorkflow(
-      final Long aggregateId) throws InterruptedException {
+      final Long aggregateId) {
 
-    final var deadline = System.currentTimeMillis() + Duration
-        .ofMinutes(1)
-        .toMillis();
-    while (true) {
-      try {
-        final var aggregate = bean(ElectionAggregateRepository.class)
-            .findById(aggregateId)
-            .orElseThrow();
-        bean(TransactionTemplate.class)
-            .executeWithoutResult(
-                status -> bean(ElectionWorkflowService.class).theMessageArrived(aggregate));
-        return;
-      } catch (final WorkflowNotFoundException e) {
-        if (System.currentTimeMillis() >= deadline) {
-          throw e;
-        }
-        Thread.sleep(500);
-      }
-    }
+    final var lastRefusal = new AtomicReference<WorkflowNotFoundException>();
+    Await.until(
+        () -> {
+          try {
+            final var aggregate = bean(ElectionAggregateRepository.class)
+                .findById(aggregateId)
+                .orElseThrow();
+            bean(TransactionTemplate.class)
+                .executeWithoutResult(
+                    status -> bean(ElectionWorkflowService.class).theMessageArrived(aggregate));
+            return true;
+          } catch (final WorkflowNotFoundException e) {
+            lastRefusal.set(e);
+            return false;
+          }
+        },
+        Duration.ofMinutes(1),
+        Duration.ofMillis(500),
+        "the message to find the workflow of aggregate "
+            + aggregateId,
+        () -> "the last refusal: "
+            + lastRefusal.get());
 
   }
 

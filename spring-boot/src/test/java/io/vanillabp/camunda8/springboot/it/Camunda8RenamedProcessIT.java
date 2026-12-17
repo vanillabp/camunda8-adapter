@@ -21,7 +21,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -112,8 +111,8 @@ public class Camunda8RenamedProcessIT extends TestOnTheSharedCluster {
       // the first task ran, so the workflow is on its way and reached the message it waits
       // for. It stands there while the application is upgraded
       Await.until(
-          Asking.atMostEvery(ASK_EVERY, () -> repository.findById(orderId).orElseThrow().getStartedBy() != null),
-          WAIT_AT_MOST,
+          () -> repository.findById(orderId).orElseThrow().getStartedBy() != null,
+          WAIT_AT_MOST, ASK_EVERY,
           "the workflow of the old process id to reach its first task");
       assertEquals(
           "before-the-rename",
@@ -164,8 +163,8 @@ public class Camunda8RenamedProcessIT extends TestOnTheSharedCluster {
           .executeWithoutResult(status -> workflowService.continueWorkflow(orderId));
 
       Await.until(
-          Asking.atMostEvery(ASK_EVERY, () -> repository.findById(orderId).orElseThrow().getFinishedBy() != null),
-          WAIT_AT_MOST,
+          () -> repository.findById(orderId).orElseThrow().getFinishedBy() != null,
+          WAIT_AT_MOST, ASK_EVERY,
           "the workflow started under the old process id to reach its last task");
       assertEquals(
           "after-the-rename",

@@ -16,7 +16,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.wiring.Camunda8JobHandler;
 import io.vanillabp.integration.adapter.migration.processservice.DeliveryRecords;
 import io.vanillabp.integration.test.utils.Await;
@@ -103,15 +102,15 @@ public class Camunda8AsyncTaskAgeIT extends SpringBootTestOnTheSharedCluster {
           .join();
 
       Await.until(
-          Asking.atMostEvery(ASK_EVERY, () -> invocations(aggregateId) == 1),
-          Duration.ofSeconds(60),
+          () -> invocations(aggregateId) == 1,
+          Duration.ofSeconds(60), ASK_EVERY,
           "the asynchronous task to be invoked once");
 
       Await.until(
-          Asking.atMostEvery(ASK_EVERY, () -> messagesOf(adapterMessages)
+          () -> messagesOf(adapterMessages)
               .stream()
-              .anyMatch(message -> message.contains("waiting for its asynchronous completion"))),
-          Duration.ofSeconds(60),
+              .anyMatch(message -> message.contains("waiting for its asynchronous completion")),
+          Duration.ofSeconds(60), ASK_EVERY,
           "the adapter to fail the job of the overdue task");
 
       final var reported = messagesOf(coreMessages)

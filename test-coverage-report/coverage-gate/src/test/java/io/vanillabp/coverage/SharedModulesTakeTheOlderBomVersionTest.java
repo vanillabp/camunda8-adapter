@@ -42,7 +42,10 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * it and asks to move the version into the module's {@code dependencyManagement}.
  * <p>
  * Which modules are shared is read from the POMs, not listed here: a module which builds a jar
- * and in whose chain of parents inside this repository no POM imports a BOM.
+ * and in whose chain of parents inside this repository no POM imports a BOM. A shared module
+ * may import the Spring Boot BOM itself, behind its pins. Its own entries win over that import,
+ * so the pins still decide, and the BOM only aligns the rest of its classpath. The first test
+ * fails when a shared module imports any other BOM.
  * <p>
  * Lombok is the one library which the Quarkus modules pin as well. The Quarkus BOM does not
  * manage it, so {@code quarkus/pom.xml} pins the version which the Spring Boot BOM manages, and
@@ -59,6 +62,13 @@ public class SharedModulesTakeTheOlderBomVersionTest {
   /** The source POM of the parent of the Quarkus modules, relative to the root. */
   private static final String QUARKUS_PARENT = "quarkus/pom.xml";
 
+  /**
+   * The property of the root POM which holds the version of the Spring Boot BOM. The Spring Boot
+   * modules import that BOM through their parent, and a shared module may import it behind its
+   * pins.
+   */
+  private static final String SPRING_BOOT_VERSION = "spring-boot.version";
+
   /** A property as a POM writes it, with the name of the property as the one group. */
   private static final Pattern A_PROPERTY = Pattern.compile("\\$\\{([^}]+)}");
 
@@ -68,8 +78,8 @@ public class SharedModulesTakeTheOlderBomVersionTest {
 
     final var root = CoverageGate.repositoryRoot("coverage.repository.root");
     final var springBoot = new Bom(
-        "org.springframework.boot", "spring-boot-dependencies", propertyOf(root.resolve("spring-boot-parent/pom.xml"),
-            "spring-boot.version"));
+        "org.springframework.boot", "spring-boot-dependencies", propertyOf(root.resolve("pom.xml"),
+            SPRING_BOOT_VERSION));
     final var quarkus = new Bom(
         "io.quarkus", "quarkus-bom", propertyOf(root.resolve("quarkus/pom.xml"), "quarkus.version"));
 
@@ -78,10 +88,23 @@ public class SharedModulesTakeTheOlderBomVersionTest {
     for (final var module : sharedModules(root)) {
       final var project = documentOf(root.resolve(module));
       for (final var pin : managedDependenciesOf(project)) {
-        pinsRead++;
         final var groupId = textOf(pin, "groupId");
         final var artifactId = textOf(pin, "artifactId");
         final var pinned = textOf(pin, "version");
+        if ("import".equals(textOf(pin, "scope"))) {
+          // the import aligns what the module does not pin. Any other BOM, or another version
+          // of this one, would give the tests of a shared module versions which neither the
+          // pins nor the Spring Boot modules have
+          if (!"org.springframework.boot".equals(groupId) || !"spring-boot-dependencies".equals(artifactId) || !"${%s}"
+              .formatted(SPRING_BOOT_VERSION).equals(pinned)) {
+            findings
+                .add(("  %s imports %s:%s:%s. A shared module imports only the Spring Boot BOM, "
+                    + "at the version '${%s}' of the root POM.")
+                    .formatted(module, groupId, artifactId, pinned, SPRING_BOOT_VERSION));
+          }
+          continue;
+        }
+        pinsRead++;
         final var bySpringBoot = springBoot.versionOf(groupId, artifactId);
         final var byQuarkus = quarkus.versionOf(groupId, artifactId);
         if (bySpringBoot.isEmpty() && byQuarkus.isEmpty()) {
@@ -129,7 +152,7 @@ public class SharedModulesTakeTheOlderBomVersionTest {
         "The shared modules found are "
             + modules
             + ", and core is not one of them. "
-            + "Either core imports a BOM now, or this test reads the modules wrongly.");
+            + "Either a parent of core imports a BOM now, or this test reads the modules wrongly.");
 
     final var findings = new ArrayList<String>();
     for (final var module : modules) {
@@ -181,7 +204,7 @@ public class SharedModulesTakeTheOlderBomVersionTest {
   public void theQuarkusModulesPinTheLombokOfTheSpringBootBom() throws Exception {
 
     final var root = CoverageGate.repositoryRoot("coverage.repository.root");
-    final var springBootVersion = propertyOf(root.resolve("spring-boot-parent/pom.xml"), "spring-boot.version");
+    final var springBootVersion = propertyOf(root.resolve("pom.xml"), SPRING_BOOT_VERSION);
     final var springBoot = new Bom("org.springframework.boot", "spring-boot-dependencies", springBootVersion);
     final var bySpringBoot = springBoot
         .versionOf("org.projectlombok", "lombok")
@@ -384,7 +407,8 @@ public class SharedModulesTakeTheOlderBomVersionTest {
   /**
    * The modules which both platforms use, as POM paths relative to the root: every module of the
    * reactor which builds a jar and in whose chain of parents inside this repository no POM
-   * imports a BOM. The platform modules inherit the import of their platform's parent.
+   * imports a BOM. The platform modules inherit the import of their platform's parent. An import
+   * in the module's own POM does not count here, see the javadoc of this class.
    */
   private static List<String> sharedModules(
       final Path root) throws Exception {
@@ -400,7 +424,7 @@ public class SharedModulesTakeTheOlderBomVersionTest {
         pending.add(pom.getParent().resolve(module.getTextContent().trim()).resolve("pom.xml"));
       }
       final var packaging = textOf(project, "packaging");
-      if ((packaging == null || "jar".equals(packaging)) && !importsABom(pom)) {
+      if ((packaging == null || "jar".equals(packaging)) && !aParentImportsABom(pom)) {
         result.add(base.relativize(pom).toString().replace('\\', '/'));
       }
     }
@@ -408,32 +432,40 @@ public class SharedModulesTakeTheOlderBomVersionTest {
 
   }
 
-  /** Whether this POM, or a parent of it inside this repository, imports a BOM. */
-  private static boolean importsABom(
+  /** Whether a parent of this POM inside this repository imports a BOM. */
+  private static boolean aParentImportsABom(
       final Path pom) throws Exception {
 
-    var current = pom.normalize();
-    while (Files.isRegularFile(current)) {
-      final var project = documentOf(current);
-      for (final var entry : managedDependenciesOf(project)) {
+    var current = parentOf(pom.normalize());
+    while (current != null) {
+      for (final var entry : managedDependenciesOf(documentOf(current))) {
         if ("import".equals(textOf(entry, "scope"))) {
           return true;
         }
       }
-      final var parent = childOf(project, "parent");
-      if (parent == null) {
-        return false;
-      }
-      final var relativePath = textOf(parent, "relativePath");
-      // an empty relativePath says that the parent is not in this repository
-      if (relativePath != null && relativePath.isEmpty()) {
-        return false;
-      }
-      final var path = current.getParent()
-          .resolve(relativePath == null ? "../pom.xml" : relativePath);
-      current = (Files.isDirectory(path) ? path.resolve("pom.xml") : path).normalize();
+      current = parentOf(current);
     }
     return false;
+
+  }
+
+  /** The POM of the parent inside this repository, or {@code null} where there is none. */
+  private static Path parentOf(
+      final Path pom) throws Exception {
+
+    final var parent = childOf(documentOf(pom), "parent");
+    if (parent == null) {
+      return null;
+    }
+    final var relativePath = textOf(parent, "relativePath");
+    // an empty relativePath says that the parent is not in this repository
+    if (relativePath != null && relativePath.isEmpty()) {
+      return null;
+    }
+    final var path = pom.getParent()
+        .resolve(relativePath == null ? "../pom.xml" : relativePath);
+    final var file = (Files.isDirectory(path) ? path.resolve("pom.xml") : path).normalize();
+    return Files.isRegularFile(file) ? file : null;
 
   }
 

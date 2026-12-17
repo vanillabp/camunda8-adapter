@@ -15,7 +15,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
-import io.vanillabp.camunda8.test.Asking;
 import io.vanillabp.camunda8.wiring.Camunda8CancelListeners;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -90,8 +89,8 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
     CanceledDockerWorkflowService.ENDED_AS.remove(String.valueOf(aggregateId));
 
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> openTaskOf(aggregateId) != null),
-        Duration.ofSeconds(60),
+        () -> openTaskOf(aggregateId) != null,
+        Duration.ofSeconds(60), ASK_EVERY,
         "the instance to reach its asynchronous task");
 
     final var instanceKey = theInstanceOf(aggregateId);
@@ -106,8 +105,8 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
     // the transaction of the delivery, so it is visible before that transaction committed.
     // At that moment a reader of the database would still see the aggregate as it was
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> endedAsOf(aggregateId) != null),
-        Duration.ofSeconds(60),
+        () -> endedAsOf(aggregateId) != null,
+        Duration.ofSeconds(60), ASK_EVERY,
         "the application to have stored the end of the workflow");
 
     assertEquals(
@@ -157,7 +156,7 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
 
     final var instanceKey = new AtomicLong(0L);
     Await.until(
-        Asking.atMostEvery(ASK_EVERY, () -> {
+        () -> {
           final var jobs = clientFactoryRegistry
               .getFactory("c8")
               .getClient()
@@ -171,8 +170,8 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
           }
           instanceKey.set(jobs.getFirst().getProcessInstanceKey());
           return Boolean.TRUE;
-        }),
-        Duration.ofSeconds(60),
+        },
+        Duration.ofSeconds(60), ASK_EVERY,
         "the search to report the job the application holds open");
     return instanceKey.get();
 

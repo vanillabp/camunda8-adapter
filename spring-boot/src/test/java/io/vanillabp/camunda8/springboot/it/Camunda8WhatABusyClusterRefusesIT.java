@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -36,6 +37,7 @@ import io.camunda.client.api.command.FinalCommandStep;
 import io.camunda.client.api.response.ActivatedJob;
 import io.grpc.Status;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -409,21 +411,33 @@ public class Camunda8WhatABusyClusterRefusesIT {
 
   /**
    * Sends a command of the setup until the cluster takes it. Setup commands are not on the
-   * list, and the limit of one refuses them now and then even without a burst.
+   * list, and the limit of one refuses them now and then even without a burst. The refusal
+   * says busy and comes at once, so the command is sent again after a short pause.
    */
   private static <T> T awaitTaken(
-      final Supplier<FinalCommandStep<T>> command) throws InterruptedException {
+      final Supplier<FinalCommandStep<T>> command) {
 
-    while (true) {
-      try {
-        return command.get().send().join();
-      } catch (final RuntimeException e) {
-        if (!busy(e)) {
-          throw e;
-        }
-        Thread.sleep(50);
-      }
-    }
+    final var answer = new AtomicReference<T>();
+    final var lastRefusal = new AtomicReference<RuntimeException>();
+    Await.until(
+        () -> {
+          try {
+            answer.set(command.get().send().join());
+            return true;
+          } catch (final RuntimeException e) {
+            if (!busy(e)) {
+              throw e;
+            }
+            lastRefusal.set(e);
+            return false;
+          }
+        },
+        EVERY_ANSWER_WITHIN,
+        Duration.ofMillis(50),
+        "the cluster to take a command of the setup",
+        () -> "the last refusal: "
+            + lastRefusal.get());
+    return answer.get();
 
   }
 
@@ -438,7 +452,7 @@ public class Camunda8WhatABusyClusterRefusesIT {
    */
   private static List<Long> jobsFor(
       final CamundaClient client,
-      final String burst) throws InterruptedException {
+      final String burst) {
 
     final var jobType = "busy-"
         + burst.replaceAll("[^A-Za-z]", "-");
@@ -448,20 +462,27 @@ public class Camunda8WhatABusyClusterRefusesIT {
         .latestVersion()
         .variables(Map.of("jobType", jobType, "items", items())));
     final var keys = new ArrayList<Long>();
-    final var deadline = System.currentTimeMillis() + EVERY_ANSWER_WITHIN.toMillis();
-    while (keys.size() < REQUESTS_PER_BURST && System.currentTimeMillis() < deadline) {
-      final var missing = REQUESTS_PER_BURST - keys.size();
-      awaitTaken(() -> client
-          .newActivateJobsCommand()
-          .jobType(jobType)
-          .maxJobsToActivate(missing)
-          .timeout(LOCKED_FOR)
-          .requestTimeout(Duration.ofSeconds(5)))
-          .getJobs()
-          .stream()
-          .map(ActivatedJob::getKey)
-          .forEach(keys::add);
-    }
+    // an activation is a long poll which waits for jobs on its own, so the pause between two
+    // of them is short
+    Await.until(
+        () -> {
+          final var missing = REQUESTS_PER_BURST - keys.size();
+          awaitTaken(() -> client
+              .newActivateJobsCommand()
+              .jobType(jobType)
+              .maxJobsToActivate(missing)
+              .timeout(LOCKED_FOR)
+              .requestTimeout(Duration.ofSeconds(5)))
+              .getJobs()
+              .stream()
+              .map(ActivatedJob::getKey)
+              .forEach(keys::add);
+          return keys.size() >= REQUESTS_PER_BURST;
+        },
+        EVERY_ANSWER_WITHIN,
+        Duration.ofMillis(50),
+        "every job of the burst '%s' to be activated".formatted(burst),
+        () -> "%d of %d jobs activated".formatted(keys.size(), REQUESTS_PER_BURST));
     assertEquals(REQUESTS_PER_BURST, keys.size(), "the jobs activated for the burst '%s'".formatted(burst));
     return keys;
 
@@ -472,7 +493,7 @@ public class Camunda8WhatABusyClusterRefusesIT {
    * search finds all of them.
    */
   private static List<Long> userTasks(
-      final CamundaClient client) throws InterruptedException {
+      final CamundaClient client) {
 
     final var instance = awaitTaken(() -> client
         .newCreateInstanceCommand()
@@ -480,23 +501,27 @@ public class Camunda8WhatABusyClusterRefusesIT {
         .latestVersion()
         .variables(Map.of("items", items())))
         .getProcessInstanceKey();
-    final var deadline = System.currentTimeMillis() + EVERY_ANSWER_WITHIN.toMillis();
-    List<Long> keys = List.of();
-    while (keys.size() < REQUESTS_PER_BURST && System.currentTimeMillis() < deadline) {
-      Thread.sleep(500);
-      keys = client
-          .newUserTaskSearchRequest()
-          .filter(filter -> filter.processInstanceKey(instance))
-          .page(page -> page.limit(REQUESTS_PER_BURST))
-          .send()
-          .join()
-          .items()
-          .stream()
-          .map(task -> task.getUserTaskKey())
-          .toList();
-    }
-    assertEquals(REQUESTS_PER_BURST, keys.size(), "the user tasks found for the burst");
-    return keys;
+    final var keys = new AtomicReference<List<Long>>(List.of());
+    Await.until(
+        () -> {
+          keys.set(client
+              .newUserTaskSearchRequest()
+              .filter(filter -> filter.processInstanceKey(instance))
+              .page(page -> page.limit(REQUESTS_PER_BURST))
+              .send()
+              .join()
+              .items()
+              .stream()
+              .map(task -> task.getUserTaskKey())
+              .toList());
+          return keys.get().size() >= REQUESTS_PER_BURST;
+        },
+        EVERY_ANSWER_WITHIN,
+        Duration.ofMillis(500),
+        "the search to find every user task of the burst",
+        () -> "%d of %d user tasks found".formatted(keys.get().size(), REQUESTS_PER_BURST));
+    assertEquals(REQUESTS_PER_BURST, keys.get().size(), "the user tasks found for the burst");
+    return keys.get();
 
   }
 
