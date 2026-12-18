@@ -160,6 +160,7 @@ public class Camunda8ClientProducer {
     keys.streamTimeout().map(IsoDuration::parse).ifPresent(configuration::setStreamTimeout);
     keys.maxMessageSize().ifPresent(configuration::setMaxMessageSize);
     keys.keepAlive().map(IsoDuration::parse).ifPresent(configuration::setKeepAlive);
+    keys.connectTimeout().map(IsoDuration::parse).ifPresent(configuration::setConnectTimeout);
     keys.maxHttpConnections().ifPresent(configuration::setMaxHttpConnections);
     keys.overrideAuthority().ifPresent(configuration::setOverrideAuthority);
     toAuthConfiguration(keys.auth(), configuration.getAuth());

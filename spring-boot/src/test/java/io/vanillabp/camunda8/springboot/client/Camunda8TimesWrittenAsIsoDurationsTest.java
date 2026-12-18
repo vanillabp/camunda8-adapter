@@ -65,6 +65,7 @@ public class Camunda8TimesWrittenAsIsoDurationsTest {
         "vanillabp.adapters.c8.request-timeout=PT20S",
         "vanillabp.adapters.c8.stream-timeout=PT30M",
         "vanillabp.adapters.c8.keep-alive=PT30S",
+        "vanillabp.adapters.c8.connect-timeout=PT0S",
         // the timeouts of the authorization server need a method which talks to one
         "vanillabp.adapters.c8.auth.method=basic",
         "vanillabp.adapters.c8.auth.username=demo",
@@ -92,6 +93,7 @@ public class Camunda8TimesWrittenAsIsoDurationsTest {
           Assertions.assertEquals(Duration.ofSeconds(20), configuration.getRequestTimeout());
           Assertions.assertEquals(Duration.ofMinutes(30), configuration.getStreamTimeout());
           Assertions.assertEquals(Duration.ofSeconds(30), configuration.getKeepAlive());
+          Assertions.assertEquals(Duration.ZERO, configuration.getConnectTimeout());
           Assertions.assertEquals(Duration.ofSeconds(3), configuration.getAuth().getConnectTimeout());
           Assertions.assertEquals(Duration.ofSeconds(4), configuration.getAuth().getReadTimeout());
 
@@ -127,6 +129,7 @@ public class Camunda8TimesWrittenAsIsoDurationsTest {
       Assertions.assertNull(configuration.getPollInterval());
       Assertions.assertNull(configuration.getStreamTimeout());
       Assertions.assertNull(configuration.getKeepAlive());
+      Assertions.assertNull(configuration.getConnectTimeout());
       Assertions.assertNull(configuration.getAuth().getConnectTimeout());
       Assertions.assertNull(configuration.getAuth().getReadTimeout());
 

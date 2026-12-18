@@ -29,7 +29,9 @@ public class Camunda8TimeKeysTest {
           "health-timeout",
           "startup-wait",
           "workflow-visibility-timeout",
-          "ended-workflow-visibility-timeout");
+          "ended-workflow-visibility-timeout",
+          // the connection to the cluster. The client then waits as long as it takes
+          "connect-timeout");
 
   private static final List<String> ZERO_CANNOT_WORK = List
       .of(
@@ -39,8 +41,9 @@ public class Camunda8TimeKeysTest {
           "request-timeout",
           "stream-timeout",
           "keep-alive",
-          "connect-timeout",
-          "read-timeout");
+          // the token request. The same last step right in the adapter section accepts zero
+          "auth.connect-timeout",
+          "auth.read-timeout");
 
   @Test
   @DisplayName("zero is accepted where it switches something off")
@@ -61,12 +64,12 @@ public class Camunda8TimeKeysTest {
   public void zeroWhereNothingCanWorkWithIt() {
 
     ZERO_CANNOT_WORK
-        .forEach(lastStep -> assertEquals(
+        .forEach(path -> assertEquals(
             "'vanillabp.adapters.c8.%s' is 'PT0S', which is zero. Write one millisecond or longer, such as 'PT5S'."
-                .formatted(lastStep),
+                .formatted(path),
             Camunda8TimeKeys
                 .whatIsWrongWith("vanillabp.adapters.c8."
-                    + lastStep, lastStep, "PT0S")
+                    + path, path.substring(path.lastIndexOf('.') + 1), "PT0S")
                 .orElseThrow()));
     assertTrue(
         Camunda8TimeKeys
@@ -111,6 +114,7 @@ public class Camunda8TimeKeysTest {
             "vanillabp.adapters.c8.poll-interval",
             "vanillabp.adapters.c8.stream-timeout",
             "vanillabp.adapters.c8.keep-alive",
+            "vanillabp.adapters.c8.connect-timeout",
             "vanillabp.adapters.c8.auth.connect-timeout",
             "vanillabp.adapters.c8.auth.read-timeout",
             "vanillabp.workflow-modules.m.adapters.c8.job-timeout",
@@ -122,6 +126,26 @@ public class Camunda8TimeKeysTest {
               .whatIsWrongWith(key, lastStep, " ")
               .orElseThrow());
     }
+
+  }
+
+  @Test
+  @DisplayName("the connect timeout of the cluster connection accepts zero, the one of the token request does not")
+  public void theTwoConnectTimeoutsDifferAtTheirLowerEnd() {
+
+    assertTrue(
+        Camunda8TimeKeys
+            .whatIsWrongWith("vanillabp.adapters.\"c8.eu\".connect-timeout", "connect-timeout", "PT0S")
+            .isEmpty(),
+        "an id with a dot, written in quotes, is still the adapter section");
+    assertEquals(
+        "'vanillabp.adapters.c8.connect-timeout' is '-PT1S', which is negative. Write 'PT0S' or more.",
+        Camunda8TimeKeys
+            .whatIsWrongWith("vanillabp.adapters.c8.connect-timeout", "connect-timeout", "-PT1S")
+            .orElseThrow());
+    assertTrue(Camunda8TimeKeys
+        .whatIsWrongWith("vanillabp.adapters.c8.auth.connect-timeout", "connect-timeout", "PT0S")
+        .isPresent());
 
   }
 

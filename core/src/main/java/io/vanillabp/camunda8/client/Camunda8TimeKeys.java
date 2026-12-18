@@ -21,8 +21,11 @@ import io.vanillabp.integration.adapter.migration.config.IsoDuration;
  * A key is known by its last step, because each of these names stands for one kind of time
  * wherever it is written: <code>job-timeout</code> and <code>retry-backoff</code> at all four
  * levels, <code>connect-timeout</code> and <code>read-timeout</code> in the <code>auth</code>
- * section, the others at the adapter level. A new key of this adapter which holds a time
- * belongs into {@link #LOWEST}, or the platforms let any form through.
+ * section, the others at the adapter level. <code>connect-timeout</code> is the one name which
+ * stands at two places, in the <code>auth</code> section and right in the adapter section. The
+ * two are for two different connections, and they differ at their lower end, so
+ * {@link #LOWEST_IN_THE_ADAPTER_SECTION} names the second one. A new key of this adapter which
+ * holds a time belongs into {@link #LOWEST}, or the platforms let any form through.
  * <p>
  * The removed key <code>async-task-timeout</code> is not here. It is read only to end the start
  * with a message which names its new name.
@@ -64,6 +67,15 @@ public final class Camunda8TimeKeys {
           Map.entry("read-timeout", IsoDuration.Lowest.ONE_MILLISECOND));
 
   /**
+   * What a key accepts at its lower end where it stands right in the adapter section and this
+   * differs from {@link #LOWEST}. The connect timeout of the cluster connection may be zero,
+   * which switches the limit off, as the client does it. The connect timeout of the token
+   * request in the <code>auth</code> section may not.
+   */
+  private static final Map<String, IsoDuration.Lowest> LOWEST_IN_THE_ADAPTER_SECTION = Map
+      .of("connect-timeout", IsoDuration.Lowest.ZERO);
+
+  /**
    * The default of every key which has one of this adapter, by its last step. Only the adapter
    * section <code>vanillabp.adapters.&lt;id&gt;</code> has these defaults. At a workflow module,
    * a workflow or a task, a key takes the value of the wider level instead. The keys the adapter
@@ -89,7 +101,9 @@ public final class Camunda8TimeKeys {
   }
 
   /**
-   * What a key of this adapter which holds a time accepts at its lower end.
+   * What a key of this adapter which holds a time accepts at its lower end, known by its last
+   * step only. For <code>connect-timeout</code> this is the value of the <code>auth</code>
+   * section, see {@link #lowestOf(String, String)}.
    *
    * @param lastStep The last step of the key in its dashed form, such as
    *          <code>job-timeout</code>
@@ -115,8 +129,26 @@ public final class Camunda8TimeKeys {
       final String lastStep,
       final String text) {
 
-    return lowestOf(lastStep)
+    return lowestOf(key, lastStep)
         .flatMap(lowest -> IsoDuration.whatIsWrongWith(key, text, lowest, defaultOf(key, lastStep).orElse(null)));
+
+  }
+
+  /**
+   * What a key of this adapter which holds a time accepts at its lower end, where it stands.
+   *
+   * @param key The full name of the key, as the developer writes it
+   * @param lastStep The last step of the key in its dashed form
+   * @return The lowest value, empty if the key holds no time
+   */
+  public static Optional<IsoDuration.Lowest> lowestOf(
+      final String key,
+      final String lastStep) {
+
+    if (isInAnAdapterSection(key, lastStep) && LOWEST_IN_THE_ADAPTER_SECTION.containsKey(lastStep)) {
+      return Optional.of(LOWEST_IN_THE_ADAPTER_SECTION.get(lastStep));
+    }
+    return lowestOf(lastStep);
 
   }
 

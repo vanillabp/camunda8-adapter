@@ -91,6 +91,7 @@ final class Camunda8TimesWrittenAsIsoDurations {
     time(key, "request-timeout", adapter.requestTimeout());
     time(key, "stream-timeout", adapter.streamTimeout());
     time(key, "keep-alive", adapter.keepAlive());
+    time(key, "connect-timeout", adapter.connectTimeout());
     final var auth = adapter.auth();
     if (auth != null) {
       final var section = key

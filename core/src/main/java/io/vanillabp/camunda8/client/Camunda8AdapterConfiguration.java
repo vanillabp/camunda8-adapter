@@ -41,6 +41,9 @@ import io.vanillabp.camunda8.wiring.Camunda8RetryBackoffResolver;
  *   <li>{@code .mtls.*} - the client certificate for mutual TLS and the certificate
  *       authorities which check the cluster, on the 8.9 and 8.10 lines, see
  *       {@link Camunda8MtlsConfiguration}</li>
+ *   <li>{@code .connect-timeout} (optional, default: the client's) - how long the client may
+ *       take to open a REST connection to the cluster, read on the 8.8 line and accepted and
+ *       ignored on the others, see {@link #validateConnectTimeout(String, Consumer)}</li>
  *   <li>{@code .async-task-lock-renewal} (optional, default one hour) - the window in
  *       which the lock of a job is renewed which a {@code @TaskId} handler left open, see
  *       {@link #asyncTaskLockRenewal}</li>
@@ -1421,6 +1424,38 @@ public class Camunda8AdapterConfiguration {
   }
 
   /**
+   * How long the client may take to open a REST connection to the cluster. Default: the
+   * client's. It is not the timeout of the token request, which is
+   * <code>auth.connect-timeout</code>.
+   */
+  private Duration connectTimeout;
+
+  /**
+   * How long the client may take to open a REST connection to the cluster.
+   *
+   * @return The timeout, {@link Duration#ZERO} for no limit, or <code>null</code> to leave the
+   *         client's own default alone
+   */
+  public Duration getConnectTimeout() {
+
+    return connectTimeout;
+
+  }
+
+  /**
+   * How long the client may take to open a REST connection to the cluster.
+   *
+   * @param connectTimeout The timeout, {@link Duration#ZERO} for no limit, or <code>null</code>
+   *          to leave the client's own default alone
+   */
+  public void setConnectTimeout(
+      final Duration connectTimeout) {
+
+    this.connectTimeout = connectTimeout;
+
+  }
+
+  /**
    * How many HTTP connections the REST transport may open. Default: the client's.
    */
   private Integer maxHttpConnections;
@@ -2287,6 +2322,72 @@ public class Camunda8AdapterConfiguration {
                 adapterId,
                 propertyKey(adapterId, "aggregate-id-as-business-id"),
                 BUSINESS_ID_LIMIT));
+
+  }
+
+  /**
+   * The longest connect timeout a client takes. The client of the 8.8 line refuses a longer
+   * one when it is built, in words which name no key of this adapter.
+   */
+  public static final Duration LONGEST_CONNECT_TIMEOUT = Duration.ofHours(1);
+
+  /**
+   * Validates how long the client may take to open a connection to the cluster. It runs AT
+   * STARTUP, once per adapter id.
+   * <p>
+   * A negative value ends the start. The platform modules refuse a negative value which was
+   * written in a file already. This check is for a configuration built in code. A value
+   * longer than {@link #LONGEST_CONNECT_TIMEOUT} ends the start too, on every line. The
+   * client of the 8.8 line would refuse it later with a message which names no key, and a
+   * configuration which starts on one line should start on every line.
+   * <p>
+   * On a line whose client has no connect timeout, the key is accepted and ignored, and one
+   * log line says so. This is what decision 36 in the repository's DECISIONS.md says about
+   * <code>job-lease</code>: an application moves between lines with one configuration. Without
+   * the key the client keeps its own default, and the connection still works. It is only slower
+   * to give up on an address which does not answer.
+   *
+   * @param adapterId The adapter id
+   * @param logger Sink for the line which says the key does nothing here. It is not a warning,
+   *          because the key is right where it stands
+   * @throws IllegalStateException If the timeout is negative or longer than one hour
+   */
+  public void validateConnectTimeout(
+      final String adapterId,
+      final Consumer<String> logger) {
+
+    if (connectTimeout == null) {
+      return;
+    }
+    if (connectTimeout.isNegative()) {
+      throw new IllegalStateException(
+          """
+              Camunda 8 adapter '%s' has '%s: %s'. The timeout is how long the client may take to open \
+              a connection to the cluster, so it cannot be negative. Give it a duration such as 'PT2S', \
+              write 'PT0S' to switch the limit off, or remove the key to keep the client's default."""
+              .formatted(adapterId, propertyKey(adapterId, "connect-timeout"), connectTimeout));
+    }
+    if (connectTimeout.compareTo(LONGEST_CONNECT_TIMEOUT) > 0) {
+      throw new IllegalStateException(
+          """
+              Camunda 8 adapter '%s' has '%s: %s'. The client takes at most %s to open a connection to \
+              the cluster. Give it a shorter duration such as 'PT2S', or write 'PT0S' to switch the \
+              limit off."""
+              .formatted(
+                  adapterId,
+                  propertyKey(adapterId, "connect-timeout"),
+                  connectTimeout,
+                  LONGEST_CONNECT_TIMEOUT));
+    }
+    if (!Camunda8ConnectTimeout.supportedByThisLine()) {
+      logger.accept(
+          """
+              Camunda 8 adapter '%s' has '%s: %s', which has no effect on this release line: its client \
+              cannot limit how long opening a connection takes, so it keeps its own default. The key is \
+              read on the 8.8 line, and it is kept here so one configuration can serve an application \
+              on every line."""
+              .formatted(adapterId, propertyKey(adapterId, "connect-timeout"), connectTimeout));
+    }
 
   }
 
