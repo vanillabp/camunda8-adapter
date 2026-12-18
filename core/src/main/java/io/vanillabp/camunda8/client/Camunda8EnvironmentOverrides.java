@@ -96,6 +96,9 @@ public final class Camunda8EnvironmentOverrides {
         overrides, environment, "CAMUNDA_KEEP_ALIVE", "ZEEBE_KEEP_ALIVE",
         Camunda8AdapterConfiguration.propertyKey(adapterId, "keep-alive"),
         asString(configuration.getKeepAlive()), asString(clientConfiguration.getKeepAlive()));
+    // the connect timeout, on the lines whose client reads CAMUNDA_CONNECT_TIMEOUT at all
+    overrides.addAll(Camunda8ConnectTimeout.environmentOverrides(
+        adapterId, configuration, clientConfiguration, environment));
     compare(
         overrides, environment, "CAMUNDA_MAX_HTTP_CONNECTIONS", "ZEEBE_MAX_HTTP_CONNECTIONS",
         Camunda8AdapterConfiguration.propertyKey(adapterId, "max-http-connections"),

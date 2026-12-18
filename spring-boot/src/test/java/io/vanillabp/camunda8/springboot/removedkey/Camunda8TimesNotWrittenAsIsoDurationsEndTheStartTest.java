@@ -83,7 +83,8 @@ public class Camunda8TimesNotWrittenAsIsoDurationsEndTheStartTest {
 
     final var message = whatTheStartSays(
         "vanillabp.adapters.c8.poll-interval=PT0S",
-        "vanillabp.adapters.c8.keep-alive=-PT1S");
+        "vanillabp.adapters.c8.keep-alive=-PT1S",
+        "vanillabp.adapters.c8.connect-timeout=-PT1S");
 
     assertTrue(
         message.contains(
@@ -92,6 +93,10 @@ public class Camunda8TimesNotWrittenAsIsoDurationsEndTheStartTest {
     assertTrue(
         message.contains(
             "'vanillabp.adapters.c8.keep-alive' is '-PT1S', which is negative. Write one millisecond or longer, such as 'PT5S'."),
+        message);
+    assertTrue(
+        message.contains(
+            "'vanillabp.adapters.c8.connect-timeout' is '-PT1S', which is negative. Write 'PT0S' or more."),
         message);
 
   }

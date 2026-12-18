@@ -383,6 +383,8 @@ public class Camunda8JobTimeoutOverlayTest {
     Assertions.assertEquals(Duration.ofMinutes(30), configurationOfC8().getStreamTimeout());
     Assertions.assertEquals(8388608, keys.maxMessageSize().orElseThrow());
     Assertions.assertEquals(Duration.ofSeconds(30), configurationOfC8().getKeepAlive());
+    // which line passes it on to the client is held by Camunda8ConnectTimeoutTest of each line
+    Assertions.assertEquals(Duration.ofSeconds(2), configurationOfC8().getConnectTimeout());
     Assertions.assertEquals(64, keys.maxHttpConnections().orElseThrow());
     Assertions.assertEquals("gateway.internal", keys.overrideAuthority().orElseThrow());
     Assertions

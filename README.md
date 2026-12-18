@@ -736,6 +736,7 @@ and so is a time which does not fit into a `long` of milliseconds.
 | `request-timeout`                           | adapter                         | `PT0.001S`, and below `PT1S` the start warns        |
 | `stream-timeout`, `keep-alive`              | adapter                         | `PT0.001S`, the client refuses zero                 |
 | `auth.connect-timeout`, `auth.read-timeout` | adapter                         | `PT0.001S`, the client refuses zero                 |
+| `connect-timeout`                           | adapter                         | `PT0S`, switches the limit off                      |
 
 An empty value ends the start too, on both platforms. Somebody who clears a value may expect to
 switch something off, and would get the default instead. The message tells them to remove the key,
@@ -745,8 +746,8 @@ and names the default they then get where the adapter section has one:
 'vanillabp.adapters.c8.job-timeout' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'PT5M'.
 ```
 
-Where the client's default applies (`poll-interval`, `stream-timeout`, `keep-alive` and the `auth`
-timeouts), or a key at a workflow module, a workflow or a task takes the value of a wider level, the
+Where the client's default applies (`poll-interval`, `stream-timeout`, `keep-alive`,
+`connect-timeout` and the `auth` timeouts), or a key at a workflow module, a workflow or a task takes the value of a wider level, the
 message ends with "or remove the key." On Quarkus, SmallRye drops an empty value, so the check asks
 the configuration for the value as it was written. A YAML key without any value (`key:`) is no
 value to SmallRye at all, and Quarkus treats it as not written.
@@ -805,19 +806,20 @@ from the command line, an environment variable or a second YAML document. The pl
 needs nothing more. `EmptyAdapterSectionTest` checks the overlay at the adapter and the
 workflow-module level, a section of nothing but `{}`, and the client built from such a section.
 
-|                        Property                         |  Applies to  |                                    Required                                    |                                  Description                                  |
-|---------------------------------------------------------|--------------|--------------------------------------------------------------------------------|-------------------------------------------------------------------------------|
-| `vanillabp.adapters.<adapter-id>.mode`                  | both         | no (default `self-managed`)                                                    | `self-managed` or `saas`                                                      |
-| `vanillabp.adapters.<adapter-id>.rest-address`          | self-managed | no (default `http://localhost:8088` on 8.8, `http://localhost:8080` otherwise) | REST API address, e.g. `http://camunda:8080`                                  |
-| `vanillabp.adapters.<adapter-id>.grpc-address`          | self-managed | no (default `http://localhost:26500`)                                          | gRPC address, e.g. `http://camunda:26500`                                     |
-| `vanillabp.adapters.<adapter-id>.prefer-rest-over-grpc` | self-managed | no (default `true`)                                                            | use the REST API (recommended) or gRPC                                        |
-| `vanillabp.adapters.<adapter-id>.cluster-id`            | saas         | yes                                                                            | SaaS cluster ID                                                               |
-| `vanillabp.adapters.<adapter-id>.region`                | saas         | yes                                                                            | SaaS region                                                                   |
-| `vanillabp.adapters.<adapter-id>.client-id`             | saas         | yes                                                                            | OAuth client ID                                                               |
-| `vanillabp.adapters.<adapter-id>.client-secret`         | saas         | yes                                                                            | OAuth client secret                                                           |
-| `vanillabp.adapters.<adapter-id>.tenant-id`             | both         | no                                                                             | Camunda 8 multi-tenancy tenant, also settable per workflow module             |
-| `vanillabp.adapters.<adapter-id>.auth.*`                | both         | no (default: no credentials)                                                   | how the adapter authenticates, see [below](#authenticating-against-a-cluster) |
-| `vanillabp.adapters.<adapter-id>.mtls.*`                | both         | no (default: no client certificate), 8.9 and 8.10 lines only                   | mutual TLS with the cluster, see [below](#mutual-tls)                         |
+|                        Property                         |  Applies to  |                                    Required                                    |                                            Description                                            |
+|---------------------------------------------------------|--------------|--------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
+| `vanillabp.adapters.<adapter-id>.mode`                  | both         | no (default `self-managed`)                                                    | `self-managed` or `saas`                                                                          |
+| `vanillabp.adapters.<adapter-id>.rest-address`          | self-managed | no (default `http://localhost:8088` on 8.8, `http://localhost:8080` otherwise) | REST API address, e.g. `http://camunda:8080`                                                      |
+| `vanillabp.adapters.<adapter-id>.grpc-address`          | self-managed | no (default `http://localhost:26500`)                                          | gRPC address, e.g. `http://camunda:26500`                                                         |
+| `vanillabp.adapters.<adapter-id>.prefer-rest-over-grpc` | self-managed | no (default `true`)                                                            | use the REST API (recommended) or gRPC                                                            |
+| `vanillabp.adapters.<adapter-id>.cluster-id`            | saas         | yes                                                                            | SaaS cluster ID                                                                                   |
+| `vanillabp.adapters.<adapter-id>.region`                | saas         | yes                                                                            | SaaS region                                                                                       |
+| `vanillabp.adapters.<adapter-id>.client-id`             | saas         | yes                                                                            | OAuth client ID                                                                                   |
+| `vanillabp.adapters.<adapter-id>.client-secret`         | saas         | yes                                                                            | OAuth client secret                                                                               |
+| `vanillabp.adapters.<adapter-id>.tenant-id`             | both         | no                                                                             | Camunda 8 multi-tenancy tenant, also settable per workflow module                                 |
+| `vanillabp.adapters.<adapter-id>.auth.*`                | both         | no (default: no credentials)                                                   | how the adapter authenticates, see [below](#authenticating-against-a-cluster)                     |
+| `vanillabp.adapters.<adapter-id>.mtls.*`                | both         | no (default: no client certificate), 8.9 and 8.10 lines only                   | mutual TLS with the cluster, see [below](#mutual-tls)                                             |
+| `vanillabp.adapters.<adapter-id>.connect-timeout`       | both         | no (default: the client's), read on the 8.8 line only                          | how long opening a REST connection may take, see [below](#how-long-opening-a-connection-may-take) |
 
 Example (self-managed):
 
@@ -1036,6 +1038,49 @@ What the paragraphs above promise is pinned below the round trip as well:
 `Camunda8AuthenticationTest` for the provider the client ends up with and for the one runtime
 message, `Camunda8ClientFactoryTest#startupLineNamesTheAuthentication` for the startup line,
 and `Camunda8InstanceIdentityTest` for the identity of the paragraph above.
+
+### How long opening a connection may take
+
+`vanillabp.adapters.<adapter-id>.connect-timeout` says how long the client may take to open a REST
+connection to the cluster. It is an ISO-8601 duration, at adapter level only, because the client
+has one value for all its connections. When a pod is deleted in Kubernetes, its address can stay
+known for a while, and a request to it waits until the connect timeout runs out. A shorter
+timeout lets the client give up on such an address sooner.
+
+```yaml
+vanillabp:
+  adapters:
+    myengine:
+      type: camunda8
+      rest-address: https://camunda.example.com
+      connect-timeout: PT2S
+```
+
+**Two keys, two connections.** `connect-timeout` is for the connection to the cluster.
+`auth.connect-timeout` is for the connection to the authorization server, when the adapter asks
+it for a token. Neither one changes the other.
+
+**No default of our own.** Without the key the adapter calls nothing, so the client keeps its own
+default, and `CAMUNDA_CONNECT_TIMEOUT` still works. `Camunda8EnvironmentOverrides` names that
+variable where it replaced the configured value, like every other variable.
+
+**`PT0S` switches the limit off**, as the client does it. A negative value ends the start, and so
+does a value longer than `PT1H`, because the client refuses it. The message names the key. Both
+checks run on every line, so a configuration which starts on one line starts on every line.
+
+**Only the 8.8 line reads it.** The client of that line has `connectTimeout` from 8.8.50 on. The
+clients of the 8.9 and 8.10 lines do not have it yet. There the key is accepted and ignored, and
+the start says so in one line. This is what decision 36 in [`DECISIONS.md`](./DECISIONS.md) says
+about `job-lease`: an application moves between lines with one configuration. Without the key the
+connection still works. It is only slower to give up on an address which does not answer. When the
+client of a line gets the method, the `client-api-changes` report of that bump names it, and the
+line starts to call it. Each line's `Camunda8ConnectTimeout` in `core/src/main/java-line-<line>`
+calls the builder or does nothing.
+
+`Camunda8ConnectTimeoutConfigurationTest` holds the checks of the start. `Camunda8ConnectTimeoutTest`
+of each line holds what the client gets, or the one line at the start. The Spring Boot
+`Camunda8TimesWrittenAsIsoDurationsTest` and the Quarkus `Camunda8JobTimeoutOverlayTest` show that
+the key binds on both platforms.
 
 ### Mutual TLS
 

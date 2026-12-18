@@ -877,6 +877,18 @@ public interface VanillaBpCamunda8Properties {
     Optional<String> keepAlive();
 
     /**
+     * How long the client may take to open a REST connection to the cluster. Default: the
+     * client's. <code>PT0S</code> switches the limit off. It is read on the 8.8 line, and the
+     * other lines accept it and ignore it. It is not the timeout of the token request, which is
+     * <code>auth.connect-timeout</code>. It is text, because an ISO-8601 duration such as
+     * <code>PT5S</code> is the only form the adapter accepts, and SmallRye would read other
+     * forms in its own way.
+     *
+     * @return The connect timeout as written, checked before it is read
+     */
+    Optional<String> connectTimeout();
+
+    /**
      * How many HTTP connections the REST transport may open. Default: the client's.
      *
      * @return The connection limit

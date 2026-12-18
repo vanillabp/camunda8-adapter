@@ -326,6 +326,11 @@
       "description": "The keep-alive interval of the client's connections. Default: the client's. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
+      "name": "vanillabp.adapters.camunda8.connect-timeout",
+      "type": "java.time.Duration",
+      "description": "How long the client may take to open a REST connection to the cluster. 'PT0S' switches the limit off, more than 'PT1H' ends the startup. Read on the 8.8 line, the other lines accept and ignore it. Not the timeout of the token request, which is 'auth.connect-timeout'. Default: the client's. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
+    },
+    {
       "name": "vanillabp.adapters.camunda8.max-http-connections",
       "type": "java.lang.Integer",
       "description": "How many HTTP connections the REST transport may open. Default: the client's."

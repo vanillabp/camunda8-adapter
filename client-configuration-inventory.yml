@@ -87,6 +87,10 @@ settings:
         key: vanillabp.adapters.<id>.max-message-size
       - names: [keepAlive]
         key: vanillabp.adapters.<id>.keep-alive
+      # read on the 8.8 line from client 8.8.50 on. The other lines accept the key, ignore it and
+      # say so at the start, until their client has the method
+      - names: [connectTimeout]
+        key: vanillabp.adapters.<id>.connect-timeout
       - names: [maxHttpConnections]
         key: vanillabp.adapters.<id>.max-http-connections
       - names: [overrideAuthority]
@@ -239,6 +243,8 @@ settings:
         key: vanillabp.adapters.<id>.mtls.truststore-password
       - names: [camunda.client.keep-alive]
         key: vanillabp.adapters.<id>.keep-alive
+      - names: [camunda.client.connect-timeout]
+        key: vanillabp.adapters.<id>.connect-timeout
       - names: [camunda.client.max-http-connections]
         key: vanillabp.adapters.<id>.max-http-connections
       - names: [camunda.client.max-message-size]

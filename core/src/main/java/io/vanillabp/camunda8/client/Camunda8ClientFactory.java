@@ -493,6 +493,8 @@ public class Camunda8ClientFactory implements AutoCloseable {
     if (configuration.getMaxHttpConnections() != null) {
       builder.maxHttpConnections(configuration.getMaxHttpConnections());
     }
+    // which client has the setting differs per release line, see Camunda8ConnectTimeout
+    Camunda8ConnectTimeout.apply(builder, configuration.getConnectTimeout());
     if (hasText(configuration.getOverrideAuthority())) {
       builder.overrideAuthority(configuration.getOverrideAuthority());
     }

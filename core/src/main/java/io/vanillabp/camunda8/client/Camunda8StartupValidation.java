@@ -100,6 +100,9 @@ public final class Camunda8StartupValidation {
     configuration.validateRequestTimeout(adapterId, warnLogger);
     // the same holds for how long the start waits for a cluster which is not answering yet
     configuration.validateStartupWait(adapterId);
+    // the same holds for how long opening a connection may take. A line whose client cannot
+    // limit it says so once here, and nothing at runtime would
+    configuration.validateConnectTimeout(adapterId, infoLogger);
     // what the business id of a started workflow carries is said once here. Everything it
     // decides afterwards happens per started workflow
     configuration.validateAggregateIdAsBusinessId(adapterId, infoLogger);
