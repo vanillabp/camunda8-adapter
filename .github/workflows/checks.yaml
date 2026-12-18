@@ -357,13 +357,16 @@ jobs:
         with:
           node-version: 26
       - name: Install Renovate
-        # The version is named rather than left open, because this step installs whatever
-        # the registry calls newest and that is not always installable: 44.131.1 and
-        # 44.131.2 both ended with npm exit code 1 on 2026-10-02, measured here and in
-        # this container, while 44.131.0 installs. An open version turns this check red on
-        # every branch for something nobody in this repository changed. Renovate raises
-        # the number here like any other dependency, and story 858 is the fuller answer:
-        # the two scripts below also import internal paths of this package.
+        # The version is fixed on purpose, so do not remove it as cleanup. Without it this
+        # step installs whatever the registry calls newest, and that is not always
+        # installable: 44.131.1 and 44.131.2 both ended with npm exit code 1 on 2026-10-02,
+        # while 44.131.0 installed. An open version turns this check red on every branch for
+        # something nobody in this repository changed. The two scripts below also load
+        # internal files of this package, which any release may move.
+        #
+        # Renovate raises the version itself: a custom manager in renovate.json reads this
+        # line. So a new version comes as a pull request of its own, every step of this job
+        # runs on it, and a moved internal file shows up there.
         run: npm install --no-save --no-audit --no-fund renovate@44.131.0
       - name: Validate renovate.json
         run: npx --no-install renovate-config-validator --strict

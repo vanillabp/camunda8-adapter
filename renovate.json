@@ -41,6 +41,15 @@
       "packageNameTemplate": "io.camunda:camunda-client-java",
       "datasourceTemplate": "maven",
       "versioningTemplate": "maven"
+    },
+    {
+      "customType": "regex",
+      "description": "The Renovate version which the job renovate-configuration of checks.yaml installs. It is fixed there, because a newest version is not always installable, and no other manager reads an npm install line in a workflow. This manager raises it, so a new version comes as a pull request of its own and both checks of renovate/ run on it. Those checks load internal files of Renovate, so a move inside Renovate shows up on that pull request.",
+      "managerFilePatterns": ["/^\\.github/workflows/checks\\.yaml$/"],
+      "matchStrings": ["npm install [^\\n]*\\brenovate@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "renovate",
+      "datasourceTemplate": "npm",
+      "versioningTemplate": "npm"
     }
   ],
   "packageRules": [
