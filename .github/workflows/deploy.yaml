@@ -85,7 +85,8 @@ jobs:
   # A preview line is never released, also not in a release train. It gets only its
   # snapshot, like every line. bin/release-lines.sh leaves it out and says so in the log, and
   # no input puts it back. Its job in the matrix may break without making the run red, so a
-  # red preview line does not stop the release of the GA lines either. See DECISIONS.pending/preview-line-never-released.md.
+  # red preview line does not stop the release of the GA lines either. See decision 115 in the
+  # repository's DECISIONS.md.
   discover:
     needs: commit-is-green
     runs-on: ubuntu-latest

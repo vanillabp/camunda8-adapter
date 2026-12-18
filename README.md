@@ -74,8 +74,7 @@ The adapter is therefore published once per Camunda 8 minor, with the minor in t
 | preview    | `2.x.y-8.11-SNAPSHOT` | none yet | snapshot only, never released |
 
 A preview line is never released. It only gets its snapshot, `<version>-<line>-SNAPSHOT` like
-every line, until Camunda releases that minor and the line becomes a GA line. See
-[`DECISIONS.pending/preview-line-never-released.md`](./DECISIONS.pending/preview-line-never-released.md).
+every line, until Camunda releases that minor and the line becomes a GA line. See decision 115.
 
 There is no preview line at the moment. 8.10 was the preview line until Camunda released
 `8.10.0` on 2026-09-29, and the next preview line is the one built against the first
@@ -471,8 +470,7 @@ decides neither of the two checks: a defect of the alpha cluster it pins must no
 who needs a fix on a released line. Instead the preview line gets an issue of its own, and the
 job summary of the matrix names the lines which decided the run. A release does not wait for it
 either. Its job in the matrix carries `continue-on-error`, so a red preview line leaves the run
-green, and a preview line is never released. See decisions 42 and 114, and
-[`DECISIONS.pending/preview-line-never-released.md`](./DECISIONS.pending/preview-line-never-released.md).
+green, and a preview line is never released. See decisions 42, 114 and 115.
 
 Since 8.10 went GA there is no preview line, so every line of the matrix decides a pull request.
 Which line is the preview one is read from the `camunda8.line.preview` property of a `line-*`
