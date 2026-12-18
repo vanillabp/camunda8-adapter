@@ -94,13 +94,22 @@ jobs:
             --jq '.jobs[]
                   | select(.name | test("line \\([^()]+\\)$"))
                   | [(.name | capture("line \\((?<line>[^()]+)\\)$").line),
-                     .conclusion, .html_url]
+                     .conclusion,
+                     ([.steps[]?
+                       | select(.conclusion == "failure" or .conclusion == "timed_out")]
+                      | length),
+                     .html_url]
                   | @tsv' > "$work/jobs.tsv"
 
           # Read on a descriptor of its own: 'gh' inside the loop would otherwise take
           # the rest of the file as its own standard input.
-          while IFS=$'\t' read -r -u 3 line conclusion job_url; do
+          while IFS=$'\t' read -r -u 3 line conclusion failed_steps job_url; do
             [ -n "$line" ] || continue
+            # The job of the preview line carries 'continue-on-error' in line-matrix.yaml, so
+            # it hands out a success whatever it did, and this API reports that success as its
+            # conclusion. Its steps keep their own result, so a failed step is what says that
+            # the line broke.
+            [ "${failed_steps:-0}" -eq 0 ] || conclusion=failure
             # 'cancelled' is somebody stopping the run, and 'skipped' is a line the matrix
             # never reached. Neither says anything about the line.
             case "$conclusion" in

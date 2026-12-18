@@ -6,9 +6,10 @@ name: Release lines
 # The preview line is built here like every other line, and it decides nothing: neither
 # 'lines-verified' below nor the pull request which called this. A cluster defect of an alpha
 # must not stop a fix for a released line, and that is decision 42 in the repository's
-# DECISIONS.md. A release waits for it all the same, because a release asks for a green run of
-# this whole workflow on its commit, and a red line makes the run red whichever line it is. On a
-# hotfix branch somebody starts this workflow by hand before the release. It publishes nothing.
+# DECISIONS.md. Its job may break without making the run red, so a release, which asks for a
+# green run of this whole workflow on its commit, does not wait for it either. A preview line is
+# never released, see DECISIONS.pending/preview-line-never-released.md. On a hotfix branch
+# somebody starts this workflow by hand before the release. It publishes nothing.
 #
 # This matrix is also the nightly build against the platform snapshot. It resolves the newest
 # platform snapshot every night and it reports a red line as an issue, so a second
@@ -54,15 +55,26 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       lines: "${{ steps.list.outputs.lines }}"
+      # Which line is the preview line. It has to be known BEFORE the matrix starts, because
+      # GitHub reads 'continue-on-error' when it creates a job and not when the job ends.
+      preview: "${{ steps.list.outputs.preview }}"
     steps:
       - uses: actions/checkout@v7
       - id: list
         name: Collect the release lines
         run: |
+          set -euo pipefail
           list=$(sed -n 's|.*<id>line-\([0-9][^<]*\)</id>.*|\1|p' pom.xml \
             | jq -R -s -c 'split("\n")[:-1]')
           echo "lines=${list}" >> "$GITHUB_OUTPUT"
           echo "Building lines: ${list}"
+          preview=""
+          for line in $(echo "${list}" | jq -r '.[]'); do
+            answer="$(bin/line-preview.sh "$line")"
+            [ "${answer}" != "true" ] || preview="${line}"
+          done
+          echo "preview=${preview}" >> "$GITHUB_OUTPUT"
+          echo "Preview line: ${preview:-none}"
 
   # One build per line, against the cluster that line pins, with its own version string.
   # This is the primary test of the release lines, and the only thing that may appear as
@@ -79,6 +91,18 @@ jobs:
   line:
     needs: discover
     runs-on: ubuntu-latest
+    # The preview line may break without making the run red, and no other line may. A release
+    # asks for a green run of this workflow, and a preview line is never released, so it has
+    # nothing to prove there. The Business Cockpit's Camunda 8 adapter does the same.
+    #
+    # With this the job of a broken preview line hands out a success: to 'needs', and also as
+    # its conclusion in the jobs API. The file each line writes about itself still says
+    # 'failure', because 'continue-on-error' does not change 'job.status' inside the job. So
+    # 'ga-lines' below still sees the break, and the two issue workflows read the steps of the
+    # job as well as its conclusion. Do not read 'needs.line.result' to decide anything.
+    #
+    # No profile carries 'camunda8.line.preview' today, so this reads false for every line.
+    continue-on-error: "${{ matrix.line == needs.discover.outputs.preview }}"
     strategy:
       fail-fast: false
       matrix:
@@ -387,9 +411,9 @@ jobs:
   # defect of the cluster it pins must not stop somebody who needs a fix on a released line. See
   # decision 42 in the repository's DECISIONS.md.
   #
-  # A release waits for more than this name, the preview line included. It asks for a green run
-  # of this whole workflow, and a red line makes the run red, which is decision 114 in the
-  # repository's DECISIONS.md.
+  # A release asks for a green run of this whole workflow, which is decision 114 in the
+  # repository's DECISIONS.md. A red GA line makes that run red, and a red preview line does
+  # not, see 'continue-on-error' of the job 'line'.
   #
   # It reads what 'ga-lines' counted rather than the result of the matrix, because the result of
   # the matrix cannot tell a red GA line from a red alpha. That reading answers the other half
@@ -471,8 +495,8 @@ jobs:
             echo "The lines marked yes decide \`lines-verified\` and the pull request which"
             echo "called this. A preview line is built against an alpha which is rewritten"
             echo "under us, so a defect of that alpha does not stop a fix for a released line."
-            echo "A red preview line gets an issue of its own, and a release still waits for"
-            echo "every line."
+            echo "A red preview line gets an issue of its own. It is never released, so a"
+            echo "release does not wait for it either."
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$counted" -eq 0 ]; then
             echo "No line was collected, so this run says nothing about any line." >&2

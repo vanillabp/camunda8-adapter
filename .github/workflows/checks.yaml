@@ -304,6 +304,31 @@ jobs:
           refuses 8.9 "$fixture/gone.xml"
           refuses 8.9 "$fixture/nolines.xml"
           refuses 8.9 "$fixture/twice.xml"
+      # A release never publishes the preview line, and bin/release-lines.sh is what leaves
+      # it out. The POM of the step above has two GA lines and the preview line 8.10, so the
+      # list has to come out without 8.10. A POM whose lines cannot
+      # all be read has to stop the release instead of losing a line without a word.
+      - name: A release leaves the preview line out
+        run: |
+          set -euo pipefail
+          fixture="${RUNNER_TEMP}/lines"
+          got="$(bin/release-lines.sh "$fixture/pom.xml")"
+          [ "$got" = '["8.8","8.9"]' ] || {
+            echo "a release of $fixture/pom.xml should publish [\"8.8\",\"8.9\"] and would publish ${got}" >&2
+            exit 1
+          }
+          echo "A release of the fixture publishes ${got}, and not the preview line 8.10."
+          echo "The two readings below have to fail. Their messages are the point:"
+          for pom in "$fixture/broken.xml" "$fixture/nolines.xml"; do
+            status=0
+            bin/release-lines.sh "$pom" || status=$?
+            [ "$status" -eq 2 ] || {
+              echo "${pom} cannot be read and has to say so, exit code was ${status}" >&2
+              exit 1
+            }
+          done
+          echo "And the lines this repository releases today:"
+          bin/release-lines.sh
       - name: Every line of this POM is readable
         # the fixtures say the reading works, this says the POM is still written the way
         # the reading expects, whatever the lines are called today
@@ -418,9 +443,9 @@ jobs:
   # builds there like every other line and its job is on this pull request to read, but
   # it does not decide this check: that line is built against an alpha which is rewritten
   # under us, and a defect of the alpha may cost a night, it may not cost a pull request.
-  # It gets an issue of its own instead, written by the job below, the night opens one for
-  # 'main', and a release still waits for every line, which is decision 114 in the
-  # repository's DECISIONS.md.
+  # It gets an issue of its own instead, written by the job below, and the night opens one for
+  # 'main'. A release does not wait for it either, because a preview line is never released.
+  # See DECISIONS.pending/preview-line-never-released.md.
   line-pins-verified:
     if: always()
     needs: lines
