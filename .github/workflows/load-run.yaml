@@ -73,13 +73,11 @@ jobs:
             maven-lines-${{ hashFiles('**/pom.xml') }}-
             maven-lines-
       - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # Without the token: the wiki is public, and the run only reads the record. The steps in
+      # between run Maven builds, two applications, a cluster image and a downloaded script, so
+      # the token reaches the push step only and is never written into wiki/.git/config.
       - name: Clone the wiki
-        # The user and the token reach the command as environment variables, like every
-        # other value from outside: an expression would be put into the script itself.
-        env:
-          WIKI_USER: "${{ secrets.VANILLABP_USER_NAME }}"
-          WIKI_TOKEN: "${{ secrets.VANILLABP_USER_TOKEN }}"
-        run: git clone "https://$WIKI_USER:$WIKI_TOKEN@github.com/$WIKI" wiki
+        run: git clone "https://github.com/$WIKI" wiki
       - name: Run the load run
         id: run
         env:
@@ -95,13 +93,17 @@ jobs:
           # 0 green or a note, 2 red with its row written, 1 the run wrote nothing
           echo "status=$status" >> "$GITHUB_OUTPUT"
           echo "The load run ended with $status."
-      # The row is pushed whatever the verdict was. A missing row would hide the week which
-      # mattered. Somebody may have edited the wiki in the meantime, so the push fetches,
-      # rebases and tries again, five times at most.
+      # The row is pushed whatever the verdict was, green (0) or red (2). A missing row would
+      # hide the week which mattered. A run which broke before it recorded anything (1) has
+      # nothing to push. Somebody may have edited the wiki in the meantime, so the push
+      # fetches, rebases and tries again, five times at most. The user and the token reach
+      # this step only, as environment variables: an expression would be put into the script.
       - name: Push the row and the graph to the wiki
-        if: always() && steps.run.outcome == 'success'
+        if: always() && steps.run.outcome == 'success' && steps.run.outputs.status != '1'
         env:
           BASELINE: "${{ github.event.inputs.baseline }}"
+          WIKI_USER: "${{ secrets.VANILLABP_USER_NAME }}"
+          WIKI_TOKEN: "${{ secrets.VANILLABP_USER_TOKEN }}"
         run: |
           set -euo pipefail
           cd wiki
@@ -116,13 +118,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Load run of ${GITHUB_SHA:0:7} against ${BASELINE:-the newest release}"
+          remote="https://$WIKI_USER:$WIKI_TOKEN@github.com/$WIKI"
           for attempt in 1 2 3 4 5; do
-            if git push; then
+            if git push "$remote" HEAD:master; then
               exit 0
             fi
             echo "Push $attempt was refused, fetching and trying again."
             sleep $((attempt * 5))
-            git pull --rebase
+            git pull --rebase "$remote" master
           done
           echo "The wiki refused every push. The row is in the artifact of this run." >&2
           exit 1

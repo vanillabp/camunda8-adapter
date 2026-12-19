@@ -141,7 +141,9 @@ GitHub starts the schedules of this organization late or not at all. `vanillabp/
 week. It needs:
 
 - the secrets `VANILLABP_USER_NAME` and `VANILLABP_USER_TOKEN`, which may push to the wiki. The token
-  of a workflow run cannot write a wiki, not even the wiki of its own repository,
+  of a workflow run cannot write a wiki, not even the wiki of its own repository. Only the step
+  which pushes sees them: the wiki is cloned without a token, so no build, application or
+  downloaded script of the run can read it,
 - Docker on the runner, which `ubuntu-latest` has,
 - nothing on `main`: the run writes to the wiki only, like the platform's run, so the ruleset of
   `main` needs no exception, and a row starts no build.
