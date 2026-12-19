@@ -21,9 +21,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.enums.JobState;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
 
 /**
  * What the startup finding about open tasks without a delivery record counts on Camunda 8.
@@ -82,8 +84,7 @@ public class Camunda8OpenJobsWithoutARecordIT extends TestOnTheSharedCluster {
   @Test
   @Order(2)
   @DisplayName("A job which was opened before the application ran is reported, the completed one is not")
-  public void onlyTheOpenJobIsReported(
-      final CapturedOutput output) throws Exception {
+  public void onlyTheOpenJobIsReported() throws Exception {
 
     try (var client = testClient()) {
       client
@@ -122,14 +123,17 @@ public class Camunda8OpenJobsWithoutARecordIT extends TestOnTheSharedCluster {
           Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), ASK_EVERY, "the index to show the open job");
     }
     emptyTheDeliveryLog();
-    final var before = output.getAll().length();
     try (var application = boot()) {
-      final var said = output.getAll().substring(before);
+      // the count and the process have to be in ONE finding
+      final var findings = StartupFindingsReader.findingsOf(application.getBean(MigrationAdapterProperties.class));
       assertTrue(
-          said.contains("This adapter holds 1 "
-              + THE_FINDING),
+          findings
+              .stream()
+              .anyMatch(finding -> (finding.scope() != null) && finding.scope()
+                  .contains("OpenJobsProcess") && finding.message().contains("This adapter holds 1 "
+                      + THE_FINDING)),
           () -> "the open job, and not the completed one: "
-              + said);
+              + findings);
       Await.until(() -> OpenJobsWorkflowService.SERVED_AGGREGATE_IDS.contains("open-1"),
           Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), ASK_EVERY, "the open job to be delivered");
     }

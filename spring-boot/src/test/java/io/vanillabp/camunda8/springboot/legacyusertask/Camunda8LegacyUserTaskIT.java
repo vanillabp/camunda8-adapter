@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -31,9 +32,12 @@ import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.enums.ProcessInstanceState;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
 import io.vanillabp.camunda8.wiring.Camunda8TaskWiring;
+import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 
 /**
  * What an application is told about a user task which an older Camunda Modeler drew. Such a
@@ -79,6 +83,11 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
   private static final Path THE_RECORD = Path.of("target", "legacy-user-task-messages.txt");
 
   private static final long THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN = 60_000;
+
+  /**
+   * The sentence of the platform's finding about open tasks which have no delivery record.
+   */
+  private static final String THE_FINDING_ABOUT_TASKS_WITHOUT_A_RECORD = "open task(s) of this BPMN process which VanillaBP has no record of";
 
   /** The workflow which stands at the job of the old shape. */
   private static long workflowOnTheOldShape;
@@ -230,7 +239,9 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
 
     final var before = output.getAll().length();
     final var application = assertDoesNotThrow(() -> boot("current"));
+    final List<StartupFinding> findings;
     try {
+      findings = StartupFindingsReader.findingsOf(application.getBean(MigrationAdapterProperties.class));
       // whatever the running application says about the standing workflow
       Thread.sleep(10_000);
     } finally {
@@ -238,39 +249,40 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
     }
     final var said = output.getAll().substring(before);
     record(reporter, "(b) older version with the old tag, current version re-modelled", said);
-    final var box = said.substring(said.indexOf("VanillaBP 2.0 looked at this application"));
-    final var theBox = box.substring(0, box.indexOf("\n-----"));
-    assertTrue(
-        theBox.contains("Version 1 of this BPMN process, which the cluster still holds, has user task(s) "
+    final var warning = theFindingAboutTheHeldVersion(findings,
+        "Version 1 of this BPMN process, which the cluster still holds, has user task(s) "
             + "without 'zeebe:userTask': 'manualMatching'. A job worker serves such a user task, and "
-            + "VanillaBP does not. 1 workflow(s) still run on version 1"),
-        () -> "the version and its user task are named in the block of the start: "
-            + theBox);
+            + "VanillaBP does not. 1 workflow(s) still run on version 1");
     assertTrue(
-        theBox.contains("Migrate those process instances in Camunda Operate to a newer version of this "
+        warning.contains("Migrate those process instances in Camunda Operate to a newer version of this "
             + "process which already uses Camunda user tasks ('zeebe:userTask'), such as version"),
         () -> "and the way out: "
-            + theBox);
+            + warning);
     assertTrue(
-        theBox.contains("cancel the token in the user task and add a new one at the same user task after "
+        warning.contains("cancel the token in the user task and add a new one at the same user task after "
             + "the migration, in Operate with \"Modify instance\""),
         () -> "and the second step, which the migration below proves to be needed: "
-            + theBox);
+            + warning);
     assertTrue(
-        theBox.contains("without running its 'creating' listeners, so neither VanillaBP nor the Business "
+        warning.contains("without running its 'creating' listeners, so neither VanillaBP nor the Business "
             + "Cockpit hears of it."),
         () -> "the warning names everything which misses the migrated user task: "
-            + theBox);
+            + warning);
     assertTrue(
-        theBox.contains("but a workflow on version 1 which reaches a user task without 'zeebe:userTask' is "
-            + "not served at all"),
+        findings
+            .stream()
+            .anyMatch(finding -> isAboutTheProcess(finding) && finding.message()
+                .contains("but a workflow on version 1 which reaches a user task without "
+                    + "'zeebe:userTask' is not served at all")),
         () -> "the finding about older versions no longer says only that they keep being served: "
-            + theBox);
-    assertFalse(
-        theBox.contains("open task(s) of this BPMN process which VanillaBP has no record of"),
+            + findings);
+    assertTrue(
+        findings
+            .stream()
+            .noneMatch(finding -> finding.message().contains(THE_FINDING_ABOUT_TASKS_WITHOUT_A_RECORD)),
         () -> "the job of the old user task is never delivered here, so it is no task whose delivery "
             + "could run a method twice: "
-            + theBox);
+            + findings);
     assertTrue(
         said.contains("wired 0 task(s) and 1 user task(s) of BPMN process 'LegacyUserTaskProcess'"),
         () -> "the wiring counts the user task: "
@@ -517,28 +529,60 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
 
     final var before = output.getAll().length();
     final var application = assertDoesNotThrow(() -> boot("current"));
-    application.close();
+    final List<StartupFinding> findings;
+    try {
+      findings = StartupFindingsReader.findingsOf(application.getBean(MigrationAdapterProperties.class));
+    } finally {
+      application.close();
+    }
     final var said = output.getAll().substring(before);
     record(reporter, "(b') older version with the old tag and a job type, current version re-modelled", said);
-    final var box = said.substring(said.indexOf("VanillaBP 2.0 looked at this application"));
-    final var theBox = box.substring(0, box.indexOf("\n-----"));
-    assertTrue(
-        theBox.contains("Version %d of this BPMN process, which the cluster still holds, has user task(s) "
+    final var warning = theFindingAboutTheHeldVersion(findings,
+        "Version %d of this BPMN process, which the cluster still holds, has user task(s) "
             .formatted(heldVersion)
             + "without 'zeebe:userTask': 'manualMatching'. A job worker serves such a user task, and "
-            + "VanillaBP does not. 1 workflow(s) still run on version %d".formatted(heldVersion)),
-        () -> "a job type of its own does not keep the held version out of the warning: "
-            + theBox);
+            + "VanillaBP does not. 1 workflow(s) still run on version %d".formatted(heldVersion));
     assertTrue(
-        theBox.contains("Migrate those process instances in Camunda Operate to a newer version of this "
+        warning.contains("Migrate those process instances in Camunda Operate to a newer version of this "
             + "process which already uses Camunda user tasks ('zeebe:userTask'), such as version"),
         () -> "and the way out: "
-            + theBox);
+            + warning);
     assertTrue(
-        theBox.contains("cancel the token in the user task and add a new one at the same user task after "
+        warning.contains("cancel the token in the user task and add a new one at the same user task after "
             + "the migration, in Operate with \"Modify instance\""),
         () -> "and the second step: "
-            + theBox);
+            + warning);
+
+  }
+
+  /**
+   * Whether a startup finding is about the BPMN process of this test.
+   */
+  private static boolean isAboutTheProcess(
+      final StartupFinding finding) {
+
+    return (finding.scope() != null) && finding.scope().contains("LegacyUserTaskProcess");
+
+  }
+
+  /**
+   * The message of the ONE finding about this test's process which starts with the given
+   * words. Every later assertion reads this message. So a sentence from another finding
+   * cannot stand in for a sentence of this one. The test fails here if there is no such
+   * finding.
+   */
+  private static String theFindingAboutTheHeldVersion(
+      final List<StartupFinding> findings,
+      final String firstWords) {
+
+    return findings
+        .stream()
+        .filter(finding -> isAboutTheProcess(finding) && finding.message().contains(firstWords))
+        .map(StartupFinding::message)
+        .findFirst()
+        .orElseThrow(() -> new AssertionError(
+            "the version and its user task are named in one finding of the start: "
+                + findings));
 
   }
 
