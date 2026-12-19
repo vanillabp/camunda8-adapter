@@ -139,6 +139,10 @@ jobs:
             maven-lines-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
       - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # every file of the local repository newer than this mark was fetched by this job
+      - uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: mark
       # Maven runs with --no-transfer-progress, so the log never says what it downloaded. A
       # line which fetches everything from Maven Central looks the same as one which found it
       # all in the cache, until Central starts to answer with 429. So the files in the Maven
@@ -340,6 +344,12 @@ jobs:
         with:
           path: ~/.m2/repository
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+      # also after a failed build: a 429 of Maven Central is the case to measure
+      - name: Count what Maven fetched past the cache
+        if: always()
+        uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: report
 
   # The one test which cannot run in a JVM: the adapter has to build into a native image and to
   # start as one. A pull request and a push to main run it in deploy-to-github-packages.yaml, so a
@@ -373,6 +383,10 @@ jobs:
             maven-lines-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
       - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # every file of the local repository newer than this mark was fetched by this job
+      - uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: mark
       # the deployment module of the extension is named explicitly: an extension's
       # augmentation part is not a dependency of the application, so '-am' alone would
       # leave it to be resolved from the registry - and the build steps under test live
@@ -401,6 +415,12 @@ jobs:
             quarkus/native-image-tests/target/failsafe-reports/**
           retention-days: 30
           if-no-files-found: ignore
+      # also after a failed build: a 429 of Maven Central is the case to measure
+      - name: Count what Maven fetched past the cache
+        if: always()
+        uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: report
 
   # One name that never changes, so branch protection has something to require while the matrix
   # grows and shrinks with the lines.
