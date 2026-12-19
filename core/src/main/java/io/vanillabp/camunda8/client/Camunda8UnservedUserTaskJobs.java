@@ -44,6 +44,23 @@ import io.vanillabp.camunda8.wiring.Camunda8TaskWiring;
  * do not agree about the open job later in its life. That is the whole reason why the
  * search names the end states.
  *
+ * <h2>Why the count comes from the job and not from the element instance</h2>
+ *
+ * An element instance search looks like the shorter way, and it is not. Checked against the
+ * clients of <code>8.8.40</code>, <code>8.9.21</code> and <code>8.10.0</code>: first, such a
+ * search has to filter on the element ids of the plain user tasks. An active element instance
+ * of type <code>USER_TASK</code> also matches every Camunda user task of the process. The
+ * filter on element id takes a set of values only from the 8.10 client on. On 8.8 and 8.9 it
+ * takes one id, so the count would be one search per element instead of two per process.
+ * Second, the state filter of an element instance search is as limited as the one of a job
+ * search. It cannot exclude more than one value. So the subtraction above cannot be written
+ * there, and only a filter on the active state is left. That is a list of the open states
+ * again, the thing the job search avoids. Third, the type of an element instance does not
+ * tell the two kinds apart. A plain BPMN user task and a Camunda user task are both a
+ * <code>bpmn:userTask</code>. The job type does tell them apart. Only an id filter which takes
+ * a set on 8.8 and 8.9 as well would reopen the question. <code>bin/client-api-changes.sh</code>
+ * reports such a new method when a client pin moves.
+ *
  * <h2>What the number is not</h2>
  *
  * An exporter feeds the index, so the index runs behind the engine at both ends. A task
