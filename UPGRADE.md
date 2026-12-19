@@ -493,6 +493,26 @@ redeployment is needed. Like in version 1, the header only matters where the ele
 `zeebe:taskDefinition` has a `retries` attribute. Without it, a failed job is not retried at all,
 see the next section.
 
+An application which already moved the value into the configuration has one thing to check. If the
+value landed at the TASK level
+(`vanillabp.workflow-modules.<m>.workflows.<w>.tasks.<t>.adapters.<id>.retry-backoff`), nothing
+changes. That level still applies, and where the model disagrees, one log line per element says
+so. If the value landed at the workflow, workflow-module or adapter level, and the header stayed in
+the model, the header applies. Both say something about one single task, so the more specific one
+wins. Between two which are equally specific, the one you can change without deploying a new
+process version wins. So look at the models you migrated. A header you meant to retire has to leave
+the model, not just the configuration.
+
+A header which is not an ISO-8601 duration causes a warning. It names the workflow module, the BPMN
+process, the element and the value. Then the configured value applies. Version 1 answered such a
+typo with `Duration.ZERO`. That looks like "no backoff wanted" and hands the job out again at once.
+The warning comes when a job of that element fails, once per element and not once per job. It
+deliberately does not come while the application boots, because that boot cannot correct a model
+deployed long ago.
+
+The default changed. Without a header and without configuration, a failed job is handed out again
+after ten seconds. Version 1 sent no backoff at all.
+
 ### A failed task is retried only where your model writes `retries`
 
 A Camunda 8 job comes with three retries, unless the model writes another number in the attribute
@@ -534,26 +554,6 @@ through, as it could in version 1.
 Coming from 1.10.0, this is what you know. Coming from an older version, a completion in these
 states used to commit, and the completion sent afterwards failed in the log. Catch
 `TaskNotFoundException` where you complete user tasks, if you do not already.
-
-An application which already moved the value into the configuration has one thing to check. If the
-value landed at the TASK level
-(`vanillabp.workflow-modules.<m>.workflows.<w>.tasks.<t>.adapters.<id>.retry-backoff`), nothing
-changes. That level still applies, and where the model disagrees, one log line per element says
-so. If the value landed at the workflow, workflow-module or adapter level, and the header stayed in
-the model, the header applies. Both say something about one single task, so the more specific one
-wins. Between two which are equally specific, the one you can change without deploying a new
-process version wins. So look at the models you migrated. A header you meant to retire has to leave
-the model, not just the configuration.
-
-A header which is not an ISO-8601 duration causes a warning. It names the workflow module, the BPMN
-process, the element and the value. Then the configured value applies. Version 1 answered such a
-typo with `Duration.ZERO`. That looks like "no backoff wanted" and hands the job out again at once.
-The warning comes when a job of that element fails, once per element and not once per job. It
-deliberately does not come while the application boots, because that boot cannot correct a model
-deployed long ago.
-
-The default changed. Without a header and without configuration, a failed job is handed out again
-after ten seconds. Version 1 sent no backoff at all.
 
 ### A listener in your model has to be allowed now
 
