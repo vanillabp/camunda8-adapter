@@ -39,6 +39,20 @@ This adapter runs on both platforms VanillaBP supports:
 Coverage is measured separately per platform - a platform's tests never cover the other
 platform's code. Click a badge to open the respective report.
 
+Once a week, the fixed work of the platform's load run runs against a real Camunda 8 cluster: once
+with the adapter of the current commit and once with the newest release of the same line. The
+graph shows the median of the current commit divided by the median of the release, week by week. A
+line near 1.0 means that a change did not make the adapter cost more on the same cluster. It does
+not say how fast your application will be, and it is not comparable with the graphs of another
+adapter or of the platform. A changed number of database statements per start, completion or
+message opens an issue at once. A time opens one when it is more than ten percent slower in two
+weeks in a row. Every row of the record names the release line, the cluster image and the client of
+both sides, so a new cluster version can be told apart from a change of ours.
+[`load-test/README.md`](./load-test/README.md) says what the run measures and how to run it
+yourself.
+
+![Load run, Spring Boot](https://raw.githubusercontent.com/wiki/vanillabp/camunda8-adapter/load/spring-boot.svg)
+
 The mechanisms this adapter plugs into are drawn in `migration-adapter/README.md` of
 `adapter-platform-integration`. Each picture sits in the section which describes its mechanism,
 and
@@ -518,6 +532,12 @@ comment instead. The pull request stays green, so without the issue the break wo
 in the night after the change was merged, with nothing pointing back at what caused it. Nothing
 closes that issue either: a later pull request builds another branch and says nothing about this
 break.
+
+Once a week, `load-run.yaml` runs the fixed work of the platform's load run against a cluster of
+the default line, with the adapter of `main` and with the newest release of that line. It writes
+one row into the wiki and keeps an issue labelled `load-run` open while it is red. It is no check of
+a pull request, and nothing on `main` depends on it. `vanillabp/ops` starts it, like the nightly
+matrix. [`load-test/README.md`](./load-test/README.md) describes it.
 
 ### Release and CI plumbing
 

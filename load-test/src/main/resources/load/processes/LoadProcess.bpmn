@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The process of the platform's load run, as a model the cluster executes: three service
+     tasks, a task which the application completes later, a message, the end. The ids and the
+     task definitions are the ones LoadProcess of the harness names. The adapter adds the
+     correlation key of the message and its listeners when it deploys the file. -->
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_Load" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:message id="Message_Proceed" name="Proceed" />
+  <bpmn:process id="LoadProcess" isExecutable="true">
+    <bpmn:startEvent id="StartEvent">
+      <bpmn:outgoing>Flow_1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="Flow_1" sourceRef="StartEvent" targetRef="Activity_Step_0" />
+    <bpmn:serviceTask id="Activity_Step_0" name="step">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="step" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_1</bpmn:incoming>
+      <bpmn:outgoing>Flow_2</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="Flow_2" sourceRef="Activity_Step_0" targetRef="Activity_Step_1" />
+    <bpmn:serviceTask id="Activity_Step_1" name="step">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="step" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_2</bpmn:incoming>
+      <bpmn:outgoing>Flow_3</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="Flow_3" sourceRef="Activity_Step_1" targetRef="Activity_Step_2" />
+    <bpmn:serviceTask id="Activity_Step_2" name="step">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="step" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_3</bpmn:incoming>
+      <bpmn:outgoing>Flow_4</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="Flow_4" sourceRef="Activity_Step_2" targetRef="Activity_Wait" />
+    <bpmn:serviceTask id="Activity_Wait" name="wait">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="wait" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_4</bpmn:incoming>
+      <bpmn:outgoing>Flow_5</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="Flow_5" sourceRef="Activity_Wait" targetRef="Event_Proceed" />
+    <bpmn:intermediateCatchEvent id="Event_Proceed">
+      <bpmn:incoming>Flow_5</bpmn:incoming>
+      <bpmn:outgoing>Flow_6</bpmn:outgoing>
+      <bpmn:messageEventDefinition messageRef="Message_Proceed" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:sequenceFlow id="Flow_6" sourceRef="Event_Proceed" targetRef="EndEvent" />
+    <bpmn:endEvent id="EndEvent">
+      <bpmn:incoming>Flow_6</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+</bpmn:definitions>

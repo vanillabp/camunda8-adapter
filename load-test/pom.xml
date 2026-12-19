@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <!-- The application of the weekly load run. It is an application of its own, with no
+       parent from this repository, and no module of the root POM lists it. So a normal build
+       and the pull-request checks never build it.
+
+       Why no parent: the run measures this commit against the newest release, and the
+       release comes from Maven Central as an application gets it. The root POM manages the
+       platform, the Camunda client and protobuf at the numbers of THIS commit. Under that
+       parent, the release would arrive with the platform and the client of this commit, and
+       the baseline would be no baseline. So only 'load.adapter.version' says which adapter
+       a build gets, and everything else comes with that adapter, as it does in an
+       application.
+
+       bin/load-run.sh builds it twice: once against this commit, installed into a Maven
+       repository of its own, and once against the release. load-test/README.md says what
+       the run measures. -->
+  <groupId>io.vanillabp.loadtest</groupId>
+  <artifactId>camunda8-load-test</artifactId>
+  <version>1-SNAPSHOT</version>
+  <name>Load test - Camunda 8 adapter on Spring Boot</name>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.release>21</maven.compiler.release>
+    <!-- the adapter under the run. bin/load-run.sh always sets it; this value only lets an
+         IDE open the project -->
+    <load.adapter.version>2.0.1-8.10</load.adapter.version>
+    <!-- bin/load-run.sh sets the value of the root POM, so both sides run on the Spring Boot
+         this commit is built with. This value only lets an IDE open the project -->
+    <spring-boot.version>4.1.3</spring-boot.version>
+    <!-- A release, and the same one on both sides. The harness is the platform's, and the
+         platform builds it from the commit it measures. Here it must not move between the two
+         sides of one run, so it is not the snapshot of the platform. bin/load-run.sh also
+         takes the graph script from the platform's tag of this number -->
+    <load-harness.version>2.0.1</load-harness.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-dependencies</artifactId>
+        <version>${spring-boot.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.vanillabp</groupId>
+      <artifactId>camunda8-adapter-spring-boot</artifactId>
+      <version>${load.adapter.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.vanillabp</groupId>
+      <artifactId>load-harness</artifactId>
+      <version>${load-harness.version}</version>
+      <exclusions>
+        <!-- The harness and its BPMS double bring the platform's SPIs at their own version.
+             The adapter brings the SPIs it was built against, and only those fit the
+             adapter -->
+        <exclusion>
+          <groupId>io.vanillabp</groupId>
+          <artifactId>vanillabp-integration-spi</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>io.vanillabp</groupId>
+          <artifactId>vanillabp-adapter-spi</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>io.vanillabp</groupId>
+          <artifactId>spi-for-java</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <!-- the JDBC outbox of the Spring Boot integration sits on JPA, so the application brings
+         it like any application with a relational database does. It has no entity of its
+         own: its aggregates live in memory, see LoadAggregates of the harness -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-jpa</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+    </dependency>
+  </dependencies>
+
+  <repositories>
+    <!-- The candidate side resolves the platform snapshot which this commit builds against.
+         Maven 3.9 keeps track of which repository a downloaded artifact came from, and it
+         hides the artifact from a build which does not name that repository. The adapter
+         build downloaded the snapshot from here, so this build names the same id. -->
+    <repository>
+      <releases>
+        <enabled>false</enabled>
+      </releases>
+      <snapshots>
+        <enabled>true</enabled>
+      </snapshots>
+      <id>central-snapshots</id>
+      <name>Maven Central snapshots</name>
+      <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+    </repository>
+  </repositories>
+
+  <build>
+    <finalName>camunda8-load-test</finalName>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.16.0</version>
+        <configuration>
+          <!-- what spring-boot-starter-parent sets for an application, which this POM
+               stands in for -->
+          <parameters>true</parameters>
+        </configuration>
+      </plugin>
+      <!-- an executable JAR: the weekly run starts a fresh JVM for every round -->
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+        <version>${spring-boot.version}</version>
+        <configuration>
+          <mainClass>io.vanillabp.camunda8.loadtest.LoadTestApplication</mainClass>
+        </configuration>
+        <executions>
+          <execution>
+            <goals>
+              <goal>repackage</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+</project>

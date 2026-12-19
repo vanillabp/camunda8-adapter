@@ -1,0 +1,34 @@
+spring:
+  main:
+    banner-mode: "off"
+  datasource:
+    driver-class-name: io.vanillabp.loadharness.CountingDriver
+    url: "${LOAD_JDBC_URL:jdbc:counting:postgresql://localhost:5432/load}"
+    username: "${LOAD_JDBC_USER:postgres}"
+    password: "${LOAD_JDBC_PASSWORD:}"
+    hikari:
+      maximum-pool-size: 10
+logging:
+  level:
+    io.vanillabp: WARN
+    io.camunda: WARN
+vanillabp:
+  adapters:
+    c8:
+      type: camunda8
+      job-lease: use
+      name-clash-avoidance: use-prefix
+      rest-address: "${LOAD_CAMUNDA_REST_ADDRESS:http://localhost:8080}"
+      grpc-address: "${LOAD_CAMUNDA_GRPC_ADDRESS:http://localhost:26500}"
+  prioritized-adapters:
+    - c8
+  workflow-modules:
+    load:
+      adapters:
+        c8:
+          resources-location: classpath*:load/processes
+      workflows:
+        LoadProcess:
+          allow-full-sync-with-bpms: true
+          declared-aggregate-values:
+            - stepsDone

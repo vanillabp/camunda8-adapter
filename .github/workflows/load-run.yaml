@@ -1,0 +1,209 @@
+name: Weekly load run
+# Once a week, the fixed work of the platform's load run runs against a real Camunda 8
+# cluster, once with the adapter of the current commit of main and once with the newest
+# release of the same line, in one job. The run appends one row to the record in the wiki
+# and redraws the graph there. load-test/README.md says what the run measures, how to run it
+# on a laptop, and what to look at when it turns red.
+#
+# The platform's load run says what VanillaBP costs, because its BPMS is a double which
+# answers at once. This run says what the cluster adds on top. The numbers of the two runs are
+# never put side by side: two BPMS are not comparable, and a table would be read as a ranking.
+#
+# Why the baseline runs in this job: a time measured on a shared runner spreads by about half
+# between two runs of the same work. The ratio of two medians measured side by side holds
+# still. So the job builds both, and bin/load-run.sh alternates their rounds.
+#
+# Where the numbers live: in the wiki of this repository, not on main, for the reason the
+# platform's load run gives. A push to main would need a bypass of the ruleset which requires
+# the checks of a pull request, and such a bypass is granted per actor for the whole
+# repository, not for one file. The wiki has no ruleset, and a push there starts no build.
+# The token of a workflow run cannot write a wiki, not even the one of its own repository. So
+# the push uses VANILLABP_USER_NAME and VANILLABP_USER_TOKEN, like wiki-line-table.yaml does.
+"on":
+  # No schedule of its own: GitHub starts the schedules of this organisation late or not at all.
+  # vanillabp/ops starts this workflow once a week, from its file nightly.txt.
+  # By hand, to see at once what a change did.
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: "The released adapter to compare with, e.g. 2.0.1-8.10. Empty: the newest release of the line main builds by default"
+        required: false
+        default: ""
+permissions:
+  contents: read
+# Where Maven reads the snapshots of the other VanillaBP repositories from, see
+# line-matrix.yaml for the three settings below.
+env:
+  WIKI: vanillabp/camunda8-adapter.wiki.git
+  VBP_SNAPSHOTS_FROM: "${{ vars.VANILLABP_SNAPSHOTS_FROM == 'github-packages' && 'github-packages' || 'central' }}"
+  VBP_SNAPSHOTS_PROFILE: "${{ vars.VANILLABP_SNAPSHOTS_FROM == 'github-packages' && '-Psnapshots-from-github-packages' || '' }}"
+  VBP_PACKAGES_READ_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+concurrency:
+  # A dispatch while the weekly run is busy waits for it, and is not cancelled. Two runs at
+  # once would share the runner with each other and write two rows for one week.
+  group: load-run
+  cancel-in-progress: false
+jobs:
+  load-run:
+    runs-on: ubuntu-latest
+    # Ten rounds, each on a cluster of its own, and two builds. A run which takes longer than
+    # this is a finding of its own
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+      # one issue while the run is red, see the last steps
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Use Maven 3.9
+        uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
+      - uses: actions/setup-java@v6
+        with:
+          java-version: 25
+          distribution: temurin
+      # Read only: this job never writes the cache. The run builds into two Maven
+      # repositories of its own, and both start from a copy of this one, so the
+      # third-party artifacts are not fetched from Maven Central twice.
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-lines-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}
+          restore-keys: |
+            maven-lines-${{ hashFiles('**/pom.xml') }}-
+            maven-lines-
+      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # Without the token: the wiki is public, and the run only reads the record. The steps in
+      # between run Maven builds, two applications, a cluster image and a downloaded script, so
+      # the token reaches the push step only and is never written into wiki/.git/config.
+      - name: Clone the wiki
+        run: git clone "https://github.com/$WIKI" wiki
+      - name: Run the load run
+        id: run
+        env:
+          BASELINE: "${{ github.event.inputs.baseline }}"
+        run: |
+          set -uo pipefail
+          status=0
+          bin/load-run.sh --baseline "${BASELINE:-}" \
+            --record-dir wiki/load --work-dir target/load-run \
+            --seed-repository "$HOME/.m2/repository" \
+            --maven-args "-s $GITHUB_WORKSPACE/.github/maven/settings.xml ${VBP_SNAPSHOTS_PROFILE}" \
+            || status=$?
+          # 0 green or a note, 2 red with its row written, 1 the run wrote nothing
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          echo "The load run ended with $status."
+      # The row is pushed whatever the verdict was, green (0) or red (2). A missing row would
+      # hide the week which mattered. A run which broke before it recorded anything (1) has
+      # nothing to push. Somebody may have edited the wiki in the meantime, so the push
+      # fetches, rebases and tries again, five times at most. The user and the token reach
+      # this step only, as environment variables: an expression would be put into the script.
+      - name: Push the row and the graph to the wiki
+        if: always() && steps.run.outcome == 'success' && steps.run.outputs.status != '1'
+        env:
+          BASELINE: "${{ github.event.inputs.baseline }}"
+          WIKI_USER: "${{ secrets.VANILLABP_USER_NAME }}"
+          WIKI_TOKEN: "${{ secrets.VANILLABP_USER_TOKEN }}"
+        run: |
+          set -euo pipefail
+          cd wiki
+          if [ ! -f Load-measurement.md ]; then
+            cp ../load-test/wiki/Load-measurement.md Load-measurement.md
+          fi
+          git add Load-measurement.md load
+          if git diff --cached --quiet; then
+            echo "Nothing new for the wiki."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Load run of ${GITHUB_SHA:0:7} against ${BASELINE:-the newest release}"
+          remote="https://$WIKI_USER:$WIKI_TOKEN@github.com/$WIKI"
+          for attempt in 1 2 3 4 5; do
+            if git push "$remote" HEAD:master; then
+              exit 0
+            fi
+            echo "Push $attempt was refused, fetching and trying again."
+            sleep $((attempt * 5))
+            git pull --rebase "$remote" master
+          done
+          echo "The wiki refused every push. The row is in the artifact of this run." >&2
+          exit 1
+      - name: Keep the rounds of this run
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: load-run
+          path: |
+            target/load-run/rounds/**
+            target/load-run/verdict-*.md
+            wiki/load/**
+          retention-days: 30
+          if-no-files-found: ignore
+      # One issue, in the shape of the platform's load run: a comment and never a second issue
+      # while it stays red, and a label plus a title to find it again. A green week closes the
+      # issue. A statement count does not flicker, and a time is red only after two weeks in
+      # a row, so a green week is a real answer here.
+      - name: Open, update or close the issue
+        if: always() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+          GH_REPO: "${{ github.repository }}"
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          COMMIT_URL: "${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}"
+        run: |
+          set -euo pipefail
+          label=load-run
+          # creating a label which exists is an error, and that error is the normal case
+          gh label create "$label" --color B60205 \
+            --description "The weekly load run found a change" >/dev/null 2>&1 || true
+          title="Load run is red"
+          number=$(gh issue list --state open --label "$label" --limit 100 --json number,title \
+            | jq -r --arg t "$title" 'map(select(.title == $t)) | .[0].number // empty')
+          verdict="target/load-run/verdict-spring-boot.md"
+          if [ -f "$verdict" ] && head -1 "$verdict" | grep -q ': red$'; then
+            state=red
+          elif [ -f "$verdict" ]; then
+            state=green
+          else
+            # no verdict: the run broke before it judged anything. A week which proved
+            # nothing must not look like a week which proved everything
+            state=broken
+          fi
+          body=$(mktemp)
+          case "$state" in
+            red | broken)
+              {
+                if [ "$state" = red ]; then
+                  cat "$verdict"
+                else
+                  echo "The load run broke before it judged the week, and nothing was written."
+                fi
+                echo
+                echo "- run: $RUN_URL"
+                echo "- commit: $COMMIT_URL"
+                echo "- record: https://github.com/$GH_REPO/wiki/Load-measurement"
+              } > "$body"
+              if [ -n "$number" ]; then
+                gh issue comment "$number" --body-file "$body"
+              else
+                gh issue create --title "$title" --label "$label" --body-file "$body"
+              fi
+              ;;
+            green)
+              if [ -n "$number" ]; then
+                { cat "$verdict"; echo; echo "- run: $RUN_URL"; } > "$body"
+                gh issue comment "$number" --body-file "$body"
+                gh issue close "$number" --reason completed
+              fi
+              ;;
+          esac
+      - name: Fail the job where the run is red or broke
+        if: always()
+        env:
+          STATUS: "${{ steps.run.outputs.status }}"
+        run: |
+          if [ "${STATUS:-1}" != "0" ]; then
+            echo "The load run ended with ${STATUS:-no status}: 2 is red, 1 is broken." >&2
+            exit 1
+          fi
