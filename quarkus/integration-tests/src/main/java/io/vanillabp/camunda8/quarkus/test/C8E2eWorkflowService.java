@@ -52,7 +52,9 @@ import jakarta.inject.Inject;
                                                     bpmnProcessId = "ConnectorProcess"), @BpmnProcess(
                                                         bpmnProcessId = "MiCallProcess"), @BpmnProcess(
                                                             bpmnProcessId = "MiCalledProcess"), @BpmnProcess(
-                                                                bpmnProcessId = "MiGrandChildProcess")
+                                                                bpmnProcessId = "MiGrandChildProcess"), @BpmnProcess(
+                                                                    bpmnProcessId = "MiFeelCallProcess"), @BpmnProcess(
+                                                                        bpmnProcessId = "MiFeelCalledProcess")
     })
 public class C8E2eWorkflowService {
 
@@ -609,6 +611,24 @@ public class C8E2eWorkflowService {
     aggregate
         .setTwoLevelsDown(
             append(aggregate.getTwoLevelsDown(), "%s#%d/%d".formatted(group, groupIndex, groupTotal)));
+
+  }
+
+  /**
+   * The task of a process which a call activity names by an expression. It names no level of
+   * its own. Every iteration it runs in belongs to the caller, and the caller handed them down
+   * in a variable, because the deployment could not link the two models. The resolver is
+   * named here and injected nowhere, see {@link MiFeelChainResolver}.
+   */
+  @WorkflowTask
+  public void collectWhatTheCallerHandedDown(
+      final C8E2eAggregate aggregate,
+      @TaskParam("whichCase") final String whichCase,
+      @MultiInstanceElement(resolverBean = MiFeelChainResolver.class) final String chain) {
+
+    aggregate
+        .setCalledByAnExpression(
+            append(aggregate.getCalledByAnExpression(), "%s=%s".formatted(whichCase, chain)));
 
   }
 

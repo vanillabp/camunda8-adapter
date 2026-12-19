@@ -115,6 +115,7 @@ public class C8E2eIntrospectionController {
       state.put("bothChains", aggregate.getBothChains());
       state.put("chainOrder", aggregate.getChainOrder());
       state.put("twoLevelsDown", aggregate.getTwoLevelsDown());
+      state.put("calledByAnExpression", aggregate.getCalledByAnExpression());
     }
     return state;
 
@@ -304,13 +305,17 @@ public class C8E2eIntrospectionController {
    * @param bpmnProcessId The BPMN process to start
    * @param payloadSize The size of an additional variable no BPMN model mentions, or
    *          <code>null</code> for none
+   * @param whichProcess The value of the start variable <code>whichProcess</code>, which a
+   *          call activity may read to name the process it calls, or <code>null</code> for
+   *          none
    * @return The aggregate's id and the instance key the cluster assigned
    */
   @POST
   @Path("/processes/{bpmnProcessId}")
   public Map<String, Object> startSecondaryProcess(
       @PathParam("bpmnProcessId") final String bpmnProcessId,
-      @QueryParam("payloadSize") final Integer payloadSize) throws Exception {
+      @QueryParam("payloadSize") final Integer payloadSize,
+      @QueryParam("whichProcess") final String whichProcess) throws Exception {
 
     userTransaction.begin();
     final var aggregate = new C8E2eAggregate();
@@ -324,6 +329,11 @@ public class C8E2eIntrospectionController {
     if (payloadSize != null) {
       // built here and not sent in, because a payload of that size does not fit into a URL
       variables.put("bigPayload", "x".repeat(payloadSize));
+    }
+    if (whichProcess != null) {
+      // the process which a call activity names by the expression '=whichProcess'. A start
+      // variable, so only the instance says which process it calls
+      variables.put("whichProcess", whichProcess);
     }
     final var instanceKey = client()
         .newCreateInstanceCommand()
