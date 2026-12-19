@@ -77,7 +77,9 @@ jobs:
       # between run Maven builds, two applications, a cluster image and a downloaded script, so
       # the token reaches the push step only and is never written into wiki/.git/config.
       - name: Clone the wiki
-        run: git clone "https://github.com/$WIKI" wiki
+        # Outside the checkout: the build of this commit runs Spotless over every Markdown file
+        # below the root, and the pages of the wiki are not formatted for it.
+        run: git clone "https://github.com/$WIKI" "$RUNNER_TEMP/wiki"
       - name: Run the load run
         id: run
         env:
@@ -86,7 +88,7 @@ jobs:
           set -uo pipefail
           status=0
           bin/load-run.sh --baseline "${BASELINE:-}" \
-            --record-dir wiki/load --work-dir target/load-run \
+            --record-dir "$RUNNER_TEMP/wiki/load" --work-dir target/load-run \
             --seed-repository "$HOME/.m2/repository" \
             --maven-args "-s $GITHUB_WORKSPACE/.github/maven/settings.xml ${VBP_SNAPSHOTS_PROFILE}" \
             || status=$?
@@ -106,9 +108,9 @@ jobs:
           WIKI_TOKEN: "${{ secrets.VANILLABP_USER_TOKEN }}"
         run: |
           set -euo pipefail
-          cd wiki
+          cd "$RUNNER_TEMP/wiki"
           if [ ! -f Load-measurement.md ]; then
-            cp ../load-test/wiki/Load-measurement.md Load-measurement.md
+            cp "$GITHUB_WORKSPACE/load-test/wiki/Load-measurement.md" Load-measurement.md
           fi
           git add Load-measurement.md load
           if git diff --cached --quiet; then
@@ -137,7 +139,7 @@ jobs:
           path: |
             target/load-run/rounds/**
             target/load-run/verdict-*.md
-            wiki/load/**
+            ${{ runner.temp }}/wiki/load/**
           retention-days: 30
           if-no-files-found: ignore
       # One issue, in the shape of the platform's load run: a comment and never a second issue
