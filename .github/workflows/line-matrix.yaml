@@ -170,9 +170,29 @@ jobs:
         # so the build proves the coordinates as well as the code. 'install' without
         # 'verify': install runs every phase verify has, and naming both compiled each
         # module twice for nothing.
-        run: mvn -s .github/maven/settings.xml ${VBP_SNAPSHOTS_PROFILE} --batch-mode --no-transfer-progress
+        run: mvn -s .github/maven/settings.xml ${VBP_SNAPSHOTS_PROFILE} ${VBP_MEASUREMENTS_PROFILE}
+          --batch-mode --no-transfer-progress
           -Pline-${{ matrix.line }} -Drevision=${VERSION_ON_MAIN}-${{ matrix.line }}-SNAPSHOT
           clean install
+        env:
+          # The tests marked as a measurement write numbers and hold no promise of their own
+          # (the annotation Measurement in the spring-boot tests). They cost minutes on every
+          # line, so the build leaves them out unless the profile 'measurements' lets them in.
+          # This workflow does that only where it runs as the nightly matrix, started on its
+          # own and not called by the checks of a pull request: a called workflow carries the
+          # name of its caller.
+          VBP_MEASUREMENTS_PROFILE: "${{ (github.event_name == 'workflow_dispatch' && github.workflow == 'Release lines') && '-Pmeasurements' || '' }}"
+      # What the measurements found. They write it into 'target', which is gone with the
+      # runner, so the nightly matrix keeps it as an artifact. Uploaded whatever the build
+      # did, because a red line is the moment somebody wants the numbers
+      - name: Upload what the measurements of line ${{ matrix.line }} found
+        if: always() && github.event_name == 'workflow_dispatch' && github.workflow == 'Release lines'
+        uses: actions/upload-artifact@v7
+        with:
+          name: measurements-${{ matrix.line }}
+          path: spring-boot/target/what-a-*.txt
+          retention-days: 90
+          if-no-files-found: warn
       # A nightly line going red used to leave nothing behind, so whoever read the matrix
       # in the morning saw which test failed and never why. The reports hold what the
       # test asserted, and the logs hold what the application and the cluster did while

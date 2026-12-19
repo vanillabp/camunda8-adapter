@@ -143,6 +143,10 @@
     <camunda8.version.line-8.9>8.9.31</camunda8.version.line-8.9>
     <camunda8.version.line-8.10>8.10.13</camunda8.version.line-8.10>
     <protobuf.version>4.36.2</protobuf.version>
+    <!-- the JUnit tags Failsafe leaves out. A test marked 'measurement' writes numbers and
+         holds no promise of its own, so only the nightly matrix runs it, with the profile
+         'measurements' below. See the annotation Measurement in the spring-boot tests -->
+    <it.excludedGroups>measurement</it.excludedGroups>
     <!-- the cluster the integration tests run against follows the pinned client: the
          client a build was compiled against IS the minimum cluster version of that
          build, so testing anything newer would prove nothing about it -->
@@ -300,6 +304,7 @@
           <version>3.6.1</version>
           <configuration>
             <argLine>@{jacoco.agent}</argLine>
+            <excludedGroups>${it.excludedGroups}</excludedGroups>
           </configuration>
           <executions>
             <execution>
@@ -604,6 +609,14 @@
   </build>
 
   <profiles>
+    <!-- lets the measurements in, which Failsafe leaves out otherwise (see
+         'it.excludedGroups'). The nightly matrix activates it -->
+    <profile>
+      <id>measurements</id>
+      <properties>
+        <it.excludedGroups/>
+      </properties>
+    </profile>
     <!-- One profile per release line. It selects the client pin, and with it the cluster
          the integration tests run against, and it names the line for the runtime message
          and for the delta source directory. The properties above are the current GA line,

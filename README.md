@@ -498,6 +498,15 @@ Which line is the preview one is read from the `camunda8.line.preview` property 
 profile, and no profile carries it today. Nothing in the workflows had to change for that, and
 nothing has to change back when the 8.11 preview line arrives and sets it.
 
+Two test classes of the `spring-boot` module measure instead of promising:
+`Camunda8WhatAWorkerCostsIT` and `Camunda8WhatADrainWaitsForIT`. Their numbers change only when
+Camunda changes its client, and they cost minutes on every line. So their measuring tests carry the
+annotation `Measurement` (the JUnit tag `measurement`), Failsafe leaves that tag out, and only the
+nightly matrix lets it in with the profile `measurements`. It uploads what they wrote as the
+artifact `measurements-<line>`. The one property each measurement asserts is a promise, and a
+cheaper test of the same class checks it in every build, with a small pool and a short request
+timeout. To run the measurements locally, add `-Pmeasurements`.
+
 The matrix takes about forty minutes; a pull request on its own used to take about twenty. A
 wave of stories pays that once and not once per story. Whoever opened the wave watches it and
 starts on a red line at once.
