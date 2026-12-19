@@ -12,6 +12,14 @@
   <name>VanillaBP Camunda 8 adapter - Test support</name>
   <description>The Camunda 8 cluster an integration test of this adapter, or of an extension of it, runs against.</description>
 
+  <properties>
+    <!-- the classes here are test infrastructure, and no coverage report reads them. Its one
+         test would only write execution data which the coverage gate finds in no aggregate;
+         the empty agent keeps Surefire's inherited '@{jacoco.agent}' resolvable -->
+    <jacoco.skip>true</jacoco.skip>
+    <jacoco.agent/>
+  </properties>
+
   <!-- This module is shared: the integration tests of both platforms use it. So it inherits no
        platform BOM, and the versions below are pins of our own. Each one is the OLDER of the
        two versions which the Spring Boot BOM and the Quarkus BOM manage, or the only one where
@@ -36,16 +44,46 @@
         <artifactId>lombok</artifactId>
         <version>1.18.48</version>
       </dependency>
+      <dependency>
+        <!-- Spring Boot manages 6.0.3, Quarkus 6.1.3 -->
+        <groupId>org.junit.jupiter</groupId>
+        <artifactId>junit-jupiter</artifactId>
+        <version>6.0.3</version>
+      </dependency>
+      <dependency>
+        <!-- Spring Boot manages 6.0.3, Quarkus 6.1.3 -->
+        <groupId>org.junit.jupiter</groupId>
+        <artifactId>junit-jupiter-api</artifactId>
+        <version>6.0.3</version>
+      </dependency>
     </dependencies>
   </dependencyManagement>
 
   <dependencies>
-    <!-- the only one: these classes start containers and write what the containers
-         printed. No JUnit, no Camunda client, no VanillaBP - what a test does WITH the
-         cluster belongs to the test -->
+    <!-- the only one the published classes use: they start containers and write what the
+         containers printed. No JUnit, no Camunda client, no VanillaBP - what a test does
+         WITH the cluster belongs to the test -->
     <dependency>
       <groupId>org.testcontainers</groupId>
       <artifactId>testcontainers</artifactId>
+    </dependency>
+    <!-- for the one test of this module, which reads the filtered values back -->
+    <dependency>
+      <groupId>io.vanillabp</groupId>
+      <artifactId>test-utils</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- dependency:analyze calls this unused, because no test class names a class of it. It is
+         kept for the JUnit engine, which runs the test and which no test class names either -->
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter-api</artifactId>
+      <scope>test</scope>
     </dependency>
   </dependencies>
 

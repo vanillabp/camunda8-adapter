@@ -106,6 +106,13 @@ newer patch level of the same minor version is not tested, which is not the same
 supported. A line normally serves the patch levels above its pin as well. But that is Camunda's
 promise and not this project's test result.
 
+The artifact `camunda8-adapter-test-support` names both numbers: the cluster image and the
+client it was built against (`ClusterUnderTest.image()` and `ClusterUnderTest.clientVersion()`).
+An extension which takes it as a test dependency compares its own client with our client, not
+with the cluster. In its build, client and image may come from two properties, and an older
+client against a newer cluster still looks green: a new enum value only arrives as
+`UNKNOWN_ENUM_VALUE`.
+
 The start compares the cluster with the client it was built against. Only the minor version
 counts, and the start never stops because of it:
 

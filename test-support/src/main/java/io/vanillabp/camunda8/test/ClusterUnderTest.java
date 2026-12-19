@@ -72,6 +72,8 @@ public final class ClusterUnderTest {
    */
   private static final String SECONDARY_STORAGE = property("cluster.secondary-storage");
 
+  private static final String CLIENT_VERSION = property("client.version");
+
   private static final String ELASTICSEARCH = "elasticsearch";
 
   /**
@@ -121,6 +123,25 @@ public final class ClusterUnderTest {
   public static DockerImageName image() {
 
     return DockerImageName.parse(IMAGE);
+
+  }
+
+  /**
+   * The version of the Camunda client this artifact was built against. The build filters it
+   * from the same property as the image.
+   * <p>
+   * It is for a consumer of this artifact, such as an extension of the adapter, which wants to
+   * know whether its own client matches ours. Such a consumer compares its client with this
+   * client, not with the version of the cluster. In the consumer's build the two may come from
+   * different properties. And an older client against a newer cluster breaks nothing you can
+   * see: a new enum value arrives as <code>UNKNOWN_ENUM_VALUE</code>, and the test stays
+   * green while it proves less.
+   *
+   * @return The client version, e.g. {@code 8.9.19}
+   */
+  public static String clientVersion() {
+
+    return CLIENT_VERSION;
 
   }
 
@@ -581,8 +602,9 @@ public final class ClusterUnderTest {
     if ((value == null) || value.isBlank() || value.contains("${")) {
       throw new IllegalStateException(
           ("'%s' of '%s' is '%s' instead of a value. The resources of 'test-support' have to be "
-              + "filtered: check its pom.xml and the properties 'camunda8.cluster.image' and "
-              + "'camunda8.cluster.secondary-storage' of the parent pom.").formatted(name, RESOURCE, value));
+              + "filtered: check its pom.xml and the properties 'camunda8.cluster.image', "
+              + "'camunda8.cluster.secondary-storage' and 'camunda8.version' of the parent pom.")
+              .formatted(name, RESOURCE, value));
     }
     return value;
 
