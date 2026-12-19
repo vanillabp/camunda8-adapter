@@ -33,6 +33,8 @@
 # wrote nothing. load-test/README.md says what to look at when it turns red.
 
 set -euo pipefail
+# with CDPATH set, '$(cd dir && pwd)' prints two lines and the work dir gets a wrong name
+unset CDPATH
 
 baseline=""
 record_dir=""
