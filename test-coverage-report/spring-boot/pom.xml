@@ -33,6 +33,13 @@
       <artifactId>camunda8-adapter-election-integration-test</artifactId>
       <version>${project.version}</version>
     </dependency>
+    <!-- the shutdown of three workflow modules lives in modules of its own for the same
+         reason: each workflow module is a jar of its own -->
+    <dependency>
+      <groupId>io.vanillabp</groupId>
+      <artifactId>camunda8-adapter-shutdown-integration-test</artifactId>
+      <version>${project.version}</version>
+    </dependency>
     <dependency>
       <groupId>io.vanillabp</groupId>
       <artifactId>camunda8-adapter-smoke-test</artifactId>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:zeebe="http://camunda.org/schema/zeebe/1.0"
+                  id="Definitions_ShutdownOne"
+                  targetNamespace="http://bpmn.io/schema/bpmn">
+  <!-- the process of workflow module 'shutdown-one'. Its tasks give the module workers of its
+       own, which hold activation requests at the cluster until the application shuts down -->
+  <bpmn:process id="ShutdownOneProcess" isExecutable="true">
+    <bpmn:startEvent id="ShutdownOneStart">
+      <bpmn:outgoing>Flow_ToFirst</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="Flow_ToFirst" sourceRef="ShutdownOneStart" targetRef="Activity_First" />
+    <bpmn:serviceTask id="Activity_First">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="firstOneStep" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToFirst</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToSecond</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="Flow_ToSecond" sourceRef="Activity_First" targetRef="Activity_Second" />
+    <bpmn:serviceTask id="Activity_Second">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="secondOneStep" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToSecond</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToEnd</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="Flow_ToEnd" sourceRef="Activity_Second" targetRef="ShutdownOneEnd" />
+    <bpmn:endEvent id="ShutdownOneEnd">
+      <bpmn:incoming>Flow_ToEnd</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+</bpmn:definitions>

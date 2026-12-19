@@ -56,6 +56,7 @@
     <module>spring-boot-parent</module>
     <module>spring-boot</module>
     <module>election-integration-test</module>
+    <module>shutdown-integration-test</module>
     <module>smoke-test</module>
     <module>quarkus</module>
     <module>test-coverage-report</module>
