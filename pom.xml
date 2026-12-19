@@ -167,10 +167,12 @@
            beats both BOMs on purpose: an entry of the root POM wins over every BOM which a
            module imports below it. It is the one third-party version which this root POM
            keeps although a BOM manages it.
-           This number carries the gencode version of the NEWEST pinned client. A runtime
-           may be newer than the gencode, never older, so ONE number serves every line and a
-           number per line would buy nothing: it would only lower what the tests of the older
-           lines run against.
+           This number is the protobuf-java version which the POM of the NEWEST pinned client
+           declares. That is not always the gencode, the version its generated classes check
+           for, but it is never older than the gencode of any pinned client. A runtime may be
+           newer than the gencode, never older, so ONE number serves every line and a number
+           per line would buy nothing: it would only lower what the tests of the older lines
+           run against.
            It is the classpath of THIS build and nothing else. No application reads it: the
            published POMs carry no parent and no dependencyManagement, so an application
            resolves protobuf from its own platform BOM, or from the client when nothing
@@ -183,8 +185,8 @@
            Camunda8ProtobufPinTest, which reads the client's own POM and names both numbers
            and this line when they disagree. It moves when a client pin moves and at no
            other time, which is why Renovate is turned off for com.google.protobuf.
-           Remove the pin when both BOMs manage at least the gencode version of the newest
-           pinned client. -->
+           Remove the pin when both BOMs manage at least the protobuf-java version which the
+           POM of the newest pinned client declares. -->
       <dependency>
         <groupId>com.google.protobuf</groupId>
         <artifactId>protobuf-java</artifactId>
