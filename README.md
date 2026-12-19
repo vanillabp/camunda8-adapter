@@ -3397,6 +3397,15 @@ its own runs a business case of its own: a task in it reports no iteration of it
 although the cluster still copies the values into the instance, so a `@TaskParam` naming one of
 the variables would find it.
 
+The cluster variable `loopCounter` travels into a called instance the same way, like every other
+variable of the scope (decision 30). Measured on 8.8, 8.9 and 8.10: a job on the fourth process
+level of a call chain carried `loopCounter`, although that process has no multi-instance element
+at all. The value is the count of the innermost multi-instance element of a caller. So a model
+which reads `loopCounter` in a called process, for example in a gateway condition or an output
+mapping, gets the caller's count, and no incident or warning says so. If you need the index in
+your own process, use `@MultiInstanceIndex`, or the variable `vanillabpMiIndex_<element id>` which
+VanillaBP writes at your own multi-instance element.
+
 An id given as an EXPRESSION is decided per instance, so there are no two models to link. The
 chain is handed down instead. Such a call activity gets one more input mapping while it is
 deployed, writing the caller's levels into the called instance:
