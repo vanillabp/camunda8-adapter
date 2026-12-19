@@ -1,9 +1,10 @@
 name: Release 🚀
 # Publishes to Maven Central through the profiles 'release' and 'central-portal' of
-# io.vanillabp:release-parent, once per live release line and all from the SAME commit, so a
-# fix exists on every line the moment it is committed. The version is not written into the
-# POM: it is '${revision}', given per line as '<version>-<line>', for example '2.0.0-8.8',
-# '2.0.0-8.9' and '2.0.0-8.10'. See README.md, section "Release lines".
+# io.vanillabp:release-parent, once per live GA line and all from the SAME commit, so a fix
+# exists on every line the moment it is committed. A preview line is never released, see the
+# job 'discover'. The version is not written into the POM: it is '${revision}', given per line
+# as '<version>-<line>', for example '2.0.0-8.8', '2.0.0-8.9' and '2.0.0-8.10'. See README.md,
+# section "Release lines".
 #
 # The workflow is the one of the Business Cockpit's Camunda 8 adapter, which releases its
 # lines the same way. Somebody dispatches it by hand with the version. With the input 'train'
@@ -44,9 +45,10 @@ env:
   TRAIN: "${{ inputs.train }}"
 jobs:
   # The first job. A release needs a green run of the line matrix on its commit, which tests every
-  # line against its own cluster, the preview line included. The build of main is not enough: it
-  # tests the current GA line and only compiles the others. Nothing else on the commit may be red
-  # or running. Every other job needs this one, so a refused commit skips them all.
+  # line against its own cluster. A red preview line does not make that run red, see the job
+  # 'discover'. The build of main is not enough: it tests the current GA line and only
+  # compiles the others. Nothing else on the commit may be red or running. Every other job
+  # needs this one, so a refused commit skips them all.
   # Before that, the job checks the inputs.
   commit-is-green:
     runs-on: ubuntu-latest
@@ -77,28 +79,16 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/release-versions.sh" "$RELEASE_VERSIONS_SH"
           bash "$RUNNER_TEMP/release-versions.sh" commit-is-green line-matrix.yaml
 
-  version:
-    needs: commit-is-green
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      # A version on Maven Central never changes. Below that line nobody can use the version
-      # of any line yet, so the job 'tag' may move the tag when a release of the same version
-      # runs again.
-      - name: Refuse a version which Maven Central has already
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/release-versions.sh" "$RELEASE_VERSIONS_SH"
-          lines=$(sed -n 's|.*<id>line-\([0-9][^<]*\)</id>.*|\1|p' pom.xml)
-          bash "$RUNNER_TEMP/release-versions.sh" unpublished $(for line in $lines; do echo "$VERSION-$line"; done)
-
-  # The live lines are not maintained here: they are the line-* profiles of the parent POM,
-  # read the same way as in line-matrix.yaml. So the release cannot fall behind the build.
+  # The live lines are not maintained here: they are the line-* profiles of the parent POM.
+  # So the release cannot fall behind the build.
   #
-  # Every line is released, a preview line included, as in the Business Cockpit's Camunda 8
-  # adapter. Story 2081 says a preview line is never released. When it is built, the list
-  # below leaves out every line for which 'bin/line-preview.sh <line>' prints 'true'.
+  # A preview line is never released, also not in a release train. It gets only its
+  # snapshot, like every line. bin/release-lines.sh leaves it out and says so in the log, and
+  # no input puts it back. Its job in the matrix may break without making the run red, so a
+  # red preview line does not stop the release of the GA lines either. See decision 115 in the
+  # repository's DECISIONS.md.
   discover:
-    needs: [commit-is-green, version]
+    needs: commit-is-green
     runs-on: ubuntu-latest
     outputs:
       lines: "${{ steps.list.outputs.lines }}"
@@ -107,10 +97,25 @@ jobs:
       - id: list
         name: Collect the release lines
         run: |
-          list=$(sed -n 's|.*<id>line-\([0-9][^<]*\)</id>.*|\1|p' pom.xml \
-            | jq -R -s -c 'split("\n")[:-1]')
+          list=$(bin/release-lines.sh)
           echo "lines=${list}" >> "$GITHUB_OUTPUT"
           echo "Releasing lines: ${list}"
+
+  version:
+    needs: discover
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # A version on Maven Central never changes. Below that line nobody can use the version
+      # of any line yet, so the job 'tag' may move the tag when a release of the same version
+      # runs again. Only the lines which this release publishes are asked.
+      - name: Refuse a version which Maven Central has already
+        env:
+          LINES: "${{ needs.discover.outputs.lines }}"
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/release-versions.sh" "$RELEASE_VERSIONS_SH"
+          lines=$(echo "$LINES" | jq -r '.[]')
+          bash "$RUNNER_TEMP/release-versions.sh" unpublished $(for line in $lines; do echo "$VERSION-$line"; done)
 
   # One line after the other, and the first one that cannot publish stops the rest. A
   # version on Maven Central cannot be published a second time, so a line which fails after
@@ -118,7 +123,7 @@ jobs:
   # once keeps that hole as small as it can be. In a train nothing goes out here, and each
   # line is one slot of the train.
   line:
-    needs: discover
+    needs: [discover, version]
     runs-on: ubuntu-latest
     permissions:
       contents: read

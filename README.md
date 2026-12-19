@@ -66,11 +66,15 @@ workflow started and its task was never delivered.
 
 The adapter is therefore published once per Camunda 8 minor, with the minor in the version:
 
-|  Channel   |   Version    |  Line  | What lands there |
-|------------|--------------|--------|------------------|
-| bugfix     | `2.x.y-8.8`  | `8.8`  | bugfixes only    |
-| bugfix     | `2.x.y-8.9`  | `8.9`  | bugfixes only    |
-| current GA | `2.x.y-8.10` | `8.10` | everything       |
+|  Channel   |        Version        |   Line   |       What lands there        |
+|------------|-----------------------|----------|-------------------------------|
+| bugfix     | `2.x.y-8.8`           | `8.8`    | bugfixes only                 |
+| bugfix     | `2.x.y-8.9`           | `8.9`    | bugfixes only                 |
+| current GA | `2.x.y-8.10`          | `8.10`   | everything                    |
+| preview    | `2.x.y-8.11-SNAPSHOT` | none yet | snapshot only, never released |
+
+A preview line is never released. It only gets its snapshot, `<version>-<line>-SNAPSHOT` like
+every line, until Camunda releases that minor and the line becomes a GA line. See decision 115.
 
 There is no preview line at the moment. 8.10 was the preview line until Camunda released
 `8.10.0` on 2026-09-29, and the next preview line is the one built against the first
@@ -311,7 +315,6 @@ run against:
 mvn install                                          # current GA line, 2.0.1-8.10-SNAPSHOT
 mvn -Pline-8.8 -Drevision=2.0.1-8.8-SNAPSHOT clean install  # snapshot of the oldest line
 mvn -Pline-8.8 -Drevision=2.1.0-8.8 clean install    # a release of the oldest line
-mvn -Pline-8.10 -Drevision=2.1.0-8.10-alpha1 clean install
 ```
 
 Switching a line always needs `clean`, and the CI does it that way. Classes compiled against one
@@ -445,11 +448,12 @@ lexically. One comparison goes wrong, and it is the whole risk of a suffix:
 the suffix as a compatibility value instead of a version part, which fixes exactly that.
 `renovate/verify-line-gating.js` runs the check in CI, including the case above.
 
-A pre-release of a preview line is written `2.2.0-8.11-alpha1`: the qualifier comes after the
-line, so the line always sits in the same place, and Maven sorts
-`2.2.0-8.11-alpha1 < 2.2.0-8.11-alpha2 < 2.2.0-8.11`. `preview1` was rejected, because
-Maven ranks an unknown qualifier ABOVE the release: `2.2.0-8.11-preview1 > 2.2.0-8.11`.
-The 8.10 line was published this way while it was the preview line.
+A preview line is never released, so it has no pre-release versions. Its snapshot is named like
+the snapshot of every other line, for example `2.2.0-8.11-SNAPSHOT`, without `alpha`. The client
+pin in the POM says which pre-release of Camunda is inside. The 8.10 line was still published as
+`2.x.y-8.10-alpha<n>` while it was the preview line, before this rule. Maven sorts that qualifier
+below the release, `2.2.0-8.10-alpha1 < 2.2.0-8.10-alpha2 < 2.2.0-8.10`, and
+`renovate/verify-line-gating.js` still checks that order for those old versions.
 
 ### What CI runs
 
@@ -464,8 +468,9 @@ That check reads only the GA lines of the matrix, and so does `lines-verified` i
 preview line builds there like every other line, and its job is red where it broke. But it
 decides neither of the two checks: a defect of the alpha cluster it pins must not stop somebody
 who needs a fix on a released line. Instead the preview line gets an issue of its own, and the
-job summary of the matrix names the lines which decided the run. A release still waits for every
-line, a preview one included. See decisions 42 and 114.
+job summary of the matrix names the lines which decided the run. A release does not wait for it
+either. Its job in the matrix carries `continue-on-error`, so a red preview line leaves the run
+green, and a preview line is never released. See decisions 42, 114 and 115.
 
 Since 8.10 went GA there is no preview line, so every line of the matrix decides a pull request.
 Which line is the preview one is read from the `camunda8.line.preview` property of a `line-*`
@@ -519,13 +524,15 @@ break.
 A release of one line consists of:
 
 1. `mvn -Pline-<id> -Drevision=<version>-<id> deploy` from the release commit, once per
-   live line, all from the same commit. A preview line publishes as a pre-release with
-   `-alpha<n>` appended.
-2. Every current line green in the full matrix, on the commit which is released. The release runs
-   no tests. Its first job asks GitHub whether a run of `line-matrix.yaml` was green on that commit.
-   Every job which builds or publishes a line comes after it, and no input skips it. The commit can
-   be on any branch, a hotfix branch for example. If the matrix has not run on that commit, start it
-   with `gh workflow run line-matrix.yaml --ref <branch>`. It publishes nothing. See decision 114.
+   live GA line, all from the same commit. A preview line is never released, also not in a
+   release train. It only gets its snapshot. `bin/release-lines.sh` says which lines a release
+   publishes.
+2. Every current GA line green in the full matrix, on the commit which is released. A red
+   preview line does not make the matrix red. The release runs no tests. Its first job asks
+   GitHub whether a run of `line-matrix.yaml` was green on that commit. Every job which builds or
+   publishes a line comes after it, and no input skips it. The commit can be on any branch, a
+   hotfix branch for example. If the matrix has not run on that commit, start it with
+   `gh workflow run line-matrix.yaml --ref <branch>`. It publishes nothing. See decision 114.
 3. The API identity check green, so no line gained or lost a method.
 4. The line table of this README and of the wiki updated when a pin moved.
 5. The version property of every consumer pointed at the released coordinates. The

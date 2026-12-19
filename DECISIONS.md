@@ -1291,6 +1291,10 @@ See [Multi-instance](./README.md#multi-instance).
 
 ### 31. A release waits for every current line, and a red night opens an issue
 
+*Narrowed on 2026-12-18 by decision 115:* a release waits for the GA lines only. A preview line is
+never released, and a red preview line does not stop the release of the GA lines. Where the
+paragraphs below say that a release waits for the preview line too, decision 115 holds.
+
 Decision 42 replaces the first rule below: a pull request runs the matrix too, so it also waits for
 every line. The two rules which this entry was written for still stand: the release gate and the
 issue for a red night. The workflows cite them here.
@@ -1826,6 +1830,9 @@ line.
 
 *Changed on 2026-12-11 by decision 114:* the release no longer runs the matrix itself. It still waits
 for every line, the preview line included.
+
+*Changed on 2026-12-18 by decision 115:* a release waits for the GA lines only, and a preview line
+is never released.
 
 ### 43. On the preview line no test creates a Camunda-managed user task on a shared cluster
 
@@ -4166,12 +4173,11 @@ the old groupId.
   one bundle per line, one slot of the train each. `release-train.yaml` in
   `vanillabp/maven-release-parent` uploads them together with the other repositories of the train.
   A dry run of that workflow replaces the rehearsal the old workflow had.
-- The gate still waits for every current line, the preview line included, as decision 31 says. The
-  job is called `ga-lines-verified` like in the Business Cockpit's Camunda 8 adapter. It is red when
+- The gate waits for every current GA line, as decisions 31 and 115 say. A red preview line does
+  not stop it. The job is called `ga-lines-verified` like in the Business Cockpit's Camunda 8 adapter. It is red when
   a GA line is red, and also when the matrix as a whole is not green.
-- Every line is released, a preview line included, like in the Business Cockpit's Camunda 8
-  adapter. Story 2081 says a preview line is never released. It changes the job `discover` of
-  `deploy.yaml`, which then leaves out every line for which `bin/line-preview.sh` prints `true`.
+- Every GA line is released. A preview line is never released, see decision 115: the job
+  `discover` of `deploy.yaml` leaves out every line for which `bin/line-preview.sh` prints `true`.
   There is no preview line today, so nothing differs until 8.11 has a pre-release.
 
 **What is left for later.** The wiki stays in the repository of the Camunda Community Hub until
@@ -5063,8 +5069,11 @@ why a patch release may do it.
 ### 114. A release runs no tests, it reads on GitHub that every line was green on its commit
 
 Decided on 2026-12-11. It replaces the part of decision 31 which runs the line matrix inside the
-release. The rule of decision 31 stays: a release waits for every current line, the preview line
-included.
+release. The rule of decision 31 stays: a release waits for every current line.
+
+*Changed on 2026-12-18 by decision 115:* the lines a release waits for are the GA lines. The job
+of a preview line in the matrix carries `continue-on-error`, so a red preview line leaves the run
+green, and a preview line is never released.
 
 A release runs no tests, so it takes minutes instead of hours. The commit which is released must
 have passed all tests before. It can be on any branch, so a hotfix is released the same way. The
@@ -5099,4 +5108,51 @@ Places which state this:
 - `.github/workflows/line-matrix.yaml`, the job `native-build`
 - `.github/workflows/line-matrix.yaml` and `.github/workflows/checks.yaml`, in comments
 - `README.md`, the sections "What CI runs" and "Release and CI plumbing"
+
+### 115. A preview line is never released, only published as a snapshot
+
+Decided on 2026-12-18. This entry narrows decision 31 and decision 114, and it changes a point of
+decision 95. Both 31 and 114 say that a release waits for every current
+line, the preview line included. From now on a release waits for the GA lines only, and it never
+publishes the preview line.
+
+A preview line is a line whose `line-*` profile sets `camunda8.line.preview`. It is built against
+a pre-release of the next Camunda minor. Such a line gets its snapshot like every other line, and
+nothing more. It goes into a release only when Camunda releases that minor and the property goes
+away. Until then nothing on Maven Central carries an alpha of Camunda, and nobody can take such a
+version into production by mistake.
+
+**What a release publishes.** `bin/release-lines.sh` reads the `line-*` profiles of the POM and
+leaves out every line for which `bin/line-preview.sh` prints `true`. It says in the log which line
+it left out and why. The job `discover` of `deploy.yaml` uses that list, and so do the check of
+the versions on Maven Central and every build after it. So a release train gets no bundle of the
+preview line either. No input puts the line back. If the script cannot tell whether a line is the
+preview line, the release stops.
+
+**A red preview line does not stop the release of the GA lines.** It is not published, so it has
+nothing to prove there. Its job in `line-matrix.yaml` carries `continue-on-error`, so a broken
+preview line leaves the run green, and `release-versions.sh commit-is-green` reads the run. The
+night still reports the break: the job writes its real result into the file which the job
+`ga-lines` reads, and the two issue workflows count the failed steps of a job as well as its
+conclusion. The Business Cockpit's Camunda 8 extension works the same way.
+
+**The snapshot of a preview line has no `alpha` in its name.** It is
+`<next version>-<line>-SNAPSHOT`, for example `2.2.0-8.11-SNAPSHOT`, like every line. The client
+pin in the POM says which pre-release is inside.
+
+There is no preview line today, so nothing a release does changes until the line of the first
+8.11 pre-release is added.
+
+Places which rely on this entry:
+
+- `bin/release-lines.sh`
+- `.github/workflows/deploy.yaml`, the jobs `commit-is-green`, `discover` and `version`
+- `.github/workflows/line-matrix.yaml`, the head comment, `continue-on-error` of the job `line`,
+  and the comments of `lines-verified` and `ga-lines`
+- `.github/workflows/release-lines-issue.yaml` and `.github/workflows/preview-line-issue.yaml`,
+  where they count the failed steps
+- `.github/workflows/checks.yaml`, the step "A release leaves the preview line out" and the comment
+  of `line-pins-verified`
+- `README.md`, the table of channels, "Version ordering, and why Renovate does not use maven
+  versioning", "What CI runs" and "Release and CI plumbing"
 
