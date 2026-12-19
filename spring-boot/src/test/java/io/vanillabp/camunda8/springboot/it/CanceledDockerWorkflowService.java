@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 
 import io.vanillabp.spi.process.ProcessService;
 import io.vanillabp.spi.service.BpmnProcess;
+import io.vanillabp.spi.service.TaskEvent;
 import io.vanillabp.spi.service.TaskId;
 import io.vanillabp.spi.service.WorkflowEnd;
 import io.vanillabp.spi.service.WorkflowEnded;
@@ -14,11 +15,11 @@ import io.vanillabp.spi.service.WorkflowService;
 import io.vanillabp.spi.service.WorkflowTask;
 
 /**
- * The workflow service of the test which cancels a running instance. Its one task stays
- * open, so the instance sits at a SERVICE task while it is canceled. The 8.10 alphas needed
- * that shape. On them, an instance which held a Camunda-managed user task could not be
- * canceled at all (camunda/camunda#58193). The bug is fixed, and the shape is still a
- * service task.
+ * The workflow service of the test which cancels a running instance. The instance waits
+ * either at a service task or at a Camunda-managed user task, as the aggregate says. Neither
+ * task is ever completed, so the instance sits there while it is canceled. On the 8.10 alphas
+ * an instance which held a Camunda-managed user task could not be canceled at all
+ * (camunda/camunda#58193). That is fixed from 8.10.0-rc1 on, and the test covers both shapes.
  */
 @Service
 @WorkflowService(
@@ -59,6 +60,23 @@ public class CanceledDockerWorkflowService {
       @TaskId final String taskId) {
 
     aggregate.setOpenTaskId(taskId);
+
+  }
+
+  /**
+   * The Camunda-managed user task. It records its key when it is created. A cancelation
+   * reaches it as well, through the <code>canceling</code> listener of the task, and changes
+   * nothing here.
+   */
+  @WorkflowTask(taskDefinition = "awaitCancelationAtAUserTask")
+  public void awaitCancelationAtAUserTask(
+      final CanceledDockerAggregate aggregate,
+      @TaskId final String taskId,
+      @TaskEvent final TaskEvent.Event event) {
+
+    if (event == TaskEvent.Event.CREATED) {
+      aggregate.setUserTaskId(taskId);
+    }
 
   }
 
