@@ -30,6 +30,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.enums.ProcessInstanceState;
+import io.vanillabp.camunda8.deployment.Camunda8DeploymentService;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
 import io.vanillabp.camunda8.wiring.Camunda8TaskWiring;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
@@ -63,6 +64,13 @@ import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.Startup
  * instance modification which cancels the token in the user task and adds a new one. That
  * modification ends the migrated user task (state {@code CANCELED}) without its
  * {@code canceling} listeners, so VanillaBP does not hear of that end either.
+ * <p>
+ * A sentence which a test asks NOT to be in a message should be asserted positively in this
+ * class as well, or be read from a constant of the main code. Otherwise a reworded message
+ * leaves the negative assertion checking nothing. The sentence about a search for the formKey
+ * is such a constant. Two sentences of the platform cannot follow the rule yet: the one about a
+ * method which matches no task, and the finding about open tasks without a record. They have
+ * no constant, and no boot of this class makes the platform write them.
  */
 @ExtendWith(SuppressOutputExtension.class)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -206,7 +214,7 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
         () -> "the workflow which stands at the old version is counted: "
             + refused);
     assertFalse(
-        refused.contains("formKey"),
+        refused.contains(Camunda8DeploymentService.A_SEARCH_FOR_THE_FORM_KEY_FINDS_THEM),
         () -> "the element carries no formKey, so nothing is said about a search for one: "
             + refused);
 

@@ -670,6 +670,13 @@ public class Camunda8ClientFactory implements AutoCloseable {
   private final Map<String, List<WorkflowModuleShutdown>> openWorkflowModules = new LinkedHashMap<>();
 
   /**
+   * The words of the warning about a client which is closed while workers of a workflow
+   * module are still open. A test which asks that a shutdown did NOT write this warning reads
+   * these words from here. So the test follows when the warning is reworded.
+   */
+  public static final String THE_SHUTDOWN_DID_NOT_STOP_WORKFLOW_PROCESSING = "did not stop workflow processing";
+
+  /**
    * Registers workers of a workflow module which are now open.
    *
    * @param workflowModuleId The workflow module
@@ -917,7 +924,9 @@ public class Camunda8ClientFactory implements AutoCloseable {
     final var pending = List.copyOf(openWorkflowModules.entrySet());
     log.warn(
         "Camunda8[{}]: the client is being closed while the workers of the workflow module(s) '{}' are "
-            + "still open, which means the shutdown of this application did not stop workflow processing. "
+            + "still open, which means the shutdown of this application "
+            + THE_SHUTDOWN_DID_NOT_STOP_WORKFLOW_PROCESSING
+            + ". "
             + "Closing them now, before the client, so no activation request of theirs stays parked at the "
             + "cluster - a job created within '{}' of a client closed under its open workers waits for '{}' "
             + "before any worker sees it. Report this: on both supported platforms the lifecycle reaches "

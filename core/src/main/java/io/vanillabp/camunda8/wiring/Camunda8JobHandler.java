@@ -130,6 +130,12 @@ public class Camunda8JobHandler implements JobHandler {
   static final String KIND = "task";
 
   /**
+   * The words of the warning about a job this handler fails. A test which asks that a job was
+   * NOT failed reads these words from here. So the test follows when the warning is reworded.
+   */
+  public static final String FAILING_THE_JOB = "failing the job";
+
+  /**
    * Translates the identifiers the cluster reports back into the plain ones the core
    * knows. It does nothing unless the workflow module uses prefixes. May be
    * <code>null</code> (tests).
@@ -359,8 +365,9 @@ public class Camunda8JobHandler implements JobHandler {
           : null;
       if (retriesLeft > 0) {
         log.warn(
-            "Camunda8[{}]: processing job '{}' (type '{}') of BPMN process '{}' failed - failing the job "
-                + "with {} retries left, to be handed out again in {}",
+            "Camunda8[{}]: processing job '{}' (type '{}') of BPMN process '{}' failed - "
+                + FAILING_THE_JOB
+                + " with {} retries left, to be handed out again in {}",
             adapterId,
             job.getKey(),
             taskDefinition,
@@ -370,8 +377,9 @@ public class Camunda8JobHandler implements JobHandler {
             e);
       } else {
         log.warn(
-            "Camunda8[{}]: processing job '{}' (type '{}') of BPMN process '{}' failed - failing the job "
-                + "with no retries left, so the cluster raises an incident. Element '{}' is retried only "
+            "Camunda8[{}]: processing job '{}' (type '{}') of BPMN process '{}' failed - "
+                + FAILING_THE_JOB
+                + " with no retries left, so the cluster raises an incident. Element '{}' is retried only "
                 + "where its model writes 'retries' on the zeebe:taskDefinition",
             adapterId,
             job.getKey(),

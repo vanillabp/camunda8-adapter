@@ -9,6 +9,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 
 import io.vanillabp.camunda8.Camunda8ReleaseLine;
+import io.vanillabp.camunda8.client.Camunda8ClusterVersionCheck;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -21,9 +22,24 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * <p>
  * The other verdicts need a cluster of another minor version. Starting one for each would
  * cost minutes and memory. The unit test of the check covers them instead.
+ * <p>
+ * The words of a warning which the first test asks NOT to be there are asserted to be there by
+ * the second test. It hands the check the version of a cluster of another minor version, and no
+ * cluster is asked. If the warning is reworded, that positive assertion fails, instead of the
+ * negative one quietly checking nothing.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class Camunda8ClusterVersionIT extends TestOnTheSharedCluster {
+
+  /**
+   * The words of the warning about a cluster of a newer minor version.
+   */
+  private static final String MINOR_VERSION_NEWER = "minor version newer";
+
+  /**
+   * The words of the warning about a cluster of an older minor version.
+   */
+  private static final String MINOR_VERSION_OLDER = "minor version older";
 
   @Test
   @DisplayName("A cluster of the line's minor version is named in one INFO line, and nothing is warned about")
@@ -56,8 +72,48 @@ public class Camunda8ClusterVersionIT extends TestOnTheSharedCluster {
         "and named the version the cluster answered with: "
             + logged);
     assertFalse(
-        logged.contains("minor version newer") || logged.contains("minor version older"),
+        logged.contains(MINOR_VERSION_NEWER) || logged.contains(MINOR_VERSION_OLDER),
         "a cluster of the same minor version is not warned about: "
+            + logged);
+
+  }
+
+  @Test
+  @DisplayName("A cluster of another minor version is warned about, in the words the test above looks for")
+  public void aClusterOfAnotherMinorIsWarnedAbout(
+      final CapturedOutput output) {
+
+    final var line = Camunda8ReleaseLine.id().split("\\.");
+    final var major = Integer.parseInt(line[0]);
+    final var minor = Integer.parseInt(line[1]);
+
+    Camunda8ClusterVersionCheck.logTheVerdict("c8-newer", major
+        + "."
+        + (minor + 1)
+        + ".0");
+    Camunda8ClusterVersionCheck.logTheVerdict("c8-older", major
+        + "."
+        + (minor - 1)
+        + ".0");
+
+    final var logged = output.getAllOfThisTest();
+    assertTrue(
+        logged.contains("Camunda8[c8-newer]: cluster "
+            + major
+            + "."
+            + (minor + 1)
+            + ".0 is one "
+            + MINOR_VERSION_NEWER),
+        "a cluster one minor version newer is warned about: "
+            + logged);
+    assertTrue(
+        logged.contains("Camunda8[c8-older]: cluster "
+            + major
+            + "."
+            + (minor - 1)
+            + ".0 is one "
+            + MINOR_VERSION_OLDER),
+        "a cluster one minor version older is warned about: "
             + logged);
 
   }

@@ -36,9 +36,17 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * <code>null</code> aggregate id and a <code>null</code> <code>&#64;TaskParam</code> would
  * both be a loss which nothing reports. So both fail the delivery and name the fetch list.
  * Neither names a key which asks for more, because there is none.
+ * <p>
+ * The removed key which a test asks NOT to be in a message is read from the main code. So the
+ * check follows the key, and it cannot quietly look for a name nobody writes any more.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class Camunda8UnfetchedVariableTest {
+
+  /**
+   * The key which asked for more variables. It does not exist any more.
+   */
+  private static final String THE_REMOVED_KEY = Camunda8FetchVariables.REMOVED_KEY;
 
   private final CamundaClient camundaClient = mock(CamundaClient.class, RETURNS_DEEP_STUBS);
 
@@ -117,7 +125,7 @@ public class Camunda8UnfetchedVariableTest {
         "names the workflow aggregate as the way out, but was: "
             + exception.getMessage());
     assertFalse(
-        exception.getMessage().contains("fetch-variables"),
+        exception.getMessage().contains(THE_REMOVED_KEY),
         "names no removed key, but was: "
             + exception.getMessage());
 
@@ -156,7 +164,7 @@ public class Camunda8UnfetchedVariableTest {
     assertTrue(message.getValue().contains("[id]"), "names what the worker fetches, but was: "
         + message.getValue());
     assertFalse(
-        message.getValue().contains("fetch-variables"),
+        message.getValue().contains(THE_REMOVED_KEY),
         "names no removed key, but was: "
             + message.getValue());
 

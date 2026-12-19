@@ -1,5 +1,6 @@
 package io.vanillabp.camunda8.springboot.it;
 
+import static io.vanillabp.integration.adapter.migration.workflowtask.DeployedProcessVersionsCheck.SERVED_BY_NO_METHOD;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
@@ -43,6 +44,12 @@ import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.Startup
  * The last case is the one an operator ends up in. The operator deletes the older version
  * and boots again. Camunda 8 keeps a deleted definition and marks it <code>DELETED</code>.
  * So without a state in the search, the check would go on reporting it forever.
+ * <p>
+ * A negative assertion on a message names words which a positive assertion names as well, or
+ * words read from a constant of the platform's check. Otherwise a reworded message would leave
+ * the negative assertion checking nothing, and nobody would notice. One assertion cannot follow
+ * this rule yet: the platform's sentence about models an adapter cannot read has no constant,
+ * and a cluster with a query API never makes the platform write it.
  */
 @ExtendWith(SuppressOutputExtension.class)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -92,10 +99,12 @@ public class Camunda8OldProcessVersionsIT extends TestOnTheSharedCluster {
     boot("v2").close();
     final var reported = output.getAll().substring(before);
 
-    // the method kept for version 1 serves it, so nothing is demanded ...
+    // the method kept for version 1 serves it, so nothing is demanded. The words come from
+    // the platform's check, so this assertion follows when that check is reworded ...
     assertTrue(
-        !reported.contains("definition(s) 'droppedInVersionTwo'"),
-        "the task served by the version-1 method is not reported");
+        !reported.contains(SERVED_BY_NO_METHOD),
+        "the task served by the version-1 method is not reported: "
+            + reported);
     // ... which is only provable if the model of version 1 was read at all. Without the
     // query API the adapter says so instead
     assertTrue(

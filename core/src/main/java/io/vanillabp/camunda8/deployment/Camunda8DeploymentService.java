@@ -107,6 +107,13 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
    */
   public static final String ADAPTER_TYPE = Camunda8Adapter.ADAPTER_TYPE;
 
+  /**
+   * The sentence of the refusal about a user task which still carries the formKey of
+   * VanillaBP 1. A test which asks that a refusal does NOT say this reads the sentence from
+   * here. So the test follows when the sentence is reworded.
+   */
+  public static final String A_SEARCH_FOR_THE_FORM_KEY_FINDS_THEM = "a search of your models for 'formKey' finds such elements";
+
   private final String adapterId;
 
   private final Camunda8ClientFactory clientFactory;
@@ -2591,7 +2598,9 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
         .howManyAreOpen(whatTheIndexHoldsOfTheJobWorkerUserTasks(scopedBpmnProcessId));
     final var formKeySentence = found.withVersionOnesFormKey().isEmpty()
         ? ""
-        : " %s carr%s the formKey from which VanillaBP 1 read the task definition, so a search of your models for 'formKey' finds such elements."
+        : (" %s carr%s the formKey from which VanillaBP 1 read the task definition, so "
+            + A_SEARCH_FOR_THE_FORM_KEY_FINDS_THEM
+            + ".")
             .formatted(named(found.withVersionOnesFormKey()), found.withVersionOnesFormKey().size() == 1
                 ? "ies"
                 : "y");

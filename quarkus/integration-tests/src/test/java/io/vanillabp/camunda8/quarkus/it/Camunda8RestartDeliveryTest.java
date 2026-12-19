@@ -24,6 +24,8 @@ import org.testcontainers.containers.GenericContainer;
 
 import io.quarkus.test.QuarkusProdModeTest;
 import io.restassured.RestAssured;
+import io.vanillabp.camunda8.client.Camunda8ClientFactory;
+import io.vanillabp.camunda8.client.Camunda8Drain;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.integration.test.utils.OneFreePortPerJvm;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -59,6 +61,10 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * still accept either ending, for the reason given at {@link #THE_CLUSTER_STILL_OWED_AN_ANSWER}:
  * this adapter does not promise how fast the cluster answers. Everything the adapter does
  * promise is still asserted here, and a failure names the ending it read.
+ * <p>
+ * The warnings which this test asks NOT to be in the output are read from constants of the
+ * main code. No case of this test makes the adapter write them on purpose, so no assertion
+ * here can ask for them positively. The unit tests of the core module do.
  */
 @ExtendWith(SuppressOutputExtension.class)
 @SuppressOutputExtension.SuppressBackgroundOutput
@@ -253,7 +259,7 @@ public class Camunda8RestartDeliveryTest {
             + ": "
             + whatTheShutdownSaid(shutdownLog));
     assertFalse(
-        shutdownLog.contains("did not stop workflow processing"),
+        shutdownLog.contains(Camunda8ClientFactory.THE_SHUTDOWN_DID_NOT_STOP_WORKFLOW_PROCESSING),
         "the Quarkus shutdown event reaches the adapter, so the backstop of the client factory stays silent: "
             + whatTheShutdownSaid(shutdownLog));
 
@@ -335,7 +341,7 @@ public class Camunda8RestartDeliveryTest {
    * served long before the application stops. So a handler which is cut off is a defect of the
    * adapter, not a slow cluster.
    */
-  private static final String A_HANDLER_WAS_CUT_OFF = "is being cut off";
+  private static final String A_HANDLER_WAS_CUT_OFF = Camunda8Drain.A_HANDLER_IS_CUT_OFF;
 
   /**
    * @param logged What the application wrote
@@ -382,7 +388,7 @@ public class Camunda8RestartDeliveryTest {
           "drained after",
           "was stopped after",
           "was still running after the shutdown waited",
-          "did not stop workflow processing",
+          Camunda8ClientFactory.THE_SHUTDOWN_DID_NOT_STOP_WORKFLOW_PROCESSING,
           "Workflow processing stopped",
           "Closing Camunda 8 client");
 

@@ -57,6 +57,12 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * these runs cannot have. That the message says so instead of a number is asserted as well.
  * So is that no boot waits for the cluster before the count: the boot which ends does not wait,
  * and a process nobody claims is not counted at all.
+ * <p>
+ * A sentence which a test asks NOT to be in a message is asserted to be there by a test of
+ * this class as well. If the message is reworded, that positive assertion fails, instead of
+ * the negative one quietly checking nothing.
+ * The one exception is the core's message about a method which matches no task. The core is
+ * a test double here, so no test of this class can make it write that message.
  */
 @ExtendWith(SuppressOutputExtension.class)
 @SuppressOutputExtension.SuppressBackgroundOutput
@@ -81,7 +87,7 @@ public class Camunda8JobWorkerUserTasksReportTest {
   /**
    * What is said about the shape a search of the models finds.
    */
-  private static final String THE_SHAPE_A_SEARCH_FINDS = "a search of your models for 'formKey' finds such elements";
+  private static final String THE_SHAPE_A_SEARCH_FINDS = Camunda8DeploymentService.A_SEARCH_FOR_THE_FORM_KEY_FINDS_THEM;
 
   /**
    * The way out which gets the process running, named by the refusal only.
