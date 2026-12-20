@@ -98,12 +98,16 @@ import io.vanillabp.integration.test.utils.Await;
  * workflow by a variable limits its search to a process of its own. It does not trust that
  * whatever comes back belongs to it.
  * <p>
- * Two kinds of test keep a cluster of their own, and each of them says so in its own javadoc.
+ * Three kinds of test keep a cluster of their own, and each of them says so in its own javadoc.
  * One needs the cluster CONFIGURED differently, with authentication switched on. That makes it
- * a different thing under test. The other needs a cluster which has never seen its model,
+ * a different thing under test. The second needs a cluster which has never seen its model,
  * because the cluster acts on a deployment only once. A timer start event fires for the first
- * deployment of its version and for no later one. Both declare a {@code @Container} field, the
- * way every class here did before.
+ * deployment of its version and for no later one. The third sets a property which changes what
+ * the adapter deploys, for example one which adds a listener to every process of the workflow
+ * module. The cluster takes each changed model as a new version. A process whose methods name
+ * a version then gets one which no method serves, and every class which boots after that one
+ * fails at its start. All three declare a {@code @Container} field, the way every class here
+ * did before.
  * <p>
  * <b>Why this module configures {@code max-http-connections}.</b> The adapter opens one worker
  * per process and kind, and each worker keeps a REST activation request open. By default the

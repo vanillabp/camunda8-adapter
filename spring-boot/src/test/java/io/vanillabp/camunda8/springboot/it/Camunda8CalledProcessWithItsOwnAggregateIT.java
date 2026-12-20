@@ -19,10 +19,16 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
-import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.camunda8.wiring.Camunda8CancelListeners;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -58,15 +64,31 @@ import io.vanillabp.spi.service.WorkflowEnd;
  * The test switches on <code>vanillabp.delivery.release-on-workflow-end</code>. Without it
  * the records wait for the retention, and nothing would tell the end of the called workflow
  * from the end of the caller.
+ * <p>
+ * This class has a cluster of its own. The other tests of this module share one. The setting
+ * above changes what the adapter deploys. It counts for the whole workflow module, so the
+ * adapter adds the listener which reports the end of a workflow to EVERY process of
+ * <code>test-app</code>, not only to the two of this class. The cluster takes such a model as a
+ * new version. On the shared cluster this class therefore deployed a new version of every
+ * process, and the next class deployed one more, without the listener. A process whose methods
+ * name a version, like <code>VersionedProcess</code>, then got a version no method serves. The
+ * start of the application refuses that, so this class and every class after it failed to
+ * start. A cluster of its own keeps the models of the shared cluster the same in any order of
+ * the classes.
  */
 @ExtendWith(SuppressOutputExtension.class)
 @SuppressOutputExtension.SuppressBackgroundOutput
+@Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(
     classes = DockerTestApplication.class,
     properties = {
         "spring.config.name=camunda8-it", "vanillabp.delivery.release-on-workflow-end=true"
     })
-public class Camunda8CalledProcessWithItsOwnAggregateIT extends SpringBootTestOnTheSharedCluster {
+// closed when the class is done. This context has a cluster of its own. Spring would keep
+// the context until the JVM exits. And a context which outlives its cluster keeps its job
+// workers polling an address nobody answers
+@DirtiesContext
+public class Camunda8CalledProcessWithItsOwnAggregateIT {
 
   private static final Duration ASK_EVERY = Duration.ofMillis(200);
 
@@ -77,6 +99,18 @@ public class Camunda8CalledProcessWithItsOwnAggregateIT extends SpringBootTestOn
   private static final String CALLER_PROCESS = "OwnAggregateCallerProcess";
 
   private static final String CALLED_PROCESS = "OwnAggregateCalledProcess";
+
+  @Container
+  static final GenericContainer<?> CAMUNDA = ClusterUnderTest.cluster("release-on-workflow-end");
+
+  @DynamicPropertySource
+  static void theAddressesOfTheClusterOfThisClass(
+      final DynamicPropertyRegistry registry) {
+
+    registry.add("vanillabp.adapters.c8.rest-address", () -> ClusterUnderTest.restAddress(CAMUNDA));
+    registry.add("vanillabp.adapters.c8.grpc-address", () -> ClusterUnderTest.grpcAddress(CAMUNDA));
+
+  }
 
   /**
    * Whether the release line of this build reports the cancelation of an instance. Only
