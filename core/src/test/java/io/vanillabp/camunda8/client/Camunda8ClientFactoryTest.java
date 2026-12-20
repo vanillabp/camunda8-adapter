@@ -28,9 +28,18 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * self-managed adapter without an address gets a client for the local cluster. A missing
  * SaaS property is reported on first use, and the message names the exact property. Building
  * the self-managed client does not contact any cluster.
+ * <p>
+ * A sentence which a test asks NOT to be in a message is asserted to be there by a test of
+ * this class as well. If the message is reworded, that positive assertion fails, instead of
+ * the negative one quietly checking nothing.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class Camunda8ClientFactoryTest {
+
+  /**
+   * The line the start writes before it waits for a cluster.
+   */
+  private static final String WAITING_FOR_THE_CLUSTER = "waiting for cluster";
 
   @Test
   @DisplayName("self-managed without an address builds a client for the local cluster")
@@ -295,7 +304,16 @@ public class Camunda8ClientFactoryTest {
       // NOT there, and another test of this class may well have waited for a cluster
       final var logged = output.getAllOfThisTest();
       assertTrue(logged.contains("skipped the check whether the cluster is the one"), logged);
-      assertFalse(logged.contains("waiting for cluster"), logged);
+      assertFalse(logged.contains(WAITING_FOR_THE_CLUSTER), logged);
+    }
+
+    // the wait is a step of its own, and that step does say so. The cluster is not there, and
+    // a wait of one millisecond ends after the first attempt
+    configuration.setStartupWait(Duration.ofMillis(1));
+    try (final var factory = new Camunda8ClientFactory("c8", configuration)) {
+      assertThrows(IllegalStateException.class, factory::waitUntilTheClusterAnswers);
+      final var logged = output.getAllOfThisTest();
+      assertTrue(logged.contains(WAITING_FOR_THE_CLUSTER), logged);
     }
 
   }

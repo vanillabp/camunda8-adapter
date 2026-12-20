@@ -20,11 +20,21 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * start goes on and warns, and the warning names that address and the key which changes it.
  * Which address that is depends on the release line, and <code>Camunda8LocalClusterTest</code>
  * of each line holds it.
+ * <p>
+ * A sentence which a test asks NOT to be in a warning is asserted to be there by a test of
+ * this class as well. If the warning is reworded, that positive assertion fails, instead of
+ * the negative one quietly checking nothing.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class Camunda8MissingClusterAddressTest {
 
   private static final String NO_ADDRESS = "Camunda 8 adapter 'c8' has no cluster address, so it connects to the local cluster at";
+
+  /**
+   * The words of a warning which does promise a failure. The warning about the local cluster
+   * must not contain them.
+   */
+  private static final String WILL_FAIL = "will fail";
 
   private static List<String> warningsOfTheStart(
       final Camunda8AdapterConfiguration configuration) {
@@ -57,7 +67,7 @@ public class Camunda8MissingClusterAddressTest {
     assertTrue(warning.contains("vanillabp.adapters.c8.client-secret"), warning);
     assertTrue(warning.contains("vanillabp.adapters.c8.auth"), "and where credentials go: "
         + warning);
-    assertFalse(warning.contains("will fail"), "the start no longer promises a failure: "
+    assertFalse(warning.contains(WILL_FAIL), "the start no longer promises a failure: "
         + warning);
 
   }
@@ -132,6 +142,28 @@ public class Camunda8MissingClusterAddressTest {
 
     assertTrue(failure.getMessage().contains("vanillabp.adapters.c8.cluster-id"), failure.getMessage());
     assertTrue(warnings.stream().noneMatch(warning -> warning.contains(NO_ADDRESS)), warnings.toString());
+
+  }
+
+  @Test
+  @DisplayName("An adapter which boots degraded is the one whose warning promises a failure")
+  public void aDegradedBootPromisesAFailure() {
+
+    final var configuration = new Camunda8AdapterConfiguration();
+    configuration.setMode(Camunda8AdapterConfiguration.Mode.SAAS);
+    final var warnings = new ArrayList<String>();
+
+    // nowhere first priority, and the deployment-failure policy is 'warn'
+    Camunda8StartupValidation.validateAtStartup(
+        "c8", configuration, false, true, Duration.ofDays(7), "server.port", warnings::add, line -> {
+        });
+
+    assertEquals(1, warnings.size(), warnings.toString());
+    assertTrue(
+        warnings.getFirst().contains("any use of this adapter "
+            + WILL_FAIL
+            + " until the properties are added"),
+        warnings.getFirst());
 
   }
 

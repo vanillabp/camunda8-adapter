@@ -106,6 +106,13 @@ newer patch level of the same minor version is not tested, which is not the same
 supported. A line normally serves the patch levels above its pin as well. But that is Camunda's
 promise and not this project's test result.
 
+The artifact `camunda8-adapter-test-support` names both numbers: the cluster image and the
+client it was built against (`ClusterUnderTest.image()` and `ClusterUnderTest.clientVersion()`).
+An extension which takes it as a test dependency compares its own client with our client, not
+with the cluster. In its build, client and image may come from two properties, and an older
+client against a newer cluster still looks green: a new enum value only arrives as
+`UNKNOWN_ENUM_VALUE`.
+
 The start compares the cluster with the client it was built against. Only the minor version
 counts, and the start never stops because of it:
 
@@ -490,6 +497,15 @@ Since 8.10 went GA there is no preview line, so every line of the matrix decides
 Which line is the preview one is read from the `camunda8.line.preview` property of a `line-*`
 profile, and no profile carries it today. Nothing in the workflows had to change for that, and
 nothing has to change back when the 8.11 preview line arrives and sets it.
+
+Two test classes of the `spring-boot` module measure instead of promising:
+`Camunda8WhatAWorkerCostsIT` and `Camunda8WhatADrainWaitsForIT`. Their numbers change only when
+Camunda changes its client, and they cost minutes on every line. So their measuring tests carry the
+annotation `Measurement` (the JUnit tag `measurement`), Failsafe leaves that tag out, and only the
+nightly matrix lets it in with the profile `measurements`. It uploads what they wrote as the
+artifact `measurements-<line>`. The one property each measurement asserts is a promise, and a
+cheaper test of the same class checks it in every build, with a small pool and a short request
+timeout. To run the measurements locally, add `-Pmeasurements`.
 
 The matrix takes about forty minutes; a pull request on its own used to take about twenty. A
 wave of stories pays that once and not once per story. Whoever opened the wave watches it and
@@ -3389,6 +3405,15 @@ where the called process works on the same workflow aggregate. A process with an
 its own runs a business case of its own: a task in it reports no iteration of its caller,
 although the cluster still copies the values into the instance, so a `@TaskParam` naming one of
 the variables would find it.
+
+The cluster variable `loopCounter` travels into a called instance the same way, like every other
+variable of the scope (decision 30). Measured on 8.8, 8.9 and 8.10: a job on the fourth process
+level of a call chain carried `loopCounter`, although that process has no multi-instance element
+at all. The value is the count of the innermost multi-instance element of a caller. So a model
+which reads `loopCounter` in a called process, for example in a gateway condition or an output
+mapping, gets the caller's count, and no incident or warning says so. If you need the index in
+your own process, use `@MultiInstanceIndex`, or the variable `vanillabpMiIndex_<element id>` which
+VanillaBP writes at your own multi-instance element.
 
 An id given as an EXPRESSION is decided per instance, so there are no two models to link. The
 chain is handed down instead. Such a call activity gets one more input mapping while it is

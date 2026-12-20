@@ -89,6 +89,14 @@ vanillabp:
           allow-full-sync-with-bpms: true
           declared-aggregate-values:
             - '*'
+        OwnAggregateCalledProcess:
+          allow-full-sync-with-bpms: true
+          declared-aggregate-values:
+            - '*'
+        OwnAggregateCallerProcess:
+          allow-full-sync-with-bpms: true
+          declared-aggregate-values:
+            - '*'
         OwnListenerRetriesProcess:
           allow-full-sync-with-bpms: true
           declared-aggregate-values:

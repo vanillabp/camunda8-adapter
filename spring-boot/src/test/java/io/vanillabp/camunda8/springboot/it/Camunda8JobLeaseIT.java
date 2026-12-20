@@ -24,6 +24,7 @@ import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.search.enums.JobState;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.camunda8.wiring.Camunda8JobHandler;
 import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -81,6 +82,10 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * as well, and its own job timeout is the cost. The README of this repository says so. Camunda
  * fixed it in {@code 8.10.10}. The short lock stays, so the test still holds where somebody runs
  * it against an older 8.10 cluster.
+ * <p>
+ * The warning which this test asks NOT to be in the output is read from a constant of the
+ * main code. No case of this test fails a job on purpose, so no assertion here can ask for the
+ * warning positively. A unit test of the core module does.
  */
 @ExtendWith(SuppressOutputExtension.class)
 @SuppressOutputExtension.SuppressBackgroundOutput
@@ -180,7 +185,7 @@ public class Camunda8JobLeaseIT extends SpringBootTestOnTheSharedCluster {
     // over work which was done and is fine. Read over the whole class, the check would also
     // speak for every other test of it. So it reads the output of this test alone
     assertFalse(
-        logOf(output).contains("failing the job"),
+        logOf(output).contains(Camunda8JobHandler.FAILING_THE_JOB),
         "the refused answer did not turn into a failure of the job");
 
     // and the activation which holds the job answers, which is what the workflow goes on with

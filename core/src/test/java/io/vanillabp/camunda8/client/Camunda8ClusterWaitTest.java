@@ -24,6 +24,10 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * <p>
  * The waits of these tests are short, otherwise the run would take as long as the default
  * does.
+ * <p>
+ * What a test asks NOT to be in the output is asserted to be there by a test of this class
+ * as well. If the line is reworded, that positive assertion fails, instead of the negative
+ * one quietly checking nothing.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class Camunda8ClusterWaitTest {
@@ -59,8 +63,8 @@ public class Camunda8ClusterWaitTest {
     assertEquals(2, attempts.get(), "the first attempt found nothing, the second did");
     final var logged = output.getOut() + output.getErr();
     assertTrue(
-        logged.contains("waiting for cluster http://localhost:8080 for PT10S"),
-        "the line before the wait names the address and the deadline: "
+        logged.contains("Camunda8[c8]: waiting for cluster http://localhost:8080 for PT10S"),
+        "the line before the wait names the adapter id, the address and the deadline: "
             + logged);
     assertTrue(
         logged.contains("still waiting for cluster"),

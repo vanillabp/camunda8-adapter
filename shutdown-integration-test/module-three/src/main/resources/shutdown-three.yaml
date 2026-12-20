@@ -1,0 +1,11 @@
+vanillabp:
+  workflow-modules:
+    shutdown-three:
+      adapters:
+        c8:
+          resources-location: classpath*:shutdown-three
+      workflows:
+        ShutdownThreeProcess:
+          allow-full-sync-with-bpms: true
+          declared-aggregate-values:
+            - '*'

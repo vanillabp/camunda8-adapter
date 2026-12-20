@@ -56,6 +56,7 @@
     <module>spring-boot-parent</module>
     <module>spring-boot</module>
     <module>election-integration-test</module>
+    <module>shutdown-integration-test</module>
     <module>smoke-test</module>
     <module>quarkus</module>
     <module>test-coverage-report</module>
@@ -143,6 +144,10 @@
     <camunda8.version.line-8.9>8.9.31</camunda8.version.line-8.9>
     <camunda8.version.line-8.10>8.10.13</camunda8.version.line-8.10>
     <protobuf.version>4.36.2</protobuf.version>
+    <!-- the JUnit tags Failsafe leaves out. A test marked 'measurement' writes numbers and
+         holds no promise of its own, so only the nightly matrix runs it, with the profile
+         'measurements' below. See the annotation Measurement in the spring-boot tests -->
+    <it.excludedGroups>measurement</it.excludedGroups>
     <!-- the cluster the integration tests run against follows the pinned client: the
          client a build was compiled against IS the minimum cluster version of that
          build, so testing anything newer would prove nothing about it -->
@@ -167,10 +172,12 @@
            beats both BOMs on purpose: an entry of the root POM wins over every BOM which a
            module imports below it. It is the one third-party version which this root POM
            keeps although a BOM manages it.
-           This number carries the gencode version of the NEWEST pinned client. A runtime
-           may be newer than the gencode, never older, so ONE number serves every line and a
-           number per line would buy nothing: it would only lower what the tests of the older
-           lines run against.
+           This number is the protobuf-java version which the POM of the NEWEST pinned client
+           declares. That is not always the gencode, the version its generated classes check
+           for, but it is never older than the gencode of any pinned client. A runtime may be
+           newer than the gencode, never older, so ONE number serves every line and a number
+           per line would buy nothing: it would only lower what the tests of the older lines
+           run against.
            It is the classpath of THIS build and nothing else. No application reads it: the
            published POMs carry no parent and no dependencyManagement, so an application
            resolves protobuf from its own platform BOM, or from the client when nothing
@@ -183,8 +190,8 @@
            Camunda8ProtobufPinTest, which reads the client's own POM and names both numbers
            and this line when they disagree. It moves when a client pin moves and at no
            other time, which is why Renovate is turned off for com.google.protobuf.
-           Remove the pin when both BOMs manage at least the gencode version of the newest
-           pinned client. -->
+           Remove the pin when both BOMs manage at least the protobuf-java version which the
+           POM of the newest pinned client declares. -->
       <dependency>
         <groupId>com.google.protobuf</groupId>
         <artifactId>protobuf-java</artifactId>
@@ -298,6 +305,7 @@
           <version>3.6.1</version>
           <configuration>
             <argLine>@{jacoco.agent}</argLine>
+            <excludedGroups>${it.excludedGroups}</excludedGroups>
           </configuration>
           <executions>
             <execution>
@@ -602,6 +610,14 @@
   </build>
 
   <profiles>
+    <!-- lets the measurements in, which Failsafe leaves out otherwise (see
+         'it.excludedGroups'). The nightly matrix activates it -->
+    <profile>
+      <id>measurements</id>
+      <properties>
+        <it.excludedGroups/>
+      </properties>
+    </profile>
     <!-- One profile per release line. It selects the client pin, and with it the cluster
          the integration tests run against, and it names the line for the runtime message
          and for the delta source directory. The properties above are the current GA line,

@@ -37,11 +37,14 @@ dump_api() {
   mkdir -p "$classes"
   # a JAR without classes has no API to compare, and unzip says so with exit code 11
   unzip -q -o "$jar" -d "$classes" '*.class' || true
-  # -public only, and sorted, so the dump depends on the API and on nothing else
+  # -public only, and sorted, so the dump depends on the API and on nothing else.
+  # sed and not 'grep -v': with no class there is no line, and grep exits with 1 when it
+  # selects no line. pipefail would turn that into the end of the script, although an
+  # empty dump is the right answer for a JAR without classes
   find "$classes" -name '*.class' -print0 \
     | sort -z \
     | xargs -0 -r javap -public \
-    | grep -v '^Compiled from' \
+    | sed '/^Compiled from/d' \
     > "$out"
 }
 

@@ -68,8 +68,8 @@ A missing comment breaks the build. Everything this repository publishes has a c
 plugin fails on a warning so that it stays that way. Write the sentence instead of switching the
 check off, and write the sentence a reader needs. This is the API an application is built against,
 and `@return the value` is the same gap, only longer. The modules which publish nothing do not run
-the goal at all. These are `smoke-test`, `election-integration-test` and the two Quarkus test
-modules.
+the goal at all. These are `smoke-test`, `election-integration-test`, the modules of
+`shutdown-integration-test` and the two Quarkus test modules.
 
 The javadoc plugin cannot see what Lombok generates. The plugin reads the source, and Lombok writes
 bytecode. So a published comment names a property in words. It does not link a getter which is not

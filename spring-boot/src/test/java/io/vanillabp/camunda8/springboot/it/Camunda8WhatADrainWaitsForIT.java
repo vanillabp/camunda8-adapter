@@ -20,6 +20,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.worker.JobWorker;
+import io.vanillabp.camunda8.springboot.Measurement;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -61,6 +62,13 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * reading a measurement which fails a build because a machine was slow. So the rest is
  * reported and asserted nowhere.
  * <p>
+ * The measurement took two and a half minutes and runs only in the nightly matrix, see
+ * {@link Measurement}. The property it holds is a promise, so every build checks it in
+ * {@link #workersBeyondThePoolTakeMoreThanOneRequestTimeout()}. That case fills three rounds
+ * of a pool of three connections, with a short request timeout. The rounds are a ratio of
+ * workers to connections, so a smaller pool and a shorter wait show the same thing in a few
+ * seconds.
+ * <p>
  * A case waits three request timeouts per round of the pool at most. Then it fails and names
  * the workers which still do not report themselves closed. A drain has a grace period, but this
  * test has none, and without a limit such a worker would keep it waiting forever.
@@ -86,6 +94,43 @@ public class Camunda8WhatADrainWaitsForIT extends TestOnTheSharedCluster {
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
 
   /**
+   * A client of one case: the size of its connection pool and how long an activation request
+   * of its workers waits at the cluster.
+   *
+   * @param connections The size of the pool
+   * @param requestTimeout How long a request waits
+   */
+  private record Pool(
+                      int connections,
+                      Duration requestTimeout) {
+  }
+
+  /** The client of the measurement. */
+  private static final Pool MEASURED = new Pool(MAX_HTTP_CONNECTIONS, REQUEST_TIMEOUT);
+
+  /**
+   * The client of the cheap case which every build runs. Three connections and a request
+   * timeout of two seconds: nine workers then fill three rounds, and the case is over in
+   * seconds.
+   */
+  private static final Pool SMALL = new Pool(3, Duration.ofSeconds(2));
+
+  @Test
+  @DisplayName("Workers which fill three rounds of the pool take more than one request timeout to be released")
+  public void workersBeyondThePoolTakeMoreThanOneRequestTimeout() throws Exception {
+
+    final var measured = new ArrayList<String>();
+    final var workers = 3 * SMALL.connections();
+
+    final var released = howLongTheWorkersTakeToBeReleased(SMALL, workers, roundsOfThePool(SMALL, workers), measured);
+
+    assertTrue(
+        released.compareTo(SMALL.requestTimeout()) > 0,
+        theReleaseIsSupposedToTakeLonger(released, SMALL.requestTimeout(), measured));
+
+  }
+
+  /**
    * How many workers each case opens, as a multiple of the pool: half of it, all of it, twice
    * and three times. With half a pool nothing queues. The three cases above it are the rounds.
    */
@@ -94,6 +139,7 @@ public class Camunda8WhatADrainWaitsForIT extends TestOnTheSharedCluster {
   };
 
   @Test
+  @Measurement
   @DisplayName("How long the workers of a client take to be released, per round of its pool")
   public void whatADrainWaitsFor(
       final TestReporter reporter) throws Exception {
@@ -103,8 +149,8 @@ public class Camunda8WhatADrainWaitsForIT extends TestOnTheSharedCluster {
 
     for (final var multipleOfThePool : CASES) {
       final var workers = (int) Math.round(multipleOfThePool * MAX_HTTP_CONNECTIONS);
-      final var rounds = roundsOfThePool(workers);
-      releasedAfter.add(howLongTheWorkersTakeToBeReleased(workers, rounds, measured));
+      final var rounds = roundsOfThePool(MEASURED, workers);
+      releasedAfter.add(howLongTheWorkersTakeToBeReleased(MEASURED, workers, rounds, measured));
     }
 
     measured
@@ -122,17 +168,30 @@ public class Camunda8WhatADrainWaitsForIT extends TestOnTheSharedCluster {
     final var threeRounds = releasedAfter.getLast();
     assertTrue(
         threeRounds.compareTo(REQUEST_TIMEOUT) > 0,
-        "Workers which fill three rounds of the connection pool are supposed to need more than one "
-            + "request timeout to be released: the requests of the second and the third round are queued "
-            + "in the client, they go out when a connection frees, and closing a worker does not cancel "
-            + "them. That is why this adapter holds the shutdown grace against the number of workers and "
-            + "not against the request timeout alone. This run released them after "
-            + threeRounds
-            + ", which is within the "
-            + REQUEST_TIMEOUT
-            + " one round costs, so either the client stopped queueing such a request or it now cancels "
-            + "it on close - both of which would make the startup check wrong. What was measured: "
-            + String.join(" | ", measured));
+        theReleaseIsSupposedToTakeLonger(threeRounds, REQUEST_TIMEOUT, measured));
+
+  }
+
+  /**
+   * The message of a run in which three rounds of the pool were released within one request
+   * timeout.
+   */
+  private static String theReleaseIsSupposedToTakeLonger(
+      final Duration threeRounds,
+      final Duration requestTimeout,
+      final List<String> measured) {
+
+    return "Workers which fill three rounds of the connection pool are supposed to need more than one "
+        + "request timeout to be released: the requests of the second and the third round are queued "
+        + "in the client, they go out when a connection frees, and closing a worker does not cancel "
+        + "them. That is why this adapter holds the shutdown grace against the number of workers and "
+        + "not against the request timeout alone. This run released them after "
+        + threeRounds
+        + ", which is within the "
+        + requestTimeout
+        + " one round costs, so either the client stopped queueing such a request or it now cancels "
+        + "it on close - both of which would make the startup check wrong. What was measured: "
+        + String.join(" | ", measured);
 
   }
 
@@ -140,13 +199,15 @@ public class Camunda8WhatADrainWaitsForIT extends TestOnTheSharedCluster {
    * How many rounds of the pool the workers of a client fill. The startup check uses the same
    * model: the first round has a connection, and every further round waits for one to free.
    *
+   * @param pool The client
    * @param workers How many workers are open
    * @return The number of rounds, at least one
    */
   private static int roundsOfThePool(
+      final Pool pool,
       final int workers) {
 
-    return Math.max(1, ((workers + MAX_HTTP_CONNECTIONS) - 1) / MAX_HTTP_CONNECTIONS);
+    return Math.max(1, ((workers + pool.connections()) - 1) / pool.connections());
 
   }
 
@@ -154,37 +215,39 @@ public class Camunda8WhatADrainWaitsForIT extends TestOnTheSharedCluster {
    * Opens one case and lets it settle. Then it closes every worker at once, and measures how
    * long the last one takes to report itself closed.
    *
+   * @param pool The client of the case
    * @param workers How many workers to open
    * @param rounds How many rounds of the pool those workers fill
    * @param measured Where the line of this case goes
    * @return How long the workers took to be released
    */
   private Duration howLongTheWorkersTakeToBeReleased(
+      final Pool pool,
       final int workers,
       final int rounds,
       final List<String> measured) throws Exception {
 
     final var open = new ArrayList<JobWorker>();
-    try (final var client = client()) {
+    try (final var client = client(pool)) {
 
       // the client has talked to the cluster once before any worker is opened. So the
       // workers do not wait for the connection which an ordinary command uses
       client.newTopologyRequest().send().join();
 
       for (var i = 0; i < workers; ++i) {
-        open.add(aWorkerNothingEverFeeds(client, i));
+        open.add(aWorkerNothingEverFeeds(client, pool, i));
       }
       // every round of requests has to have gone out at least once. Otherwise the case
       // measures workers which never had a connection, not workers which have one
       TimeUnit.MILLISECONDS
-          .sleep((rounds * REQUEST_TIMEOUT.toMillis()) + Duration.ofSeconds(5).toMillis());
+          .sleep((rounds * pool.requestTimeout().toMillis()) + pool.requestTimeout().dividedBy(2).toMillis());
 
       final var closedAt = System.nanoTime();
       open.forEach(JobWorker::close);
-      final var deadline = closedAt + longestWaitForTheRelease(rounds).toNanos();
+      final var deadline = closedAt + longestWaitForTheRelease(pool, rounds).toNanos();
       while (!open.stream().allMatch(JobWorker::isClosed)) {
         if (System.nanoTime() >= deadline) {
-          fail(theWorkersWhichStayedOpen(open, workers, rounds, measured));
+          fail(theWorkersWhichStayedOpen(open, pool, workers, rounds, measured));
         }
         TimeUnit.MILLISECONDS.sleep(50);
       }
@@ -194,10 +257,10 @@ public class Camunda8WhatADrainWaitsForIT extends TestOnTheSharedCluster {
           .add("%d workers on a pool of %d (%d round(s) of it): released after %d ms, which is %.2f request timeouts"
               .formatted(
                   Integer.valueOf(workers),
-                  Integer.valueOf(MAX_HTTP_CONNECTIONS),
+                  Integer.valueOf(pool.connections()),
                   Integer.valueOf(rounds),
                   Long.valueOf(released.toMillis()),
-                  Double.valueOf((double) released.toMillis() / REQUEST_TIMEOUT.toMillis())));
+                  Double.valueOf((double) released.toMillis() / pool.requestTimeout().toMillis())));
       return released;
 
     } finally {
@@ -211,13 +274,15 @@ public class Camunda8WhatADrainWaitsForIT extends TestOnTheSharedCluster {
    * the pool costs about one request timeout. Three of them per round leave room for a slow
    * machine, and still end a case which would otherwise wait forever.
    *
+   * @param pool The client of the case
    * @param rounds How many rounds of the pool the workers fill
    * @return The longest wait
    */
   private static Duration longestWaitForTheRelease(
+      final Pool pool,
       final int rounds) {
 
-    return REQUEST_TIMEOUT.multipliedBy(3L * rounds);
+    return pool.requestTimeout().multipliedBy(3L * rounds);
 
   }
 
@@ -226,6 +291,7 @@ public class Camunda8WhatADrainWaitsForIT extends TestOnTheSharedCluster {
    * which still says it is not closed.
    *
    * @param open The workers of the case, in the order they were opened
+   * @param pool The client of the case
    * @param workers How many workers the case opened
    * @param rounds How many rounds of the pool those workers fill
    * @param measured What the cases before this one measured
@@ -233,6 +299,7 @@ public class Camunda8WhatADrainWaitsForIT extends TestOnTheSharedCluster {
    */
   private static String theWorkersWhichStayedOpen(
       final List<JobWorker> open,
+      final Pool pool,
       final int workers,
       final int rounds,
       final List<String> measured) {
@@ -251,9 +318,9 @@ public class Camunda8WhatADrainWaitsForIT extends TestOnTheSharedCluster {
         .formatted(
             Integer.valueOf(stayedOpen.size()),
             Integer.valueOf(workers),
-            Integer.valueOf(MAX_HTTP_CONNECTIONS),
+            Integer.valueOf(pool.connections()),
             Integer.valueOf(rounds),
-            longestWaitForTheRelease(rounds),
+            longestWaitForTheRelease(pool, rounds),
             String.join(", ", stayedOpen),
             measured.isEmpty()
                 ? "nothing, this was the first case"
@@ -270,6 +337,7 @@ public class Camunda8WhatADrainWaitsForIT extends TestOnTheSharedCluster {
 
   private JobWorker aWorkerNothingEverFeeds(
       final CamundaClient client,
+      final Pool pool,
       final int number) {
 
     return client
@@ -282,21 +350,22 @@ public class Camunda8WhatADrainWaitsForIT extends TestOnTheSharedCluster {
             job) -> {
         })
         .timeout(Duration.ofMinutes(1))
-        .requestTimeout(REQUEST_TIMEOUT)
+        .requestTimeout(pool.requestTimeout())
         .name(nameOfWorker(number))
         .open();
 
   }
 
-  private CamundaClient client() {
+  private CamundaClient client(
+      final Pool pool) {
 
     return CamundaClient
         .newClientBuilder()
         .preferRestOverGrpc(true)
         .restAddress(URI.create(restAddress()))
         .grpcAddress(URI.create(grpcAddress()))
-        .maxHttpConnections(MAX_HTTP_CONNECTIONS)
-        .defaultRequestTimeout(REQUEST_TIMEOUT)
+        .maxHttpConnections(pool.connections())
+        .defaultRequestTimeout(pool.requestTimeout())
         .build();
 
   }

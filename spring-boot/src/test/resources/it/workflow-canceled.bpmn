@@ -8,7 +8,27 @@
     <bpmn:startEvent id="CancelableStart">
       <bpmn:outgoing>Flow_ToAwait</bpmn:outgoing>
     </bpmn:startEvent>
-    <bpmn:sequenceFlow id="Flow_ToAwait" sourceRef="CancelableStart" targetRef="Activity_Await" />
+    <bpmn:sequenceFlow id="Flow_ToAwait" sourceRef="CancelableStart" targetRef="Gateway_WhereToWait" />
+    <!-- the aggregate decides whether the instance waits at a service task or at a Camunda
+         user task while it is canceled -->
+    <bpmn:exclusiveGateway id="Gateway_WhereToWait" default="Flow_ToServiceTask">
+      <bpmn:incoming>Flow_ToAwait</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToServiceTask</bpmn:outgoing>
+      <bpmn:outgoing>Flow_ToUserTask</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:sequenceFlow id="Flow_ToServiceTask" sourceRef="Gateway_WhereToWait" targetRef="Activity_Await" />
+    <bpmn:sequenceFlow id="Flow_ToUserTask" sourceRef="Gateway_WhereToWait" targetRef="Activity_AwaitAtAUserTask">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=userTaskWanted = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:userTask id="Activity_AwaitAtAUserTask">
+      <bpmn:extensionElements>
+        <zeebe:userTask />
+        <zeebe:formDefinition externalReference="awaitCancelationAtAUserTask" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToUserTask</bpmn:incoming>
+      <bpmn:outgoing>Flow_FromUserTask</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:sequenceFlow id="Flow_FromUserTask" sourceRef="Activity_AwaitAtAUserTask" targetRef="Event_CancelableEnd" />
     <bpmn:serviceTask id="Activity_Await">
       <bpmn:extensionElements>
         <zeebe:taskDefinition type="awaitCancelation" />
@@ -19,6 +39,7 @@
     <bpmn:sequenceFlow id="Flow_ToCancelableEnd" sourceRef="Activity_Await" targetRef="Event_CancelableEnd" />
     <bpmn:endEvent id="Event_CancelableEnd">
       <bpmn:incoming>Flow_ToCancelableEnd</bpmn:incoming>
+      <bpmn:incoming>Flow_FromUserTask</bpmn:incoming>
     </bpmn:endEvent>
   </bpmn:process>
 </bpmn:definitions>

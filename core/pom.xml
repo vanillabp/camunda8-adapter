@@ -273,8 +273,9 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-dependency-plugin</artifactId>
         <executions>
-          <!-- The client's own POM, so Camunda8ProtobufPinTest can read which protobuf
-               gencode this line's client was generated against. The POM rather than the
+          <!-- The client's own POM, so Camunda8ProtobufPinTest can read which protobuf-java
+               version this line's client declares. That is never older than the gencode of
+               its generated classes, although it may be newer. The POM rather than the
                dependency tree: our own dependencyManagement overrides the client's protobuf
                version, so the tree shows the pin and not what the client asks for. -->
           <execution>

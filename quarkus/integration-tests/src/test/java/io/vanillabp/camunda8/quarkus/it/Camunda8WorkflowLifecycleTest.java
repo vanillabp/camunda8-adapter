@@ -139,6 +139,8 @@ public class Camunda8WorkflowLifecycleTest {
           .addAsResource("c8-e2e/processes/connector-process.bpmn")
           .addAsResource("c8-e2e/processes/multi-instance-call.bpmn")
           .addAsResource("c8-e2e/processes/multi-instance-called.bpmn")
+          .addAsResource("c8-e2e/processes/multi-instance-feel-call.bpmn")
+          .addAsResource("c8-e2e/processes/multi-instance-feel-called.bpmn")
           // the test deploys it WHILE the application runs. So it must travel with the
           // application, but must not sit in the workflow module's resources location
           .addAsResource("c8-e2e/versioned/versioned-process-v2.bpmn")
@@ -954,6 +956,45 @@ public class Camunda8WorkflowLifecycleTest {
         "g1#0/2,g2#1/2",
         aggregate.get("twoLevelsDown"),
         "two call activities away from the subprocess, the iteration is still reported");
+
+  }
+
+  @Test
+  @DisplayName("A process called by an expression learns the iterations of its caller")
+  public void theIterationCrossesACallActivityNamedByAnExpression() throws Exception {
+
+    // the call activity names its process by '=whichProcess', so the deployment cannot link
+    // the two models, and the caller hands its levels down in a variable instead. The task
+    // reads them through a resolver which nothing injects, which is where Quarkus once
+    // behaved differently from Spring Boot
+    final Map<String, Object> started = api()
+        .queryParam("whichProcess", "MiFeelCalledProcess")
+        .post("introspect/processes/MiFeelCallProcess")
+        .then()
+        .statusCode(200)
+        .extract()
+        .as(Map.class);
+    final var aggregateId = aggregateIdOf(started);
+
+    awaitWithProgress(
+        () -> {
+          final var reported = object("introspect/aggregates/"
+              + aggregateId).get("calledByAnExpression");
+          return (reported != null) && (reported.toString().split(",").length == 4);
+        },
+        Duration.ofMillis(TIMEOUT_MS),
+        "all four calls of the subprocess to have run",
+        null);
+
+    assertEquals(
+        "clean=MIF_Clean:c1#0/2>MIF_CallClean:p1#0/2,"
+            + "clean=MIF_Clean:c1#0/2>MIF_CallClean:p2#1/2,"
+            + "clean=MIF_Clean:c2#1/2>MIF_CallClean:p1#0/2,"
+            + "clean=MIF_Clean:c2#1/2>MIF_CallClean:p2#1/2",
+        object("introspect/aggregates/"
+            + aggregateId).get("calledByAnExpression"),
+        "both levels belong to a model the called process never sees, and the deployment could "
+            + "not say which process the call reaches");
 
   }
 

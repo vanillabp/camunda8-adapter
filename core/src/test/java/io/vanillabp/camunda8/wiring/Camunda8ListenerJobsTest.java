@@ -33,9 +33,19 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * has a test: the completion, the failure with the retries the caller chose, and one more.
  * A listener whose failure leaves no retries depends on it: a job cut off by a shutdown is
  * not failed at all, because failing it with no attempt left IS the incident.
+ * <p>
+ * A sentence which a test asks NOT to be in a message is asserted to be there by a test of
+ * this class as well. If the message is reworded, that positive assertion fails, instead of
+ * the negative one quietly checking nothing.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class Camunda8ListenerJobsTest {
+
+  /**
+   * How the incident begins where this application started the workflow and its workflow
+   * aggregate is gone.
+   */
+  private static final String THE_AGGREGATE_IS_GONE = "This application was given a task of a workflow whose workflow aggregate is gone";
 
   private final JobClient jobClient = mock(JobClient.class, RETURNS_DEEP_STUBS);
 
@@ -169,18 +179,37 @@ public class Camunda8ListenerJobsTest {
     verify(jobClient.newFailCommand(4711L).retries(0)).errorMessage(message.capture());
     final var incident = message.getValue();
 
-    // the reader is told what happened and where to look. They are not told that they
-    // deleted a workflow aggregate, because nobody can know that here
+    // the reader is told what happened and where to look. The incident does not begin by
+    // saying that the workflow aggregate is gone, because nobody knows here whether this
+    // application ever owned the workflow
     assertTrue(
         incident.contains("This application was given a task of a workflow it does not own"),
         incident);
     assertTrue(incident.contains("workflow '2251799813685249'"), incident);
     assertTrue(incident.contains("Another application shares this BPMS and owns this workflow"), incident);
-    assertFalse(incident.contains("must not be deleted while the workflow is active"), incident);
+    assertFalse(incident.contains(THE_AGGREGATE_IS_GONE), incident);
 
     // the type is part of the incident text. It tells this refusal from a defect of the
     // application at a glance
     assertTrue(incident.startsWith(DeliveryOfAnUnknownWorkflowException.class.getName()), incident);
+
+  }
+
+  @Test
+  @DisplayName("A job about a workflow this application started, whose aggregate is gone, says so in the incident")
+  public void aJobOfAWorkflowWeStartedSaysThatItsAggregateIsGone() {
+
+    run(
+        Camunda8ListenerJobs.Failure.NO_RETRIES_LEFT,
+        () -> {
+          throw new DeliveryOfAnUnknownWorkflowException(
+              "c8", "test-module", "TestProcess", "theExtensionsListener", "com.example.TheOrder", "42", "2251799813685249", DeliveryOfAnUnknownWorkflowException.StartRecord.STARTED_HERE);
+        });
+
+    final var message = ArgumentCaptor.forClass(String.class);
+    verify(jobClient.newFailCommand(4711L).retries(0)).errorMessage(message.capture());
+    final var incident = message.getValue();
+    assertTrue(incident.contains(THE_AGGREGATE_IS_GONE), incident);
 
   }
 

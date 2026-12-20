@@ -20,6 +20,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.worker.JobWorker;
+import io.vanillabp.camunda8.springboot.Measurement;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -62,6 +63,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * property which the sizing rests on: a worker costs a CONNECTION. So the workers of an
  * application have to fit into its pool.
  * <p>
+ * The measurement waits fifteen seconds twice and runs only in the nightly matrix, see
+ * {@link Measurement}. The property it holds is a promise, so every build checks it in
+ * {@link #aWorkerHoldsAConnection()}. That case opens fewer workers with a short request
+ * timeout. It says nothing about threads or heap, and it needs a few seconds.
+ * <p>
  * The class is skipped when Docker is unavailable
  * ({@code @Testcontainers(disabledWithoutDocker = true)}).
  */
@@ -94,7 +100,45 @@ public class Camunda8WhatAWorkerCostsIT extends TestOnTheSharedCluster {
    */
   private static final Duration UNTIL_A_BATCH_HOLDS_ITS_CONNECTIONS = Duration.ofSeconds(15);
 
+  /**
+   * The request timeout of the cheap case. A worker holds its connection while a request
+   * waits, whatever the length of that wait. A short one only lets the case settle sooner.
+   */
+  private static final Duration SHORT_REQUEST_TIMEOUT = Duration.ofSeconds(2);
+
+  /** How many workers the cheap case opens: far above the noise of one connection. */
+  private static final int WORKERS_OF_THE_CHEAP_CASE = 20;
+
   @Test
+  @DisplayName("A job worker holds a connection of the client's pool while it waits")
+  public void aWorkerHoldsAConnection() throws Exception {
+
+    final var workers = new ArrayList<JobWorker>();
+    try (final var client = client(SHORT_REQUEST_TIMEOUT)) {
+
+      client.newTopologyRequest().send().join();
+      final var before = establishedConnectionsToTheCluster();
+
+      openWorkers(client, workers, 0, WORKERS_OF_THE_CHEAP_CASE, SHORT_REQUEST_TIMEOUT);
+      // one request timeout until the first round of requests is answered, plus half of one
+      // until the next round is out, as for the measurement
+      TimeUnit.MILLISECONDS.sleep(SHORT_REQUEST_TIMEOUT.multipliedBy(3).dividedBy(2).toMillis());
+      final var after = establishedConnectionsToTheCluster();
+
+      final var connectionsPerWorker = (double) (after - before) / WORKERS_OF_THE_CHEAP_CASE;
+      assertTrue(
+          connectionsPerWorker > 0.5,
+          aWorkerIsSupposedToHoldAConnection(connectionsPerWorker, "%d connection(s) before and %d after %d workers"
+              .formatted(Integer.valueOf(before), Integer.valueOf(after), Integer.valueOf(WORKERS_OF_THE_CHEAP_CASE))));
+
+    } finally {
+      workers.forEach(JobWorker::close);
+    }
+
+  }
+
+  @Test
+  @Measurement
   @DisplayName("What one job worker costs in connections, threads and heap")
   public void whatOneWorkerCosts(
       final TestReporter reporter) throws Exception {
@@ -102,7 +146,7 @@ public class Camunda8WhatAWorkerCostsIT extends TestOnTheSharedCluster {
     final var workers = new ArrayList<JobWorker>();
     final var measured = new ArrayList<String>();
 
-    try (final var client = client()) {
+    try (final var client = client(REQUEST_TIMEOUT)) {
 
       // the client has talked to the cluster once before the baseline is taken. So what it
       // keeps open for an ordinary command is part of the baseline, not of the slope
@@ -140,15 +184,7 @@ public class Camunda8WhatAWorkerCostsIT extends TestOnTheSharedCluster {
           .connections()) / (2 * WORKERS_PER_BATCH);
       assertTrue(
           connectionsPerWorker > 0.5,
-          "A worker is supposed to hold one connection of the client's pool while it waits, which is "
-              + "why an application with more workers than connections serves the surplus of them a "
-              + "'request-timeout' late and why this adapter warns about that at startup. This run "
-              + "measured "
-              + connectionsPerWorker
-              + " connections per worker, so either the client stopped keeping a request open per "
-              + "worker - which would be news about Camunda and would make the startup warning wrong - "
-              + "or this reading did not see the sockets. What was measured: "
-              + String.join(" | ", measured));
+          aWorkerIsSupposedToHoldAConnection(connectionsPerWorker, String.join(" | ", measured)));
 
     } finally {
       workers.forEach(JobWorker::close);
@@ -198,12 +234,47 @@ public class Camunda8WhatAWorkerCostsIT extends TestOnTheSharedCluster {
 
   }
 
+  /**
+   * The message of a run in which the workers did not hold a connection each.
+   *
+   * @param connectionsPerWorker What the run measured
+   * @param measured What else it read
+   * @return The message
+   */
+  private static String aWorkerIsSupposedToHoldAConnection(
+      final double connectionsPerWorker,
+      final String measured) {
+
+    return "A worker is supposed to hold one connection of the client's pool while it waits, which is "
+        + "why an application with more workers than connections serves the surplus of them a "
+        + "'request-timeout' late and why this adapter warns about that at startup. This run "
+        + "measured "
+        + connectionsPerWorker
+        + " connections per worker, so either the client stopped keeping a request open per "
+        + "worker - which would be news about Camunda and would make the startup warning wrong - "
+        + "or this reading did not see the sockets. What was measured: "
+        + measured;
+
+  }
+
   private void openABatch(
       final CamundaClient client,
       final List<JobWorker> workers,
       final int batch) throws InterruptedException {
 
-    for (var i = 0; i < WORKERS_PER_BATCH; ++i) {
+    openWorkers(client, workers, batch, WORKERS_PER_BATCH, REQUEST_TIMEOUT);
+    TimeUnit.MILLISECONDS.sleep(UNTIL_A_BATCH_HOLDS_ITS_CONNECTIONS.toMillis());
+
+  }
+
+  private static void openWorkers(
+      final CamundaClient client,
+      final List<JobWorker> workers,
+      final int batch,
+      final int howMany,
+      final Duration requestTimeout) {
+
+    for (var i = 0; i < howMany; ++i) {
       workers
           .add(
               client
@@ -216,11 +287,10 @@ public class Camunda8WhatAWorkerCostsIT extends TestOnTheSharedCluster {
                       job) -> {
                   })
                   .timeout(Duration.ofMinutes(1))
-                  .requestTimeout(REQUEST_TIMEOUT)
+                  .requestTimeout(requestTimeout)
                   .name("what-a-worker-costs-%d-%d".formatted(Integer.valueOf(batch), Integer.valueOf(i)))
                   .open());
     }
-    TimeUnit.MILLISECONDS.sleep(UNTIL_A_BATCH_HOLDS_ITS_CONNECTIONS.toMillis());
 
   }
 
@@ -286,7 +356,8 @@ public class Camunda8WhatAWorkerCostsIT extends TestOnTheSharedCluster {
 
   }
 
-  private CamundaClient client() {
+  private CamundaClient client(
+      final Duration requestTimeout) {
 
     return CamundaClient
         .newClientBuilder()
@@ -294,7 +365,7 @@ public class Camunda8WhatAWorkerCostsIT extends TestOnTheSharedCluster {
         .restAddress(URI.create(restAddress()))
         .grpcAddress(URI.create(grpcAddress()))
         .maxHttpConnections(MAX_HTTP_CONNECTIONS)
-        .defaultRequestTimeout(REQUEST_TIMEOUT)
+        .defaultRequestTimeout(requestTimeout)
         .build();
 
   }

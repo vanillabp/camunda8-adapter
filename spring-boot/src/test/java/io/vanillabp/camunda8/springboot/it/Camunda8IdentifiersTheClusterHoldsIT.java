@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,9 +14,11 @@ import org.springframework.context.ConfigurableApplicationContext;
 
 import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
+import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
 import io.vanillabp.integration.test.utils.Await;
-import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 
 /**
  * A BPMN process id which somebody ELSE deployed into the cluster first, against a real
@@ -69,19 +72,27 @@ public class Camunda8IdentifiersTheClusterHoldsIT extends TestOnTheSharedCluster
 
   @Test
   @DisplayName("A process id another deployment already holds is named while booting, with both sides")
-  public void aProcessIdTheClusterAlreadyHoldsIsReported(
-      final CapturedOutput output) throws Exception {
+  public void aProcessIdTheClusterAlreadyHoldsIsReported() throws Exception {
 
     stageTheOtherApplicationsDeployment();
 
-    final var before = output.getAll().length();
-    boot().close();
-    final var reported = output.getAll().substring(before);
+    final List<StartupFinding> findings;
+    try (var application = boot()) {
+      findings = StartupFindingsReader.findingsOf(application.getBean(MigrationAdapterProperties.class));
+    }
 
+    // every part has to be in ONE finding. The block holds several findings about this
+    // workflow module, and two halves from two of them prove nothing
+    final var finding = findings
+        .stream()
+        .filter(candidate -> (candidate.scope() != null) && candidate.scope()
+            .contains("workflow module 'test-app'") && candidate.message().contains("already holds"))
+        .findFirst();
     assertTrue(
-        reported.contains("already holds"),
+        finding.isPresent(),
         () -> "the start reports what the cluster held before this deployment: "
-            + reported);
+            + findings);
+    final var reported = finding.get().message();
     assertTrue(
         reported.contains("NameClashProcess"),
         () -> "our side is named by the identifier this application deploys: "

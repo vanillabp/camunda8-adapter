@@ -550,11 +550,15 @@ public class Camunda8WorkerConnectionsTest {
             MORE_WORKERS_THAN_THE_POOL,
             clientWithAPoolOf(THE_CLIENTS_OWN_POOL));
 
+    // the log holds a finding as ONE line, the scope in front of the message. So both parts
+    // have to be on the same line, or they may come from two different findings
     final var logged = output.getOut() + output.getErr();
-    assertTrue(logged.contains("115 job workers"), "the message is written where it was found: "
-        + logged);
-    assertTrue(logged.contains("camunda8 adapter 'c8'"), "and it says which adapter id it is about: "
-        + logged);
+    assertTrue(
+        logged
+            .lines()
+            .anyMatch(line -> line.contains("camunda8 adapter 'c8': ") && line.contains("115 job workers")),
+        "the message is written where it was found, and it says which adapter id it is about: "
+            + logged);
 
   }
 

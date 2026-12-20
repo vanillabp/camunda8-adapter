@@ -45,6 +45,10 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * <p>
  * The cluster is an address nothing listens on. Everything asserted here is read from the model
  * and from what the boot wrote.
+ * <p>
+ * A sentence which a test asks NOT to be in a message is asserted to be there by a test of
+ * this class as well. If the message is reworded, that positive assertion fails, instead of
+ * the negative one quietly checking nothing.
  */
 @ExtendWith(SuppressOutputExtension.class)
 @SuppressOutputExtension.SuppressBackgroundOutput
@@ -103,6 +107,26 @@ public class Camunda8JobTypeWrittenAsAnExpressionTest {
               </bpmn:extensionElements>
             </bpmn:serviceTask>
         """);
+
+  }
+
+  /**
+   * A listener with a fixed job type on an element built from an element template. No method
+   * of this application names that job type.
+   */
+  private static BpmnModelInstance anotherRuntimesTaskWithAListenerNothingServes() {
+
+    return model(
+        """
+                <bpmn:serviceTask id="Activity_AssessRisk" zeebe:modelerTemplate="io.camunda.connectors.HttpJson.v2">
+                  <bpmn:extensionElements>
+                    <zeebe:taskDefinition type="io.camunda:http-json:1" />
+                    <zeebe:executionListeners>
+                      <zeebe:executionListener eventType="end" type="auditTheCall" />
+                    </zeebe:executionListeners>
+                  </bpmn:extensionElements>
+                </bpmn:serviceTask>
+            """);
 
   }
 
@@ -235,6 +259,11 @@ public class Camunda8JobTypeWrittenAsAnExpressionTest {
    */
   private static final String THE_FINDING = "written as a FEEL expression";
 
+  /**
+   * The words of the older message about a listener whose job type no method names.
+   */
+  private static final String NO_METHOD_NAMES_IT = "no @WorkflowTask method of this application names";
+
   @Test
   @DisplayName("A job type written as an expression ends the boot of a claimed process")
   public void anExpressionEndsTheBootOfAClaimedProcess() {
@@ -326,10 +355,38 @@ public class Camunda8JobTypeWrittenAsAnExpressionTest {
         () -> "and the listener is named with its expression: "
             + refused);
     assertFalse(
-        refused.contains("no @WorkflowTask method of this application names"),
+        refused.contains(NO_METHOD_NAMES_IT),
         () -> "the older message about a listener nothing serves would ask for a method named "
             + "after the expression: "
             + refused);
+
+  }
+
+  @Test
+  @DisplayName("A listener with a fixed job type nothing serves gets the older message")
+  public void aListenerWithAFixedJobTypeGetsTheOlderMessage(
+      final CapturedOutput output) {
+
+    // a core which has no method for the listener's job type
+    final var core = new Reported() {
+
+      @Override
+      public boolean workflowTaskHandlerExists(
+          final String workflowModuleId,
+          final String bpmnProcessId,
+          final String taskDefinitionOrActivityId) {
+        return false;
+      }
+
+    };
+    final var before = output.getAll().length();
+    bootOf(core, NameClashAvoidance.BY_ADAPTER, true, anotherRuntimesTaskWithAListenerNothingServes()).run();
+    final var logged = output.getAll().substring(before);
+
+    assertTrue(
+        logged.contains(NO_METHOD_NAMES_IT) && logged.contains("job type 'auditTheCall'"),
+        () -> "a fixed job type is a name, so this message fits it: "
+            + logged);
 
   }
 

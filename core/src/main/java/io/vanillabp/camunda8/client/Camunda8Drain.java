@@ -74,6 +74,15 @@ public class Camunda8Drain {
    */
   static final long POLL_MILLIS = 50;
 
+  /**
+   * The words of the warning about a handler which was still running when the grace period
+   * passed. A test which asks that a shutdown did NOT write this warning reads these words
+   * from here. The warning in {@link #reportCutOff(Duration)} writes them as part of its text,
+   * and a unit test of this class asserts that it does. So a reworded warning turns that test
+   * red instead of leaving the other one checking nothing.
+   */
+  public static final String A_HANDLER_IS_CUT_OFF = "is being cut off";
+
   private final String adapterId;
 
   private final String workflowModuleId;
