@@ -81,8 +81,18 @@ jobs:
             maven-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
       - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # every file of the local repository newer than this mark was fetched by this job
+      - uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: mark
       - name: The public API is the same on every line
         run: bin/api-identity.sh
+      # also after a failed build: a 429 of Maven Central is the case to measure
+      - name: Count what Maven fetched past the cache
+        if: always()
+        uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: report
 
   # A check which reports nothing looks exactly like a quiet week, so the script behind
   # client-api-changes.yaml is held against three published bumps: two which added what
@@ -108,6 +118,10 @@ jobs:
             maven-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
       - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # every file of the local repository newer than this mark was fetched by this job
+      - uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: mark
       - name: 8.8.32 to 8.8.33 names the enum it added
         run: |
           set -euo pipefail
@@ -344,6 +358,12 @@ jobs:
             echo "${previews} lines call themselves the preview line, which is one too many" >&2
             exit 1
           }
+      # also after a failed build: a 429 of Maven Central is the case to measure
+      - name: Count what Maven fetched past the cache
+        if: always()
+        uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: report
 
   # The Renovate configuration is not read, it is run: the validator on the repository
   # configuration and on the shareable preset, and two checks which ask Renovate's own code
