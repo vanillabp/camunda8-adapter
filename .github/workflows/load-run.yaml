@@ -96,12 +96,13 @@ jobs:
           echo "status=$status" >> "$GITHUB_OUTPUT"
           echo "The load run ended with $status."
       # The row is pushed whatever the verdict was, green (0) or red (2). A missing row would
-      # hide the week which mattered. A run which broke before it recorded anything (1) has
-      # nothing to push. Somebody may have edited the wiki in the meantime, so the push
-      # fetches, rebases and tries again, five times at most. The user and the token reach
+      # hide the week which mattered. Any other status means the run broke before it recorded
+      # anything: 1 from the script, or a shell status such as 126 when it could not start.
+      # Such a run has nothing to push. Somebody may have edited the wiki in the meantime, so
+      # the push fetches, rebases and tries again, five times at most. The user and the token reach
       # this step only, as environment variables: an expression would be put into the script.
       - name: Push the row and the graph to the wiki
-        if: always() && steps.run.outcome == 'success' && steps.run.outputs.status != '1'
+        if: always() && steps.run.outcome == 'success' && (steps.run.outputs.status == '0' || steps.run.outputs.status == '2')
         env:
           BASELINE: "${{ github.event.inputs.baseline }}"
           WIKI_USER: "${{ secrets.VANILLABP_USER_NAME }}"

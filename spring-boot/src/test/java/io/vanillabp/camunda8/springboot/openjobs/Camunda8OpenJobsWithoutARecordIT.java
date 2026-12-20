@@ -1,5 +1,6 @@
 package io.vanillabp.camunda8.springboot.openjobs;
 
+import static io.vanillabp.integration.adapter.migration.processservice.DeliveryRecords.OPEN_TASKS_WITHOUT_A_RECORD;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,8 +54,6 @@ public class Camunda8OpenJobsWithoutARecordIT extends TestOnTheSharedCluster {
   private static final Duration ASK_EVERY = Duration.ofMillis(250);
 
   private static final String THE_PROCESS_AS_THE_CLUSTER_KNOWS_IT = "test-app__OpenJobsProcess";
-
-  private static final String THE_FINDING = "open task(s) of this BPMN process which VanillaBP has no record of";
 
   private static final long THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN = 60_000;
 
@@ -131,7 +130,7 @@ public class Camunda8OpenJobsWithoutARecordIT extends TestOnTheSharedCluster {
               .stream()
               .anyMatch(finding -> (finding.scope() != null) && finding.scope()
                   .contains("OpenJobsProcess") && finding.message().contains("This adapter holds 1 "
-                      + THE_FINDING)),
+                      + OPEN_TASKS_WITHOUT_A_RECORD)),
           () -> "the open job, and not the completed one: "
               + findings);
       Await.until(() -> OpenJobsWorkflowService.SERVED_AGGREGATE_IDS.contains("open-1"),
@@ -155,7 +154,7 @@ public class Camunda8OpenJobsWithoutARecordIT extends TestOnTheSharedCluster {
     try (var application = boot()) {
       final var said = output.getAll().substring(before);
       assertFalse(
-          said.contains(THE_FINDING),
+          said.contains(OPEN_TASKS_WITHOUT_A_RECORD),
           () -> "both jobs are completed, so no delivery can run the method again: "
               + said);
     }

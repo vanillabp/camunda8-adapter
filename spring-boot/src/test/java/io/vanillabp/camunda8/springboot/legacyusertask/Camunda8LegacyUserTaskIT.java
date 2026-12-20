@@ -1,5 +1,7 @@
 package io.vanillabp.camunda8.springboot.legacyusertask;
 
+import static io.vanillabp.integration.adapter.migration.processservice.DeliveryRecords.OPEN_TASKS_WITHOUT_A_RECORD;
+import static io.vanillabp.integration.adapter.migration.workflowtask.WorkflowTaskRegistry.MATCHING_NO_TASK;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -68,9 +70,9 @@ import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.Startup
  * A sentence which a test asks NOT to be in a message should be asserted positively in this
  * class as well, or be read from a constant of the main code. Otherwise a reworded message
  * leaves the negative assertion checking nothing. The sentence about a search for the formKey
- * is such a constant. Two sentences of the platform cannot follow the rule yet: the one about a
- * method which matches no task, and the finding about open tasks without a record. They have
- * no constant, and no boot of this class makes the platform write them.
+ * is such a constant. So are the platform's sentence about a method which matches no task and
+ * its finding about open tasks without a record. No boot of this class makes the platform
+ * write those two, so they are read from the platform's constants.
  */
 @ExtendWith(SuppressOutputExtension.class)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -91,11 +93,6 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
   private static final Path THE_RECORD = Path.of("target", "legacy-user-task-messages.txt");
 
   private static final long THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN = 60_000;
-
-  /**
-   * The sentence of the platform's finding about open tasks which have no delivery record.
-   */
-  private static final String THE_FINDING_ABOUT_TASKS_WITHOUT_A_RECORD = "open task(s) of this BPMN process which VanillaBP has no record of";
 
   /** The workflow which stands at the job of the old shape. */
   private static long workflowOnTheOldShape;
@@ -287,7 +284,7 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
     assertTrue(
         findings
             .stream()
-            .noneMatch(finding -> finding.message().contains(THE_FINDING_ABOUT_TASKS_WITHOUT_A_RECORD)),
+            .noneMatch(finding -> finding.message().contains(OPEN_TASKS_WITHOUT_A_RECORD)),
         () -> "the job of the old user task is never delivered here, so it is no task whose delivery "
             + "could run a method twice: "
             + findings);
@@ -324,7 +321,7 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
         () -> "the fix with the task definition of the method: "
             + refused);
     assertFalse(
-        refused.contains("matching no task"),
+        refused.contains(MATCHING_NO_TASK),
         () -> "and not that the method matches no task: "
             + refused);
 

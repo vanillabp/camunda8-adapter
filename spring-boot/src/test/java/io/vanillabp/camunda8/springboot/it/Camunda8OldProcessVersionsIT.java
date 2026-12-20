@@ -1,5 +1,6 @@
 package io.vanillabp.camunda8.springboot.it;
 
+import static io.vanillabp.integration.adapter.migration.workflowtask.DeployedProcessVersionsCheck.CANNOT_READ_THE_MODELS;
 import static io.vanillabp.integration.adapter.migration.workflowtask.DeployedProcessVersionsCheck.SERVED_BY_NO_METHOD;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -47,9 +48,10 @@ import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.Startup
  * <p>
  * A negative assertion on a message names words which a positive assertion names as well, or
  * words read from a constant of the platform's check. Otherwise a reworded message would leave
- * the negative assertion checking nothing, and nobody would notice. One assertion cannot follow
- * this rule yet: the platform's sentence about models an adapter cannot read has no constant,
- * and a cluster with a query API never makes the platform write it.
+ * the negative assertion checking nothing, and nobody would notice. Both negative assertions
+ * here read their words from the platform's constants. A cluster with a query API never makes
+ * the platform write the sentence about models an adapter cannot read, so no positive
+ * assertion could name it.
  */
 @ExtendWith(SuppressOutputExtension.class)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -108,7 +110,7 @@ public class Camunda8OldProcessVersionsIT extends TestOnTheSharedCluster {
     // ... which is only provable if the model of version 1 was read at all. Without the
     // query API the adapter says so instead
     assertTrue(
-        !reported.contains("cannot read the models"),
+        !reported.contains(CANNOT_READ_THE_MODELS),
         "the cluster's query API answered, so the models were read");
 
   }
