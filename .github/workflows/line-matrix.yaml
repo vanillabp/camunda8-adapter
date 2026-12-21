@@ -3,13 +3,15 @@ name: Release lines
 # gets a GitHub issue, opened by release-lines-issue.yaml, and a release waits for every
 # current line of this matrix. See decisions 31 and 114 in the repository's DECISIONS.md.
 #
-# The preview line is built here like every other line, and it decides nothing: neither
-# 'lines-verified' below nor the pull request which called this. A cluster defect of an alpha
-# must not stop a fix for a released line, and that is decision 42 in the repository's
-# DECISIONS.md. Its job may break without making the run red, so a release, which asks for a
-# green run of this whole workflow on its commit, does not wait for it either. A preview line is
-# never released, see decision 115 in the repository's DECISIONS.md. On a hotfix branch
-# somebody starts this workflow by hand before the release. It publishes nothing.
+# The preview line is built here only when this workflow runs on its own, at night or started
+# by hand. The checks of a pull request call this matrix without it: a cluster defect of an
+# alpha must not stop a pull request, not even as a red job beside green checks. See the
+# job 'discover' and the pending decision DECISIONS.pending/preview-line-only-at-night.md in
+# the repository. Where it is built, it decides nothing: its job may break without making
+# the run red, so a release, which asks for a green run of this whole workflow on its commit,
+# does not wait for it. A preview line is never released, see decision 115 in the repository's
+# DECISIONS.md. On a hotfix branch somebody starts this workflow by hand before the release.
+# It publishes nothing.
 #
 # This matrix is also the nightly build against the platform snapshot. It resolves the newest
 # platform snapshot every night and it reports a red line as an issue, so a second
@@ -60,19 +62,32 @@ jobs:
       preview: "${{ steps.list.outputs.preview }}"
     steps:
       - uses: actions/checkout@v7
+      # A called workflow carries the name of its caller. So 'Release lines' means that this
+      # workflow runs on its own, at night or started by hand, and anything else means the
+      # checks of a pull request called it. Those get the GA lines only.
       - id: list
         name: Collect the release lines
+        env:
+          ON_ITS_OWN: "${{ github.workflow == 'Release lines' }}"
         run: |
           set -euo pipefail
-          list=$(sed -n 's|.*<id>line-\([0-9][^<]*\)</id>.*|\1|p' pom.xml \
-            | jq -R -s -c 'split("\n")[:-1]')
+          all=$(sed -n 's|.*<id>line-\([0-9][^<]*\)</id>.*|\1|p' pom.xml)
+          lines=()
+          preview=""
+          for line in ${all}; do
+            answer="$(bin/line-preview.sh "$line")"
+            if [ "${answer}" = "true" ]; then
+              preview="${line}"
+              if [ "${ON_ITS_OWN}" != "true" ]; then
+                echo "Line ${line} is the preview line. It is built at night, not for a pull request."
+                continue
+              fi
+            fi
+            lines+=("${line}")
+          done
+          list=$(printf '%s\n' "${lines[@]}" | jq -R -s -c 'split("\n")[:-1]')
           echo "lines=${list}" >> "$GITHUB_OUTPUT"
           echo "Building lines: ${list}"
-          preview=""
-          for line in $(echo "${list}" | jq -r '.[]'); do
-            answer="$(bin/line-preview.sh "$line")"
-            [ "${answer}" != "true" ] || preview="${line}"
-          done
           echo "preview=${preview}" >> "$GITHUB_OUTPUT"
           echo "Preview line: ${preview:-none}"
 
@@ -81,9 +96,10 @@ jobs:
   # a supported cluster version in the README: a cluster the CI does not run is not
   # tested.
   #
-  # A pull request runs this matrix too. It used to run the current GA line alone and
-  # leave the rest to the night, until a night found on 'main' what the pull request of the
-  # same commit had not. See decision 42 in the repository's DECISIONS.md.
+  # A pull request runs this matrix too, without the preview line. It used to run the
+  # current GA line alone and leave the rest to the night, until a night found on 'main' what
+  # the pull request of the same commit had not. See decision 42 in the repository's
+  # DECISIONS.md.
   #
   # The name of this job is read: release-lines-issue.yaml picks the jobs of a finished run
   # by the prefix 'line (', which is how GitHub spells a matrix job, and takes the line out
@@ -100,8 +116,6 @@ jobs:
     # 'failure', because 'continue-on-error' does not change 'job.status' inside the job. So
     # 'ga-lines' below still sees the break, and the two issue workflows read the steps of the
     # job as well as its conclusion. Do not read 'needs.line.result' to decide anything.
-    #
-    # No profile carries 'camunda8.line.preview' today, so this reads false for every line.
     continue-on-error: "${{ matrix.line == needs.discover.outputs.preview }}"
     strategy:
       fail-fast: false
@@ -317,6 +331,18 @@ jobs:
         run: |
           cat test-support/target/classes/camunda8-cluster.properties
           cat core/target/classes/META-INF/vanillabp/adapter-camunda8.properties
+      # The public API has to be the same on every line, the preview line included. The checks
+      # of a pull request compare the GA lines only, because they do not build the preview line.
+      # So the night compares the preview line with the current GA line, which is the line a
+      # build without a profile produces. It runs after the step above, because it builds both
+      # lines again and leaves other classes in 'target'. A difference makes this job red like
+      # a failed test, and the preview line does not decide the run either way.
+      - name: The public API of the preview line is the one of the current GA line
+        if: matrix.line == needs.discover.outputs.preview
+        run: |
+          set -euo pipefail
+          ga=$(sed -n 's|.*<camunda8\.line>\([^<]*\)</camunda8\.line>.*|\1|p' pom.xml | head -1)
+          bin/api-identity.sh "${ga}" "${{ matrix.line }}"
       # This step runs after the build, because the build is the last step of this job which
       # runs Maven.
       - name: What this line downloaded into the Maven repository
@@ -445,11 +471,11 @@ jobs:
   # One name that never changes, so branch protection has something to require while the matrix
   # grows and shrinks with the lines.
   #
-  # It is decided by the GA lines. The preview line is built and its job is red where it broke,
-  # and a red one is in the summary of 'ga-lines' below and in an issue of its own, so nothing
-  # about it is hidden. It does not decide this name: an alpha is rewritten under us, and a
-  # defect of the cluster it pins must not stop somebody who needs a fix on a released line. See
-  # decision 42 in the repository's DECISIONS.md.
+  # It is decided by the GA lines. At night the preview line is built and its job is red where
+  # it broke, and a red one is in the summary of 'ga-lines' below and in an issue of its own, so
+  # nothing about it is hidden. It does not decide this name: an alpha is rewritten under us,
+  # and a defect of the cluster it pins must not stop somebody who needs a fix on a released
+  # line. See decision 42 in the repository's DECISIONS.md.
   #
   # A release asks for a green run of this whole workflow, which is decision 114 in the
   # repository's DECISIONS.md. A red GA line makes that run red, and a red preview line does
@@ -535,8 +561,9 @@ jobs:
             echo "The lines marked yes decide \`lines-verified\` and the pull request which"
             echo "called this. A preview line is built against an alpha which is rewritten"
             echo "under us, so a defect of that alpha does not stop a fix for a released line."
-            echo "A red preview line gets an issue of its own. It is never released, so a"
-            echo "release does not wait for it either."
+            echo "It is built at night and not for a pull request. A red preview line gets an"
+            echo "issue of its own. It is never released, so a release does not wait for it"
+            echo "either."
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$counted" -eq 0 ]; then
             echo "No line was collected, so this run says nothing about any line." >&2

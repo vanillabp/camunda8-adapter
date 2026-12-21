@@ -32,12 +32,24 @@
     },
     {
       "customType": "regex",
-      "description": "The pin of the current-GA line, which is also the default of a plain build. It was the preview line until Camunda released 8.10.0 on 2026-09-29. A preview line pins a pre-release, so it also needed a rule keeping it off a candidate of an alpha such as 8.10.0-alpha5-rc2, which is a step towards an alpha rather than something to publish a line on. This pin is a release now and Renovate offers no pre-release against one, so that rule went with the preview line and the next preview line needs it again.",
+      "description": "The pin of the current-GA line, which is also the default of a plain build. It was the preview line until Camunda released 8.10.0 on 2026-09-29. A preview line pins a pre-release, so it also needed a rule keeping it off a candidate of an alpha such as 8.10.0-alpha5-rc2, which is a step towards an alpha rather than something to publish a line on. This pin is a release now and Renovate offers no pre-release against one, so that rule went with the preview line. The 8.11 preview line has it again.",
       "managerFilePatterns": ["/^pom\\.xml$/"],
       "matchStrings": [
         "<camunda8\\.version\\.line-8\\.10>(?<currentValue>[^<]+)</camunda8\\.version\\.line-8\\.10>"
       ],
       "depNameTemplate": "camunda-client-java (line 8.10)",
+      "packageNameTemplate": "io.camunda:camunda-client-java",
+      "datasourceTemplate": "maven",
+      "versioningTemplate": "maven"
+    },
+    {
+      "customType": "regex",
+      "description": "The pin of the 8.11 preview line, which follows the pre-releases of the next minor. Its pull requests build nothing of this line, because the checks of a pull request leave the preview line out. Start the workflow 'Release lines' by hand on the branch to test it.",
+      "managerFilePatterns": ["/^pom\\.xml$/"],
+      "matchStrings": [
+        "<camunda8\\.version\\.line-8\\.11>(?<currentValue>[^<]+)</camunda8\\.version\\.line-8\\.11>"
+      ],
+      "depNameTemplate": "camunda-client-java (line 8.11)",
       "packageNameTemplate": "io.camunda:camunda-client-java",
       "datasourceTemplate": "maven",
       "versioningTemplate": "maven"
@@ -90,7 +102,8 @@
       "matchDepNames": [
         "camunda-client-java (line 8.8)",
         "camunda-client-java (line 8.9)",
-        "camunda-client-java (line 8.10)"
+        "camunda-client-java (line 8.10)",
+        "camunda-client-java (line 8.11)"
       ],
       "groupName": null,
       "addLabels": ["camunda8-line-pin"],
@@ -101,7 +114,8 @@
       "matchDepNames": [
         "camunda-client-java (line 8.8)",
         "camunda-client-java (line 8.9)",
-        "camunda-client-java (line 8.10)"
+        "camunda-client-java (line 8.10)",
+        "camunda-client-java (line 8.11)"
       ],
       "matchUpdateTypes": ["patch"],
       "automerge": true,
@@ -128,7 +142,8 @@
       "matchDepNames": [
         "camunda-client-java (line 8.8)",
         "camunda-client-java (line 8.9)",
-        "camunda-client-java (line 8.10)"
+        "camunda-client-java (line 8.10)",
+        "camunda-client-java (line 8.11)"
       ],
       "matchUpdateTypes": ["minor", "major"],
       "groupName": null,
@@ -142,6 +157,11 @@
         "This crosses a release-line boundary. A Camunda 8 cluster and the applications running on it move together, and a cluster upgrade costs more organizationally than technically, which is why the lines exist at all. Merging this raises the lowest cluster version the built artifacts accept.",
         "Before merging: is the new minor GA, does the line table of the README still describe reality, and is the oldest line still carried?"
       ]
+    },
+    {
+      "description": "The preview line follows Camunda's pre-releases of the next minor, which are its alphas and then its release candidates. What it does not follow is a candidate OF AN ALPHA, such as 8.11.0-alpha3-rc1: that is a step on the way to an alpha and not something to publish a line on.",
+      "matchDepNames": ["camunda-client-java (line 8.11)"],
+      "allowedVersions": "!/-alpha\\d+-rc\\d+$/"
     }
   ]
 }
