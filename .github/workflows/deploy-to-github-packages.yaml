@@ -179,25 +179,40 @@ jobs:
         with:
           step: report
   # The release lines are the line-* profiles of the parent POM, read the same way as in
-  # line-matrix.yaml. So a new line publishes snapshots as soon as its profile exists.
+  # line-matrix.yaml. So a new line publishes snapshots as soon as its profile exists. The
+  # preview line publishes its snapshot like every other line.
   discover:
     if: "${{ github.event_name == 'push' }}"
     runs-on: ubuntu-latest
     outputs:
       lines: "${{ steps.list.outputs.lines }}"
+      # read before the matrix starts, for 'continue-on-error' of the job 'snapshot'
+      preview: "${{ steps.list.outputs.preview }}"
     steps:
       - uses: actions/checkout@v7
       - id: list
         name: Collect the release lines
         run: |
+          set -euo pipefail
           list=$(sed -n 's|.*<id>line-\([0-9][^<]*\)</id>.*|\1|p' pom.xml \
             | jq -R -s -c 'split("\n")[:-1]')
           echo "lines=${list}" >> "$GITHUB_OUTPUT"
           echo "Publishing lines: ${list}"
+          preview=""
+          for line in $(echo "${list}" | jq -r '.[]'); do
+            answer="$(bin/line-preview.sh "$line")"
+            [ "${answer}" != "true" ] || preview="${line}"
+          done
+          echo "preview=${preview}" >> "$GITHUB_OUTPUT"
+          echo "Preview line: ${preview:-none}"
   # One snapshot per line, <version>-<line>-SNAPSHOT, built against the client pin of that
-  # line. It skips the tests: the pull request ran every line through the matrix of
-  # checks.yaml, and the nightly matrix runs them again. What this job proves is that
-  # every line still compiles against its own pin.
+  # line. It skips the tests: the pull request ran every GA line through the matrix of
+  # checks.yaml, and the nightly matrix runs every line again, the preview line included.
+  # What this job proves is that every line still compiles against its own pin.
+  #
+  # The preview line may fail here without making the run red. A release asks that nothing
+  # on its commit is red, and a preview line is never released, so an alpha which no longer
+  # compiles must not stop the release of the GA lines. The night reports such a break.
   #
   # 'maven.test.skip' and not 'skipTests': Failsafe 3.6.0 no longer reads '-DskipTests',
   # so its integration tests would still start clusters. 'maven.test.skip' also skips the
@@ -208,6 +223,7 @@ jobs:
     if: "${{ github.event_name == 'push' && vars.VANILLABP_PUBLISH == 'true' }}"
     needs: discover
     runs-on: ubuntu-latest
+    continue-on-error: "${{ matrix.line == needs.discover.outputs.preview }}"
     permissions:
       contents: read
       # writes the snapshots to GitHub Packages of this repository and reads those of the

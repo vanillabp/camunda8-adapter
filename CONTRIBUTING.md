@@ -241,10 +241,12 @@ workflow runs it on every pull request.
 
 Two workflows run on a pull request. *Build and publish snapshots* builds and tests the current GA
 line. From a branch it publishes nothing. *Checks* runs everything which needs no cluster, the API
-identity of the lines included. It also calls the matrix, which builds every release line against
+identity of the GA lines included. It also calls the matrix, which builds every GA line against
 that line's cluster. The matrix takes about forty minutes. So watch it while it runs, and start on a
-red line at once. A red preview line does not block your pull request. The job summary of the matrix
-says which lines decided the result. Before the matrix runs `orphaned-javadoc-check`. It runs
+red line at once. The preview line is not built on a pull request. The nightly run of the matrix
+builds it and opens an issue when it breaks. A change which only that line's source tree sees,
+`src/main/java-line-8.11` for example, is therefore tested only at night, or when you start the
+workflow *Release lines* by hand on your branch. Before the matrix runs `orphaned-javadoc-check`. It runs
 [`check-orphaned-javadoc.sh`](https://github.com/vanillabp/maven-release-parent#shared-build-files)
 and answers in seconds, because a comment which javadoc drops is not worth forty minutes of waiting.
 A red check is a finding about your change. Read the log and fix what it says. Do not push again

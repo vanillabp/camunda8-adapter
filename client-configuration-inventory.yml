@@ -29,6 +29,7 @@ client:
     - camunda8.version.line-8.8
     - camunda8.version.line-8.9
     - camunda8.version.line-8.10
+    - camunda8.version.line-8.11
   # https://github.com/orgs/vanillabp/projects/4, where the issues belong
   project: 4
   # what an issue suggests as the key of a new setting
