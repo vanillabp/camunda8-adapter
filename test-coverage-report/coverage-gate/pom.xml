@@ -31,16 +31,16 @@
   <dependencyManagement>
     <dependencies>
       <dependency>
-        <!-- Spring Boot manages 6.0.3, Quarkus 6.1.3 -->
+        <!-- both manage 6.1.3 -->
         <groupId>org.junit.jupiter</groupId>
         <artifactId>junit-jupiter</artifactId>
-        <version>6.0.3</version>
+        <version>6.1.3</version>
       </dependency>
       <dependency>
-        <!-- Spring Boot manages 6.0.3, Quarkus 6.1.3 -->
+        <!-- both manage 6.1.3 -->
         <groupId>org.junit.jupiter</groupId>
         <artifactId>junit-jupiter-api</artifactId>
-        <version>6.0.3</version>
+        <version>6.1.3</version>
       </dependency>
       <dependency>
         <!-- Spring Boot manages 1.18.48, Quarkus none. Quarkus does not manage Lombok, so the
