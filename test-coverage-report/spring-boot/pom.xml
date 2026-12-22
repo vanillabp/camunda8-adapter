@@ -13,6 +13,23 @@
   <name>VanillaBP Camunda 8 adapter - Test coverage report - Spring Boot</name>
   <description>Aggregated test coverage of the Camunda 8 adapter's platform-neutral core and its Spring Boot integration.</description>
 
+  <!-- The report resolves the classes of the modules it aggregates like any dependency. Without
+       the BOM of the platform, Maven takes each library at the version which the nearest POM in
+       the tree names, and that can be another version than the tests ran with. With the BOM,
+       the report sees the same versions as the Spring Boot modules. 'spring-boot.version' is
+       the one of the root POM, like for spring-boot-parent/pom.xml and core/pom.xml. -->
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-dependencies</artifactId>
+        <version>${spring-boot.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
   <dependencies>
     <dependency>
       <groupId>io.vanillabp</groupId>

@@ -109,11 +109,12 @@
     <coverage.rule>90</coverage.rule>
     <spi-for-java.version>2.0.0</spi-for-java.version>
     <!-- The Spring Boot BOM which spring-boot-parent/pom.xml imports for the Spring Boot
-         modules, and which core/pom.xml imports behind its own pins. It stands here, and not
-         in spring-boot-parent/pom.xml, because both POMs use it and core does not inherit from
-         that parent. One value means the tests of core always run with the Spring Boot the
+         modules, which core/pom.xml imports behind its own pins, and which
+         test-coverage-report/spring-boot/pom.xml imports for its report. It stands here, and
+         not in spring-boot-parent/pom.xml, because these POMs use it and neither core nor the
+         report inherits from that parent. One value means the tests of core always run with the Spring Boot the
          Spring Boot modules use. See decision 112 in the repository's DECISIONS.md. -->
-    <spring-boot.version>4.1.3</spring-boot.version>
+    <spring-boot.version>4.2.1</spring-boot.version>
     <adapter-platform.version>2.0.2-SNAPSHOT</adapter-platform.version>
     <!-- The version of every artifact, resolved into the published POMs by the
          flatten plugin. It names the line, because every line publishes a snapshot of its

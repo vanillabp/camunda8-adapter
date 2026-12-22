@@ -730,7 +730,7 @@ mvn dependency:tree -Dverbose -Dincludes=org.apache.httpcomponents.client5,org.a
 ```
 
 Version 1 of the adapter warned about the same thing in its README. This repository builds against
-Spring Boot 4.1, so its own tests never meet the failure. `Camunda8HttpClientRuntimeTest` hands the
+Spring Boot 4.2, so its own tests never meet the failure. `Camunda8HttpClientRuntimeTest` hands the
 check the error which the 8.9 client throws.
 
 ### Quarkus
