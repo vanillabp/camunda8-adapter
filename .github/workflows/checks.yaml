@@ -47,6 +47,16 @@ jobs:
       - name: Every citation of a decision points at something which exists
         uses: vanillabp/maven-release-parent/.github/actions/check-decision-citations@main
 
+  # A long README without a table of contents makes its reader scroll to find out what it holds.
+  # The check fails a README.md with four or more level-2 headings and no table of contents at its
+  # top. Like the checks above it needs a checkout and nothing else.
+  readme-toc-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Every long README starts with a table of contents
+        uses: vanillabp/maven-release-parent/.github/actions/check-readme-toc@main
+
   # The issue of a red night quotes the log of the job which broke, and the Business Cockpit
   # repositories call the same script for theirs. Nothing else runs it before a night goes
   # red, so a broken excerpt would only show as an empty issue. The self test holds it

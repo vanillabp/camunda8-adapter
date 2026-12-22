@@ -15,6 +15,39 @@ Developers who want to **use** this adapter should refer to the
 on are documented in the [VanillaBP Wiki](https://github.com/vanillabp/adapter-platform-integration/wiki). This
 `README.md` is aimed at contributors.
 
+1. [Status](#status)<br>
+   What the adapter delivers today, and where to read what it cannot deliver.
+2. [Documentation and supported platforms](#documentation-and-supported-platforms)<br>
+   The two platforms, their coverage, and the weekly load run.
+3. [Release lines](#release-lines)<br>
+   Why the adapter is published once per Camunda minor, and how the lines are built and tested.
+4. [Dependencies](#dependencies)<br>
+   What an application adds per platform, and the libraries of the client it has to watch.
+5. [Configuration](#configuration)<br>
+   The keys of an adapter instance, and what the adapter does at the cluster.
+6. [Outbound operations: one handler per operation](#outbound-operations-one-handler-per-operation)<br>
+   How everything the adapter sends to the cluster is one handler per operation.
+7. [Decision log](#decision-log)<br>
+   The decisions the code relies on, and how the code cites them.
+8. [Known deviations](#known-deviations)<br>
+   What the adapter does not deliver on Camunda 8, and why.
+9. [What an operator gets to see](#what-an-operator-gets-to-see)<br>
+   The meters and log entries the adapter adds to those of the platform.
+10. [What this adapter says about a value type](#what-this-adapter-says-about-a-value-type)<br>
+    Which Java types arrive back from a Camunda 8 variable as what they were.
+11. [Camunda 8 client](#camunda-8-client)<br>
+    Why the adapter uses the plain Java client and not Camunda's Spring SDK.
+12. [Native images](#native-images)<br>
+    How the Quarkus extension builds into a native image.
+13. [Building](#building)<br>
+    What to install first, and the command which builds the repository.
+14. [Test coverage](#test-coverage)<br>
+    The report per platform, and the gate which breaks the build.
+15. [Noteworthy & Contributors](#noteworthy--contributors)<br>
+    Who built VanillaBP, and why.
+16. [License](#license)<br>
+    The license, Apache 2.0.
+
 ## Status
 
 **Feature-complete against the VanillaBP 2 adapter SPI.** The adapter connects to a

@@ -77,7 +77,7 @@ EOF
   # turn into a report. The throwaway project has no .mvn/maven.config, so the call names the
   # resolver's handling of 429 itself, the same values the build of this repository uses.
   ( cd "$project" && mvn --batch-mode --no-transfer-progress -q \
-      -Daether.connector.http.retryHandler.count=2 \
+      -Daether.connector.http.retryHandler.count=4 \
       -Daether.connector.http.retryHandler.interval=15000 \
       -Daether.connector.http.retryHandler.intervalMax=2100000 \
       -Daether.connector.http.retryHandler.serviceUnavailable=429,503 \
