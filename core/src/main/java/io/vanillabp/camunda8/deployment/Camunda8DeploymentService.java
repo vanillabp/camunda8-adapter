@@ -29,6 +29,7 @@ import io.camunda.client.api.worker.JobWorker;
 import io.camunda.client.api.worker.JobWorkerBuilderStep1;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
+import io.camunda.zeebe.model.bpmn.instance.BaseElement;
 import io.camunda.zeebe.model.bpmn.instance.Process;
 import io.vanillabp.camunda8.Camunda8Adapter;
 import io.vanillabp.camunda8.Camunda8ProcessingContext;
@@ -1489,15 +1490,21 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     // the validation of the core below knows nothing about element templates. A sentence
     // about Camunda 8 in its message would be wrong for every other BPMS. So the adapter
     // says the missing half first, and the developer reads the guidance above the failure
-    if (!connectorsAreAllowed) {
-      guideTowardsAllowingConnectors(workflowModuleId, bpmnProcessId, scopedBpmnProcessId, model);
-    }
     // the same for a message event nobody serves. VanillaBP 2.0 passed it over, so an
-    // application whose own worker serves it started until now
-    explainWhyAMessageEventNeedsAMethodNow(
+    // application started until now if a connector or a worker of its own served it. Each of
+    // the two has a way out of its own, so each event is named in one of the messages only
+    final var messageEventsNobodyServes = messageEventsNobodyServes(
         workflowModuleId,
         bpmnProcessId,
         Camunda8TaskWiring.messageEventsAmong(model, tasks));
+    final var fromAnElementTemplate = messageEventsNobodyServes
+        .stream()
+        .collect(Collectors.partitioningBy(event -> isBuiltFromAnElementTemplate(model, event.activityId())));
+    if (!connectorsAreAllowed) {
+      guideTowardsAllowingConnectors(
+          workflowModuleId, bpmnProcessId, scopedBpmnProcessId, model, fromAnElementTemplate.get(true));
+    }
+    explainWhyAMessageEventNeedsAMethodNow(workflowModuleId, bpmnProcessId, fromAnElementTemplate.get(false));
     // nothing here serves an ad-hoc subprocess with a job of its own. If the application says
     // that something else serves it, it is a task like any other for the core. The core then
     // refuses a method next to that setting. The others are refused further down
@@ -1605,13 +1612,14 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     // first. So a worker here would take jobs from the worker which is meant to do them, and
     // fail them, because no method serves them
     tasks
-        .stream()
-        .filter(task -> !isLeftToSomethingElse(
+        .forEach(task -> (isLeftToSomethingElse(
             workflowModuleId,
             bpmnProcessId,
             new BpmnTaskSpec(
-                task.activityId(), plainTaskDefinition(workflowModuleId, bpmnProcessId, task.taskDefinition()))))
-        .forEach(context.getTasksToWire()::add);
+                task.activityId(), plainTaskDefinition(workflowModuleId, bpmnProcessId, task.taskDefinition())))
+                    ? context.getTasksLeftToSomethingElse()
+                    : context.getTasksToWire())
+            .add(task));
     context.getUserTasksToWire().addAll(userTasks);
 
     // the messages which start this process. So the core can refuse a message, passed to
@@ -1917,9 +1925,9 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
    * serves, per executable process, and remembers the key which allowed them.
    * <p>
    * It is asked while the file is prepared, not while a process of it is wired. The rule
-   * reaches further than the wiring. An ad-hoc subprocess with an agent connector, a
-   * message throw event and an end event all name a job type. None of them is a task this
-   * adapter collects. And {@code use-prefix} would otherwise rename all of them.
+   * reaches further than the wiring. An ad-hoc subprocess with an agent connector names a
+   * job type, and it is no task this adapter collects. {@code use-prefix} would otherwise
+   * rename that job type.
    *
    * @param workflowModuleId The workflow module
    * @param model The model as it was read, with the plain process ids still in it
@@ -1955,17 +1963,23 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
    * the documentation led from there to {@code allow-connectors}. The wiring validation of
    * the core runs directly after this guidance and still ends the boot. That is correct. An
    * element which nothing serves is a defect, until somebody says otherwise.
+   * <p>
+   * A message event with a connector gets one more sentence. VanillaBP 2.0 did not read
+   * these events, so such an application started without the property.
    *
    * @param workflowModuleId The workflow module
    * @param bpmnProcessId The PLAIN BPMN process id, which is what a property key names
    * @param scopedBpmnProcessId The process id as it stands in the model
    * @param model The model
+   * @param messageEventsNobodyServes The message events built from an element template which
+   *          end this start
    */
   private void guideTowardsAllowingConnectors(
       final String workflowModuleId,
       final String bpmnProcessId,
       final String scopedBpmnProcessId,
-      final BpmnModelInstance model) {
+      final BpmnModelInstance model,
+      final List<BpmnTaskSpec> messageEventsNobodyServes) {
 
     final var elements = Camunda8Connectors
         .elementsServedByAnotherRuntime(model, scopedBpmnProcessId);
@@ -1979,8 +1993,9 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
             any other task, so the wiring validation asks for a @WorkflowTask method per job type and \
             ends the boot where none exists. A Camunda connector is the usual reason for such an \
             element: its job type belongs to the connector runtime, which serves the job instead of \
-            this application. Say so and VanillaBP leaves those elements alone, at one of three \
-            levels, the most specific configured one winning:
+            this application. {}Say so and VanillaBP leaves those elements alone, at one of three \
+            levels, the most specific configured one winning. For a connector this is the right \
+            setting, not 'implemented-externally':
             {}
             What it means: {}""",
         adapterId,
@@ -1991,32 +2006,30 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
             .stream()
             .map(Camunda8Connectors.ElementServedByAnotherRuntime::describe)
             .collect(Collectors.joining("; ")),
+        messageEventsNobodyServes.isEmpty()
+            ? ""
+            : "VanillaBP 2.0 did not read message throw and message end events, so this model started there although it has %s. "
+                .formatted(named(messageEventsNobodyServes.stream().map(BpmnTaskSpec::activityId).toList())),
         Camunda8Connectors.levelsOf(adapterId, workflowModuleId, bpmnProcessId),
         Camunda8Connectors.WHAT_IT_COSTS);
 
   }
 
   /**
-   * Says which message throw events and message end events of a process have neither a
+   * The message throw events and message end events which have neither a
    * <code>&#64;WorkflowTask</code> method nor a line which says that something else serves them.
-   * The validation of the core ends the boot over them right after this.
-   * <p>
-   * VanillaBP 2.0 did not read these events and said nothing. So an application may have run
-   * with such a model, while a worker of its own served the event. Its boot ends after an
-   * update although nobody changed the model. The message of the core names the element, but
-   * it speaks for every BPMS and cannot say why the element was no task before. So the adapter
-   * says it here, together with the line to copy.
    *
    * @param workflowModuleId The workflow module
    * @param bpmnProcessId The plain BPMN process id
    * @param messageEvents The message events this deployment reads as tasks
+   * @return Those of them nobody serves, with their plain task definitions
    */
-  private void explainWhyAMessageEventNeedsAMethodNow(
+  private List<BpmnTaskSpec> messageEventsNobodyServes(
       final String workflowModuleId,
       final String bpmnProcessId,
       final List<Camunda8TaskWiring.Camunda8TaskToWire> messageEvents) {
 
-    final var servedByNothing = messageEvents
+    return messageEvents
         .stream()
         .map(event -> new BpmnTaskSpec(
             event.activityId(), plainTaskDefinition(workflowModuleId, bpmnProcessId, event.taskDefinition())))
@@ -2024,6 +2037,40 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
         .filter(event -> !workflowTaskWiring
             .isImplementedExternally(adapterId, workflowModuleId, bpmnProcessId, event))
         .toList();
+
+  }
+
+  private static boolean isBuiltFromAnElementTemplate(
+      final BpmnModelInstance model,
+      final String elementId) {
+
+    return (model.getModelElementById(elementId) instanceof BaseElement element) && (Camunda8Connectors
+        .elementTemplateOf(element) != null);
+
+  }
+
+  /**
+   * Says why a message throw event or a message end event nobody serves needs a method now.
+   * The validation of the core ends the boot over such an event right after this.
+   * <p>
+   * VanillaBP 2.0 did not read these events and said nothing. So an application may have run
+   * with such a model, while a worker of its own served the event. Its boot ends after an
+   * update although nobody changed the model. The message of the core names the element, but
+   * it speaks for every BPMS and cannot say why the element was no task before. So the adapter
+   * says it here, together with the line to copy.
+   * <p>
+   * An event built from an element template is not among them. A connector serves it, and
+   * {@link #guideTowardsAllowingConnectors} names the setting for that.
+   *
+   * @param workflowModuleId The workflow module
+   * @param bpmnProcessId The plain BPMN process id
+   * @param servedByNothing The message events nobody serves
+   */
+  private void explainWhyAMessageEventNeedsAMethodNow(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final List<BpmnTaskSpec> servedByNothing) {
+
     if (servedByNothing.isEmpty()) {
       return;
     }
@@ -4690,6 +4737,10 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
           workflowModuleId);
     });
 
+    // every element a worker of this module serves by its job type is known by now
+    warnAboutJobsAWorkerTakesFromSomethingElse(
+        workflowModuleId, servedByJobType, bpmsProcessingContext.getTasksLeftToSomethingElse());
+
     // start events which the cluster fires on its own: one worker per start event,
     // because its job type carries the process and the element
     bpmsProcessingContext
@@ -4823,6 +4874,60 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
         drain,
         jobTypesAWorkerIsAlreadyOpenFor(servedByJobType.keySet(), bpmsProcessingContext),
         openTaskProbe);
+
+  }
+
+  /**
+   * Warns about a task which the application left to something else, while a worker of this
+   * module takes its jobs all the same.
+   * <p>
+   * A worker subscribes to a job type, not to an element. So a worker opened for one element
+   * also gets the jobs of every other element with that job type. If a method names the first
+   * element by its id only, no method serves the second one, and its job is failed. The
+   * validation of the core cannot see this, because each element on its own is fine.
+   * <p>
+   * Only this module is compared. A worker of another workflow module or of another application
+   * can take such a job as well, and nothing here knows about it.
+   *
+   * @param workflowModuleId The workflow module about to process workflows
+   * @param servedByJobType The elements served here, by the job type the cluster knows
+   * @param leftToSomethingElse The tasks marked as served by something else
+   */
+  private void warnAboutJobsAWorkerTakesFromSomethingElse(
+      final String workflowModuleId,
+      final Map<String, List<ServedElement>> servedByJobType,
+      final List<Camunda8TaskWiring.Camunda8TaskToWire> leftToSomethingElse) {
+
+    final var shared = leftToSomethingElse
+        .stream()
+        .filter(task -> servedByJobType.containsKey(task.taskDefinition()))
+        .map(task -> "'%s' of BPMN process '%s' shares job type '%s' with %s"
+            .formatted(
+                task.activityId(),
+                plainProcessId(workflowModuleId, task.bpmnProcessId()),
+                task.taskDefinition(),
+                servedByJobType
+                    .get(task.taskDefinition())
+                    .stream()
+                    .map(served -> "'%s' of BPMN process '%s'"
+                        .formatted(served.elementId(), plainProcessId(workflowModuleId, served.scopedBpmnProcessId())))
+                    .distinct()
+                    .collect(Collectors.joining(", "))))
+        .collect(Collectors.joining("\n  "));
+    if (shared.isEmpty()) {
+      return;
+    }
+    log.warn(
+        """
+            Camunda8[{}]: workflow module '{}' has tasks marked as 'implemented-externally' whose job \
+            type is also the job type of an element this application serves:
+              {}
+            A worker asks for a job type, not for an element. So the worker of this application takes \
+            jobs of the marked task as well, finds no method for them and fails them. Give the marked \
+            task a job type of its own in the model, and let the worker which serves it ask for that one.""",
+        adapterId,
+        workflowModuleId,
+        shared);
 
   }
 

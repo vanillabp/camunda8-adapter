@@ -1874,8 +1874,14 @@ another adapter are not reported).
 **A task marked `implemented-externally` gets no worker.** The cluster hands a job to whoever asks
 first. A worker here would take jobs away from the worker which is meant to do them, and fail them
 with an incident, because no method serves them. So `wireBpmn` leaves such a task out of the tasks to
-wire. A line above the task counts only where the task has no method.
-`Camunda8TaskServedElsewhereGetsNoWorkerTest` holds this.
+wire. A line above the task counts only where the task has no method. The count of open jobs without a
+delivery record follows the same rule.
+
+**A worker asks for a job type, not for an element.** If a marked task shares its job type with a task
+which a method names by its element id only, the worker of that task takes the jobs of the marked one as
+well, and fails them. The start warns about this and names both elements and the job type. It compares the
+elements of one workflow module. It cannot see a worker of another module, of another application or of a
+declared process id without a model. `Camunda8TaskServedElsewhereGetsNoWorkerTest` holds all of this.
 
 Execution model per delivered job (at-least-once ordering):
 
@@ -2463,7 +2469,15 @@ over. An application which serves such an event with a worker of its own started
 start now. So the adapter writes a WARN in front of the message of the core. It says why the model was
 fine before, and it holds the line `implemented-externally=true` for each event.
 
-`Camunda8MessageEventTasksTest` holds what is read out of a model. `Camunda8MessageEventTasksIT` runs
+A connector at such an event is the second group. 2.0 did not look at the event, so an application
+needed no `allow-connectors` for it. Now the event is a task, and the start ends without that key. For a
+connector `allow-connectors` is the right setting. Under `use-prefix`, a line `implemented-externally`
+would leave the job type prefixed, and the connector runtime does not ask for a prefixed name. So the WARN
+about `allow-connectors` names these events and says that 2.0 did not read them, and the other WARN
+leaves them out.
+
+`Camunda8MessageEventTasksTest` holds what is read out of a model, and
+`Camunda8MessageEventsNobodyServesTest` that each event is sent to its own way out. `Camunda8MessageEventTasksIT` runs
 the methods against a cluster, `Camunda8MessageEventsServedElsewhereIT` holds the refusal, the line
 and a held version, and `Camunda8ThrowingEventsWithoutAJobCanaryIT` holds that the other events have
 no job. `Camunda8WorkflowLifecycleTest` runs both events on Quarkus.

@@ -23,6 +23,11 @@ An application of 2.0 may run today with such an event, while a worker outside V
 2.0 said nothing about the event, so nobody wrote a line about it. After an update to 2.1 this
 application does not start until somebody adds one line per event.
 
+**A connector at a message event is the second group with this price.** 2.0 did not look at the event,
+so nobody needed `allow-connectors` for it. After the update the start ends until the key is set. For a
+connector, `allow-connectors` is the right setting and `implemented-externally` is not: under
+`use-prefix` only `allow-connectors` keeps the job type the connector runtime asks for (decision 23).
+
 We weighed three rules:
 
 - *Warn and start.* The application above keeps running. But an application whose developer forgot the
@@ -41,12 +46,18 @@ for two of them.
 To keep the price low, the adapter writes a WARN directly before the core ends the start. It names
 each event, says that 2.0 did not read it, and holds the line to copy. The message of the core names
 the event and the line as well. But the core speaks for every BPMS, so it cannot say why the model
-was fine before.
+was fine before. An event built from an element template is left out of this WARN. The WARN about
+`allow-connectors` names it instead, so each event is sent to one way out only.
 
 **The way out has to work.** A task marked `implemented-externally` used to get a worker of this
 adapter all the same. That worker took jobs from the other one and failed them with an incident,
 because no method serves them. This was so for every service-like task, and nobody had tested it. Now
 a marked task without a method gets no worker.
+
+One case is left. A worker asks for a job type, not for an element. If a marked task shares its job
+type with a task which a method names by its element id only, that worker takes both. The model is the
+only place to repair it, with a job type of its own for the marked task. We warn and do not refuse. A
+service task could always be modelled like that, and such an application starts today.
 
 **What follows for decision 59:** a job type written as an expression is refused at a message event as
 well.
@@ -56,11 +67,13 @@ Places which rely on this entry:
 - `core/src/main/java/io/vanillabp/camunda8/wiring/Camunda8TaskWiring.java`, `tasksOf` and
   `jobTypesWrittenAsAnExpressionOf`
 - `core/src/main/java/io/vanillabp/camunda8/deployment/Camunda8DeploymentService.java`,
-  `explainWhyAMessageEventNeedsAMethodNow` and `isLeftToSomethingElse`
+  `explainWhyAMessageEventNeedsAMethodNow`, `guideTowardsAllowingConnectors`,
+  `isLeftToSomethingElse` and `warnAboutJobsAWorkerTakesFromSomethingElse`
 - `README.md`, the section "Message throw events and message end events"
 - `UPGRADE.md`, "A method at a message throw or message end event needs 2.1"
 - the wiki pages `Configuration` and `Deviations`
 - tests: `Camunda8MessageEventTasksTest`, `Camunda8TaskServedElsewhereGetsNoWorkerTest`,
-  `Camunda8MessageEventTasksIT`, `Camunda8MessageEventsServedElsewhereIT`, `Camunda8ThrowingEventsWithoutAJobCanaryIT` and
+  `Camunda8MessageEventsNobodyServesTest`, `Camunda8MessageEventTasksIT`,
+  `Camunda8MessageEventsServedElsewhereIT`, `Camunda8ThrowingEventsWithoutAJobCanaryIT` and
   `Camunda8WorkflowLifecycleTest`
 

@@ -884,6 +884,11 @@ vanillabp.workflow-modules.<module>.workflows.<process>.tasks.<event-id>.impleme
 
 The message at the start names each event and holds this line, ready to copy.
 
+If a connector serves the event, use `allow-connectors` instead, see
+[`allow-connectors` moved under the adapter](#allow-connectors-moved-under-the-adapter). 2.0 did not
+need that key for a connector at a message event, because it did not look at the event. 2.1 does not
+start without it. The message at the start names these events and the key.
+
 ### A job type your model writes as an expression ends the boot
 
 The start tells you this.
