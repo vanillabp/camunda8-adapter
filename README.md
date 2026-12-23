@@ -1871,6 +1871,12 @@ module ends the boot. The core runs that check once every adapter of the module 
 deploying (story 158; following the migration policy, classes whose processes are served by
 another adapter are not reported).
 
+**A task marked `implemented-externally` gets no worker.** The cluster hands a job to whoever asks
+first. A worker here would take jobs away from the worker which is meant to do them, and fail them
+with an incident, because no method serves them. So `wireBpmn` leaves such a task out of the tasks to
+wire. A line above the task counts only where the task has no method.
+`Camunda8TaskServedElsewhereGetsNoWorkerTest` holds this.
+
 Execution model per delivered job (at-least-once ordering):
 
 1. open a NEW local transaction, load the aggregate by the ID variable

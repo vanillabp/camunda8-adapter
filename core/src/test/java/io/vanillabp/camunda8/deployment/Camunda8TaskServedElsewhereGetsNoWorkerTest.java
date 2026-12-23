@@ -1,0 +1,150 @@
+package io.vanillabp.camunda8.deployment;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.Set;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+
+import io.camunda.zeebe.model.bpmn.Bpmn;
+import io.vanillabp.camunda8.TestCollaborators;
+import io.vanillabp.camunda8.TestScoping;
+import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
+import io.vanillabp.camunda8.client.Camunda8ClientFactory;
+import io.vanillabp.camunda8.wiring.Camunda8JobTimeoutResolver;
+import io.vanillabp.camunda8.wiring.Camunda8TaskWiring;
+import io.vanillabp.integration.adapter.spi.NameClashAvoidance;
+import io.vanillabp.integration.adapter.spi.workflowtask.BpmnTaskSpec;
+import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+
+/**
+ * For which tasks of a model this adapter opens a worker, where the configuration says
+ * {@code implemented-externally}. The cluster hands a job to whoever asks first. So a worker
+ * for a task which something else serves would take its jobs away and fail them.
+ */
+@ExtendWith(SuppressOutputExtension.class)
+public class Camunda8TaskServedElsewhereGetsNoWorkerTest {
+
+  private static final String MODULE = "loan-approval";
+
+  private static final String PROCESS = "LoanApproval";
+
+  private static final String FILE = "loan-approval.bpmn";
+
+  private static final String A_SERVICE_TASK_AND_A_MESSAGE_EVENT = """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="D" targetNamespace="http://bpmn.io/schema/bpmn">
+        <bpmn:process id="LoanApproval" isExecutable="true">
+          <bpmn:serviceTask id="Activity_Check">
+            <bpmn:extensionElements><zeebe:taskDefinition type="check" /></bpmn:extensionElements>
+          </bpmn:serviceTask>
+          <bpmn:endEvent id="Event_Confirm">
+            <bpmn:extensionElements><zeebe:taskDefinition type="confirm" /></bpmn:extensionElements>
+            <bpmn:messageEventDefinition id="Confirm_Definition" />
+          </bpmn:endEvent>
+        </bpmn:process>
+      </bpmn:definitions>
+      """;
+
+  /**
+   * An application with methods for some names and a line for some elements.
+   */
+  private static class Application extends Camunda8DeploymentServiceTest.NoOpInvoker {
+
+    private final Set<String> namesWithAMethod;
+
+    private final Set<String> markedElements;
+
+    Application(
+        final Set<String> namesWithAMethod,
+        final Set<String> markedElements) {
+
+      this.namesWithAMethod = namesWithAMethod;
+      this.markedElements = markedElements;
+
+    }
+
+    @Override
+    public boolean workflowTaskHandlerExists(
+        final String workflowModuleId,
+        final String bpmnProcessId,
+        final String taskDefinitionOrActivityId) {
+
+      return namesWithAMethod.contains(taskDefinitionOrActivityId);
+
+    }
+
+    @Override
+    public boolean isImplementedExternally(
+        final String adapterId,
+        final String workflowModuleId,
+        final String bpmnProcessId,
+        final BpmnTaskSpec task) {
+
+      return markedElements.contains(task.activityId());
+
+    }
+
+  }
+
+  @Test
+  @DisplayName("A marked service task and a marked message event get no worker")
+  public void aMarkedTaskGetsNoWorker() {
+
+    assertEquals(
+        List.of("Activity_Check"),
+        elementsWithAWorker(new Application(Set.of("check"), Set.of("Event_Confirm"))));
+    assertEquals(
+        List.of("Event_Confirm"),
+        elementsWithAWorker(new Application(Set.of("confirm"), Set.of("Activity_Check"))));
+
+  }
+
+  @Test
+  @DisplayName("A line for the whole workflow takes no worker away from a task with a method")
+  public void aLineAboveTheTaskLeavesAServedTaskItsWorker() {
+
+    assertEquals(
+        List.of("Activity_Check"),
+        elementsWithAWorker(new Application(Set.of("check"), Set.of("Activity_Check", "Event_Confirm"))));
+    assertEquals(
+        List.of("Event_Confirm"),
+        elementsWithAWorker(new Application(Set.of("Event_Confirm"), Set.of("Activity_Check", "Event_Confirm"))),
+        "and a method may name the task by its element id");
+
+  }
+
+  private static List<String> elementsWithAWorker(
+      final Application application) {
+
+    final var configuration = new Camunda8AdapterConfiguration();
+    configuration.setRestAddress("http://localhost:65535");
+    final var scoping = TestScoping.of(NameClashAvoidance.USE_PREFIX);
+    final var service = DeploymentServiceUnderTest.of(
+        "c8", new Camunda8ClientFactory("c8", configuration), TestCollaborators.of(application, scoping),
+        (
+            workflowModuleId,
+            bpmnProcessId,
+            taskDefinition) -> Camunda8JobTimeoutResolver.DEFAULT_JOB_TIMEOUT,
+        Duration.ofHours(1),
+        adapterId -> configuration, scoping);
+    final var model = Bpmn
+        .readModelFromStream(
+            new ByteArrayInputStream(A_SERVICE_TASK_AND_A_MESSAGE_EVENT.getBytes(StandardCharsets.UTF_8)));
+    final var context = service.prepareBpmn(MODULE, null, FILE, PROCESS, model);
+    service.wireBpmn(MODULE, FILE, PROCESS, model, context);
+    return context
+        .getTasksToWire()
+        .stream()
+        .map(Camunda8TaskWiring.Camunda8TaskToWire::activityId)
+        .toList();
+
+  }
+
+}

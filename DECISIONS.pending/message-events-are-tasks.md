@@ -43,6 +43,11 @@ each event, says that 2.0 did not read it, and holds the line to copy. The messa
 the event and the line as well. But the core speaks for every BPMS, so it cannot say why the model
 was fine before.
 
+**The way out has to work.** A task marked `implemented-externally` used to get a worker of this
+adapter all the same. That worker took jobs from the other one and failed them with an incident,
+because no method serves them. This was so for every service-like task, and nobody had tested it. Now
+a marked task without a method gets no worker.
+
 **What follows for decision 59:** a job type written as an expression is refused at a message event as
 well.
 
@@ -51,11 +56,11 @@ Places which rely on this entry:
 - `core/src/main/java/io/vanillabp/camunda8/wiring/Camunda8TaskWiring.java`, `tasksOf` and
   `jobTypesWrittenAsAnExpressionOf`
 - `core/src/main/java/io/vanillabp/camunda8/deployment/Camunda8DeploymentService.java`,
-  `explainWhyAMessageEventNeedsAMethodNow`
+  `explainWhyAMessageEventNeedsAMethodNow` and `isLeftToSomethingElse`
 - `README.md`, the section "Message throw events and message end events"
 - `UPGRADE.md`, "A method at a message throw or message end event needs 2.1"
 - the wiki pages `Configuration` and `Deviations`
-- tests: `Camunda8MessageEventTasksTest`, `Camunda8MessageEventTasksIT`,
-  `Camunda8MessageEventsServedElsewhereIT`, `Camunda8ThrowingEventsWithoutAJobCanaryIT` and
+- tests: `Camunda8MessageEventTasksTest`, `Camunda8TaskServedElsewhereGetsNoWorkerTest`,
+  `Camunda8MessageEventTasksIT`, `Camunda8MessageEventsServedElsewhereIT`, `Camunda8ThrowingEventsWithoutAJobCanaryIT` and
   `Camunda8WorkflowLifecycleTest`
 

@@ -1601,7 +1601,17 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     // the same question about the iterations of the processes which call this one is asked
     // once the call graph of the whole module is linked. It needs these specs then
     context.recordTaskSpecs(bpmnProcessId, specs);
-    context.getTasksToWire().addAll(tasks);
+    // a task which something else serves gets no worker. The cluster hands a job to whoever asks
+    // first. So a worker here would take jobs from the worker which is meant to do them, and
+    // fail them, because no method serves them
+    tasks
+        .stream()
+        .filter(task -> !isLeftToSomethingElse(
+            workflowModuleId,
+            bpmnProcessId,
+            new BpmnTaskSpec(
+                task.activityId(), plainTaskDefinition(workflowModuleId, bpmnProcessId, task.taskDefinition()))))
+        .forEach(context.getTasksToWire()::add);
     context.getUserTasksToWire().addAll(userTasks);
 
     // the messages which start this process. So the core can refuse a message, passed to
@@ -1711,6 +1721,27 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
         bpmnProcessId,
         filename,
         workflowModuleId);
+
+  }
+
+  /**
+   * Whether the application says that something else serves this task. A line above the task may
+   * cover a whole workflow. It counts only for the tasks without a method, so a task with a
+   * method is never left to something else.
+   *
+   * @param workflowModuleId The workflow module
+   * @param bpmnProcessId The plain BPMN process id
+   * @param task The task, with its plain task definition
+   * @return Whether this adapter leaves the jobs of the task alone
+   */
+  private boolean isLeftToSomethingElse(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final BpmnTaskSpec task) {
+
+    return workflowTaskWiring
+        .isImplementedExternally(adapterId, workflowModuleId, bpmnProcessId, task) && !aMethodServes(workflowModuleId,
+            bpmnProcessId, task);
 
   }
 
