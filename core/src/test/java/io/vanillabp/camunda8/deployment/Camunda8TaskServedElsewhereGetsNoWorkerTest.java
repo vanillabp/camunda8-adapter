@@ -6,6 +6,7 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
@@ -117,6 +118,25 @@ public class Camunda8TaskServedElsewhereGetsNoWorkerTest {
         List.of("Event_Confirm"),
         elementsWithAWorker(new Application(Set.of("Event_Confirm"), Set.of("Activity_Check", "Event_Confirm"))),
         "and a method may name the task by its element id");
+
+  }
+
+  @Test
+  @DisplayName("The count of open jobs covers a task with a method, also below a line for the whole workflow")
+  public void theOpenJobsOfAServedTaskAreCounted() {
+
+    final var held = A_SERVICE_TASK_AND_A_MESSAGE_EVENT
+        .replace("id=\"LoanApproval\"", "id=\"loan-approval__LoanApproval\"")
+        .replace("type=\"", "type=\"loan-approval__LoanApproval__");
+
+    assertEquals(
+        Set.of("loan-approval__LoanApproval__check"),
+        AClusterHolding
+            .theseModels(
+                Map.of(1, held),
+                new Application(Set.of("check"), Set.of("Activity_Check", "Event_Confirm")))
+            .jobTypesTheAdapterDeliversFor(MODULE, PROCESS),
+        "the task with a method gets a worker, so its open jobs belong to the count");
 
   }
 

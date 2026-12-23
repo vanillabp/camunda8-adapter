@@ -4447,13 +4447,11 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
           .tasksOf(model, scopedBpmnProcessId, connectorsAreAllowed)
           .stream()
           .filter(task -> task.taskDefinition() != null)
-          .filter(task -> !workflowTaskWiring
-              .isImplementedExternally(
-                  adapterId,
-                  workflowModuleId,
-                  bpmnProcessId,
-                  new BpmnTaskSpec(
-                      task.activityId(), plainTaskDefinition(workflowModuleId, bpmnProcessId, task.taskDefinition()))))
+          .filter(task -> !isLeftToSomethingElse(
+              workflowModuleId,
+              bpmnProcessId,
+              new BpmnTaskSpec(
+                  task.activityId(), plainTaskDefinition(workflowModuleId, bpmnProcessId, task.taskDefinition()))))
           .forEach(task -> jobTypes.add(task.taskDefinition()));
       jobTypes.addAll(Camunda8TaskWiring.userTaskListenerJobTypesOfHeldModel(model, scopedBpmnProcessId));
       if (listenersAreAllowed) {
