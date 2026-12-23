@@ -153,9 +153,9 @@ public final class Camunda8Connectors {
    * startup report names them one by one.
    * <p>
    * The search walks through the task definitions of the model, not through a list of
-   * element types. So it reaches an ad-hoc subprocess, a message throw event and an end
-   * event as well. The wiring collects none of those elements. Under name-clash avoidance
-   * {@code use-prefix}, their job type would otherwise be rewritten.
+   * element types. So it reaches an ad-hoc subprocess as well, which the wiring does not
+   * collect. Under name-clash avoidance {@code use-prefix}, its job type would otherwise be
+   * rewritten.
    *
    * @param model The BPMN model
    * @param bpmnProcessId The process id as it stands in the model at this point

@@ -41,20 +41,21 @@ import jakarta.inject.Inject;
         @BpmnProcess(bpmnProcessId = "FailProcess"), @BpmnProcess(bpmnProcessId = "RetryProcess"), @BpmnProcess(
             bpmnProcessId = "ModelledBackoffProcess"), @BpmnProcess(
                 bpmnProcessId = "AsyncProcess"), @BpmnProcess(bpmnProcessId = "AsyncCancelProcess"), @BpmnProcess(
-                    bpmnProcessId = "UserTaskProcess"), @BpmnProcess(
-                        bpmnProcessId = "SilentUserTaskProcess"), @BpmnProcess(
-                            bpmnProcessId = "MessageProcess"), @BpmnProcess(
-                                bpmnProcessId = "SyncProcess"), @BpmnProcess(
-                                    bpmnProcessId = "FetchProcess"), @BpmnProcess(
-                                        bpmnProcessId = "MultiInstanceProcess"), @BpmnProcess(
-                                            bpmnProcessId = "SignalCatchProcess"), @BpmnProcess(
-                                                bpmnProcessId = "VersionedProcess"), @BpmnProcess(
-                                                    bpmnProcessId = "ConnectorProcess"), @BpmnProcess(
-                                                        bpmnProcessId = "MiCallProcess"), @BpmnProcess(
-                                                            bpmnProcessId = "MiCalledProcess"), @BpmnProcess(
-                                                                bpmnProcessId = "MiGrandChildProcess"), @BpmnProcess(
-                                                                    bpmnProcessId = "MiFeelCallProcess"), @BpmnProcess(
-                                                                        bpmnProcessId = "MiFeelCalledProcess")
+                    bpmnProcessId = "MessageEventsProcess"), @BpmnProcess(
+                        bpmnProcessId = "UserTaskProcess"), @BpmnProcess(
+                            bpmnProcessId = "SilentUserTaskProcess"), @BpmnProcess(
+                                bpmnProcessId = "MessageProcess"), @BpmnProcess(
+                                    bpmnProcessId = "SyncProcess"), @BpmnProcess(
+                                        bpmnProcessId = "FetchProcess"), @BpmnProcess(
+                                            bpmnProcessId = "MultiInstanceProcess"), @BpmnProcess(
+                                                bpmnProcessId = "SignalCatchProcess"), @BpmnProcess(
+                                                    bpmnProcessId = "VersionedProcess"), @BpmnProcess(
+                                                        bpmnProcessId = "ConnectorProcess"), @BpmnProcess(
+                                                            bpmnProcessId = "MiCallProcess"), @BpmnProcess(
+                                                                bpmnProcessId = "MiCalledProcess"), @BpmnProcess(
+                                                                    bpmnProcessId = "MiGrandChildProcess"), @BpmnProcess(
+                                                                        bpmnProcessId = "MiFeelCallProcess"), @BpmnProcess(
+                                                                            bpmnProcessId = "MiFeelCalledProcess")
     })
 public class C8E2eWorkflowService {
 
@@ -345,6 +346,26 @@ public class C8E2eWorkflowService {
     countInvocation("awaitCancelTask", aggregate);
     aggregate.setTaskId(taskId);
     aggregate.appendResult("await-cancel");
+
+  }
+
+  /** Serves the message throw event of {@code MessageEventsProcess}. */
+  @WorkflowTask
+  public void askAtThrowEvent(
+      final C8E2eAggregate aggregate,
+      @TaskId final String taskId) {
+
+    aggregate.setTaskId(taskId);
+    aggregate.appendResult("asked-at-event");
+
+  }
+
+  /** Serves the message end event of {@code MessageEventsProcess}. */
+  @WorkflowTask
+  public void confirmAtEndEvent(
+      final C8E2eAggregate aggregate) {
+
+    aggregate.appendResult("confirmed-at-event");
 
   }
 

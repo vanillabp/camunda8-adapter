@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import io.camunda.client.CamundaClient;
 import io.camunda.client.CamundaClientConfiguration;
@@ -74,6 +75,7 @@ import io.vanillabp.integration.adapter.spi.workflowend.WorkflowEndedInvoker;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartInvoker;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartSpec;
 import io.vanillabp.integration.adapter.spi.workflowtask.BpmnTaskSpec;
+import io.vanillabp.integration.adapter.spi.workflowtask.ImplementedExternally;
 import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskInvoker;
 import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskWiring;
 import io.vanillabp.integration.spi.parts.VanillaBpParts;
@@ -1490,6 +1492,12 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     if (!connectorsAreAllowed) {
       guideTowardsAllowingConnectors(workflowModuleId, bpmnProcessId, scopedBpmnProcessId, model);
     }
+    // the same for a message event nobody serves. VanillaBP 2.0 passed it over, so an
+    // application whose own worker serves it started until now
+    explainWhyAMessageEventNeedsAMethodNow(
+        workflowModuleId,
+        bpmnProcessId,
+        Camunda8TaskWiring.messageEventsAmong(model, tasks));
     // nothing here serves an ad-hoc subprocess with a job of its own. If the application says
     // that something else serves it, it is a task like any other for the core. The core then
     // refuses a method next to that setting. The others are refused further down
@@ -1703,6 +1711,22 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
         bpmnProcessId,
         filename,
         workflowModuleId);
+
+  }
+
+  /**
+   * Whether a <code>&#64;WorkflowTask</code> method names this task, by its task definition or by
+   * its element id.
+   */
+  private boolean aMethodServes(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final BpmnTaskSpec task) {
+
+    return (workflowTaskInvoker != null) && Stream
+        .of(task.taskDefinition(), task.activityId())
+        .filter(Objects::nonNull)
+        .anyMatch(name -> workflowTaskInvoker.workflowTaskHandlerExists(workflowModuleId, bpmnProcessId, name));
 
   }
 
@@ -1938,6 +1962,61 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
             .collect(Collectors.joining("; ")),
         Camunda8Connectors.levelsOf(adapterId, workflowModuleId, bpmnProcessId),
         Camunda8Connectors.WHAT_IT_COSTS);
+
+  }
+
+  /**
+   * Says which message throw events and message end events of a process have neither a
+   * <code>&#64;WorkflowTask</code> method nor a line which says that something else serves them.
+   * The validation of the core ends the boot over them right after this.
+   * <p>
+   * VanillaBP 2.0 did not read these events and said nothing. So an application may have run
+   * with such a model, while a worker of its own served the event. Its boot ends after an
+   * update although nobody changed the model. The message of the core names the element, but
+   * it speaks for every BPMS and cannot say why the element was no task before. So the adapter
+   * says it here, together with the line to copy.
+   *
+   * @param workflowModuleId The workflow module
+   * @param bpmnProcessId The plain BPMN process id
+   * @param messageEvents The message events this deployment reads as tasks
+   */
+  private void explainWhyAMessageEventNeedsAMethodNow(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final List<Camunda8TaskWiring.Camunda8TaskToWire> messageEvents) {
+
+    final var servedByNothing = messageEvents
+        .stream()
+        .map(event -> new BpmnTaskSpec(
+            event.activityId(), plainTaskDefinition(workflowModuleId, bpmnProcessId, event.taskDefinition())))
+        .filter(event -> !aMethodServes(workflowModuleId, bpmnProcessId, event))
+        .filter(event -> !workflowTaskWiring
+            .isImplementedExternally(adapterId, workflowModuleId, bpmnProcessId, event))
+        .toList();
+    if (servedByNothing.isEmpty()) {
+      return;
+    }
+    log.warn(
+        """
+            Camunda8[{}]: BPMN process '{}' of workflow module '{}' has message throw or message end \
+            events which no @WorkflowTask method serves: {}. The cluster creates a job for such an \
+            event, as it does for a service task, and the workflow waits there until a worker \
+            completes it. VanillaBP 2.0 did not read these events. Now they need a method like any \
+            other task, so this start ends. If a worker outside VanillaBP serves the event, keep the \
+            model and add this to the configuration:
+            {}""",
+        adapterId,
+        bpmnProcessId,
+        workflowModuleId,
+        servedByNothing
+            .stream()
+            .map(event -> "'%s' (task definition '%s')".formatted(event.activityId(), event.taskDefinition()))
+            .collect(Collectors.joining(", ")),
+        servedByNothing
+            .stream()
+            .map(event -> ImplementedExternally
+                .propertyLine(workflowModuleId, bpmnProcessId, ImplementedExternally.nameToMark(event)))
+            .collect(Collectors.joining("\n")));
 
   }
 
@@ -4307,8 +4386,8 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
    * The picture of what the cluster holds is not asked. It keeps what it read, and a picture
    * read before the deployment would miss the version this boot deploys.
    * <p>
-   * The job types are those of the workers this adapter opens: the service-like tasks which
-   * nothing else serves, the lifecycle listeners of the Camunda user tasks, and the listeners
+   * The job types are those of the workers this adapter opens: the service-like tasks and
+   * message events which nothing else serves, the lifecycle listeners of the Camunda user tasks, and the listeners
    * somebody modelled where they are allowed. A user task without <code>zeebe:userTask</code>,
    * a connector and a user task with a job type of its own are not among them.
    *
