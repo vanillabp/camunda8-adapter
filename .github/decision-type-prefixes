@@ -1,0 +1,4 @@
+# Types named in a decision start with one of these prefixes. The decision citation check of
+# maven-release-parent proves that each such type still exists in this repository.
+Camunda8
+VanillaBpCamunda8
