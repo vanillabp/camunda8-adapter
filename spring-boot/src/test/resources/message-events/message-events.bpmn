@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:zeebe="http://camunda.org/schema/zeebe/1.0"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_MessageEvents"
+                  targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:message id="Message_TakeOver" name="TakeOver" />
+  <bpmn:error id="Error_Refused" name="Refused" errorCode="REFUSED" />
+  <bpmn:process id="MessageEventsProcess" isExecutable="true">
+    <bpmn:startEvent id="Start">
+      <bpmn:outgoing>Flow_ToScenario</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="Flow_ToScenario" sourceRef="Start" targetRef="Gateway_Scenario" />
+    <!-- the aggregate names the scenario, so one model holds every case the test asks about -->
+    <bpmn:exclusiveGateway id="Gateway_Scenario" default="Flow_ToNotify">
+      <bpmn:incoming>Flow_ToScenario</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToNotify</bpmn:outgoing>
+      <bpmn:outgoing>Flow_ToLoop</bpmn:outgoing>
+      <bpmn:outgoing>Flow_ToRefused</bpmn:outgoing>
+      <bpmn:outgoing>Flow_ToLater</bpmn:outgoing>
+      <bpmn:outgoing>Flow_ToRetried</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:sequenceFlow id="Flow_ToNotify" sourceRef="Gateway_Scenario" targetRef="Event_NotifyCustomer" />
+    <bpmn:intermediateThrowEvent id="Event_NotifyCustomer">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="notifyCustomer" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToNotify</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToConfirm</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="Event_NotifyCustomer_Definition" />
+    </bpmn:intermediateThrowEvent>
+    <bpmn:sequenceFlow id="Flow_ToConfirm" sourceRef="Event_NotifyCustomer" targetRef="Event_ConfirmOrder" />
+    <bpmn:endEvent id="Event_ConfirmOrder">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="confirmOrder" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToConfirm</bpmn:incoming>
+      <bpmn:messageEventDefinition id="Event_ConfirmOrder_Definition" />
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_ToLoop" sourceRef="Gateway_Scenario" targetRef="Sub_PerItem">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=scenario = "LOOP"</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:subProcess id="Sub_PerItem">
+      <bpmn:incoming>Flow_ToLoop</bpmn:incoming>
+      <bpmn:outgoing>Flow_LoopToEnd</bpmn:outgoing>
+      <bpmn:multiInstanceLoopCharacteristics isSequential="true">
+        <bpmn:extensionElements>
+          <zeebe:loopCharacteristics inputCollection="=[&#34;a&#34;,&#34;b&#34;]" inputElement="item" />
+        </bpmn:extensionElements>
+      </bpmn:multiInstanceLoopCharacteristics>
+      <bpmn:startEvent id="PerItem_Start">
+        <bpmn:outgoing>PerItem_ToNotify</bpmn:outgoing>
+      </bpmn:startEvent>
+      <bpmn:sequenceFlow id="PerItem_ToNotify" sourceRef="PerItem_Start" targetRef="Event_NotifyPerItem" />
+      <bpmn:intermediateThrowEvent id="Event_NotifyPerItem">
+        <bpmn:extensionElements>
+          <zeebe:taskDefinition type="notifyPerItem" />
+        </bpmn:extensionElements>
+        <bpmn:incoming>PerItem_ToNotify</bpmn:incoming>
+        <bpmn:outgoing>PerItem_ToConfirm</bpmn:outgoing>
+        <bpmn:messageEventDefinition id="Event_NotifyPerItem_Definition" />
+      </bpmn:intermediateThrowEvent>
+      <bpmn:sequenceFlow id="PerItem_ToConfirm" sourceRef="Event_NotifyPerItem" targetRef="Event_ConfirmPerItem" />
+      <bpmn:endEvent id="Event_ConfirmPerItem">
+        <bpmn:extensionElements>
+          <zeebe:taskDefinition type="confirmPerItem" />
+        </bpmn:extensionElements>
+        <bpmn:incoming>PerItem_ToConfirm</bpmn:incoming>
+        <bpmn:messageEventDefinition id="Event_ConfirmPerItem_Definition" />
+      </bpmn:endEvent>
+    </bpmn:subProcess>
+    <bpmn:sequenceFlow id="Flow_LoopToEnd" sourceRef="Sub_PerItem" targetRef="LoopEnd" />
+    <bpmn:endEvent id="LoopEnd">
+      <bpmn:incoming>Flow_LoopToEnd</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_ToRefused" sourceRef="Gateway_Scenario" targetRef="Sub_Refused">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=scenario = "REFUSED_AT_THROW" or scenario = "REFUSED_AT_END"</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:subProcess id="Sub_Refused">
+      <bpmn:incoming>Flow_ToRefused</bpmn:incoming>
+      <bpmn:outgoing>Flow_RefusedToEnd</bpmn:outgoing>
+      <bpmn:startEvent id="Refused_Start">
+        <bpmn:outgoing>Refused_ToReserve</bpmn:outgoing>
+      </bpmn:startEvent>
+      <bpmn:sequenceFlow id="Refused_ToReserve" sourceRef="Refused_Start" targetRef="Event_ReserveGoods" />
+      <bpmn:intermediateThrowEvent id="Event_ReserveGoods">
+        <bpmn:extensionElements>
+          <zeebe:taskDefinition type="reserveGoods" />
+        </bpmn:extensionElements>
+        <bpmn:incoming>Refused_ToReserve</bpmn:incoming>
+        <bpmn:outgoing>Refused_ToDeliver</bpmn:outgoing>
+        <bpmn:messageEventDefinition id="Event_ReserveGoods_Definition" />
+      </bpmn:intermediateThrowEvent>
+      <bpmn:sequenceFlow id="Refused_ToDeliver" sourceRef="Event_ReserveGoods" targetRef="Event_DeliverGoods" />
+      <bpmn:endEvent id="Event_DeliverGoods">
+        <bpmn:extensionElements>
+          <zeebe:taskDefinition type="deliverGoods" />
+        </bpmn:extensionElements>
+        <bpmn:incoming>Refused_ToDeliver</bpmn:incoming>
+        <bpmn:messageEventDefinition id="Event_DeliverGoods_Definition" />
+      </bpmn:endEvent>
+    </bpmn:subProcess>
+    <bpmn:sequenceFlow id="Flow_RefusedToEnd" sourceRef="Sub_Refused" targetRef="RefusedEnd" />
+    <bpmn:endEvent id="RefusedEnd">
+      <bpmn:incoming>Flow_RefusedToEnd</bpmn:incoming>
+    </bpmn:endEvent>
+    <!-- an event has no boundary event of its own, so the subprocess around it catches the error -->
+    <bpmn:boundaryEvent id="Boundary_Refused" attachedToRef="Sub_Refused">
+      <bpmn:outgoing>Flow_ToHandleRefusal</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="Boundary_Refused_Definition" errorRef="Error_Refused" />
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="Flow_ToHandleRefusal" sourceRef="Boundary_Refused" targetRef="Activity_HandleRefusal" />
+    <bpmn:sequenceFlow id="Flow_ToLater" sourceRef="Gateway_Scenario" targetRef="Sub_Later">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=scenario = "LATER"</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:subProcess id="Sub_Later">
+      <bpmn:incoming>Flow_ToLater</bpmn:incoming>
+      <bpmn:outgoing>Flow_LaterToEnd</bpmn:outgoing>
+      <bpmn:startEvent id="Later_Start">
+        <bpmn:outgoing>Later_ToAsk</bpmn:outgoing>
+      </bpmn:startEvent>
+      <bpmn:sequenceFlow id="Later_ToAsk" sourceRef="Later_Start" targetRef="Event_AskSupplier" />
+      <bpmn:intermediateThrowEvent id="Event_AskSupplier">
+        <bpmn:extensionElements>
+          <zeebe:taskDefinition type="askSupplier" />
+        </bpmn:extensionElements>
+        <bpmn:incoming>Later_ToAsk</bpmn:incoming>
+        <bpmn:outgoing>Later_ToReceipt</bpmn:outgoing>
+        <bpmn:messageEventDefinition id="Event_AskSupplier_Definition" />
+      </bpmn:intermediateThrowEvent>
+      <bpmn:sequenceFlow id="Later_ToReceipt" sourceRef="Event_AskSupplier" targetRef="Event_AwaitReceipt" />
+      <bpmn:endEvent id="Event_AwaitReceipt">
+        <bpmn:extensionElements>
+          <zeebe:taskDefinition type="awaitReceipt" />
+        </bpmn:extensionElements>
+        <bpmn:incoming>Later_ToReceipt</bpmn:incoming>
+        <bpmn:messageEventDefinition id="Event_AwaitReceipt_Definition" />
+      </bpmn:endEvent>
+    </bpmn:subProcess>
+    <bpmn:sequenceFlow id="Flow_LaterToEnd" sourceRef="Sub_Later" targetRef="LaterEnd" />
+    <bpmn:endEvent id="LaterEnd">
+      <bpmn:incoming>Flow_LaterToEnd</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:boundaryEvent id="Boundary_RefusedLater" attachedToRef="Sub_Later">
+      <bpmn:outgoing>Flow_LaterToHandleRefusal</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="Boundary_RefusedLater_Definition" errorRef="Error_Refused" />
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="Flow_LaterToHandleRefusal" sourceRef="Boundary_RefusedLater" targetRef="Activity_HandleRefusal" />
+    <bpmn:boundaryEvent id="Boundary_TakeOver" attachedToRef="Sub_Later">
+      <bpmn:outgoing>Flow_ToTakeOver</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="Boundary_TakeOver_Definition" messageRef="Message_TakeOver" />
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="Flow_ToTakeOver" sourceRef="Boundary_TakeOver" targetRef="Activity_TakeOver" />
+    <bpmn:serviceTask id="Activity_TakeOver">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="takeOver" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToTakeOver</bpmn:incoming>
+      <bpmn:outgoing>Flow_TakeOverToEnd</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="Flow_TakeOverToEnd" sourceRef="Activity_TakeOver" targetRef="TakeOverEnd" />
+    <bpmn:endEvent id="TakeOverEnd">
+      <bpmn:incoming>Flow_TakeOverToEnd</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:serviceTask id="Activity_HandleRefusal">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="handleRefusal" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToHandleRefusal</bpmn:incoming>
+      <bpmn:incoming>Flow_LaterToHandleRefusal</bpmn:incoming>
+      <bpmn:outgoing>Flow_HandledToEnd</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="Flow_HandledToEnd" sourceRef="Activity_HandleRefusal" targetRef="HandledEnd" />
+    <bpmn:endEvent id="HandledEnd">
+      <bpmn:incoming>Flow_HandledToEnd</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_ToRetried" sourceRef="Gateway_Scenario" targetRef="Event_NotifyWarehouse">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=scenario = "RETRIED"</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:intermediateThrowEvent id="Event_NotifyWarehouse">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="notifyWarehouse" retries="2" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToRetried</bpmn:incoming>
+      <bpmn:outgoing>Flow_RetriedToEnd</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="Event_NotifyWarehouse_Definition" />
+    </bpmn:intermediateThrowEvent>
+    <bpmn:sequenceFlow id="Flow_RetriedToEnd" sourceRef="Event_NotifyWarehouse" targetRef="RetriedEnd" />
+    <bpmn:endEvent id="RetriedEnd">
+      <bpmn:incoming>Flow_RetriedToEnd</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+</bpmn:definitions>

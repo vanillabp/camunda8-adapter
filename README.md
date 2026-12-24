@@ -1864,11 +1864,24 @@ measurements: they say what one setup did on one day, and no test repeats them.
 adapter opens ONE worker per distinct task definition (the `zeebe:taskDefinition` type) found in
 the workflow module's BPMN files. Task wiring is validated during `wireBpmn` (every BPMN task
 needs a matching `@WorkflowTask` method; service, send, business-rule and script tasks are
-scanned). The other direction is checked as well, and this adapter does not have to do it
+scanned, and so are message throw events and message end events, see
+[below](#message-throw-events-and-message-end-events)). The other direction is checked as well, and this adapter does not have to do it
 itself. A `@WorkflowTask` method which matches no task of any BPMN process of its workflow
 module ends the boot. The core runs that check once every adapter of the module has finished
 deploying (story 158; following the migration policy, classes whose processes are served by
 another adapter are not reported).
+
+**A task marked `implemented-externally` gets no worker.** The cluster hands a job to whoever asks
+first. A worker here would take jobs away from the worker which is meant to do them, and fail them
+with an incident, because no method serves them. So `wireBpmn` leaves such a task out of the tasks to
+wire. A line above the task counts only where the task has no method. The count of open jobs without a
+delivery record follows the same rule.
+
+**A worker asks for a job type, not for an element.** If a marked task shares its job type with a task
+which a method names by its element id only, the worker of that task takes the jobs of the marked one as
+well, and fails them. The start warns about this and names both elements and the job type. It compares the
+elements of one workflow module. It cannot see a worker of another module, of another application or of a
+declared process id without a model. `Camunda8TaskServedElsewhereGetsNoWorkerTest` holds all of this.
 
 Execution model per delivered job (at-least-once ordering):
 
@@ -2183,7 +2196,7 @@ kind answer, and what the shape would cost shows why: the cluster creates a job 
 `io.camunda.zeebe:userTask`, this version opens no worker on that job type, and the workflow
 stands at the element with no incident. A job nobody fetches never loses a retry, see
 [a job nobody fetches](https://github.com/vanillabp/camunda8-adapter/wiki/Configuration#a-job-nobody-fetches) in the wiki. Nothing else catches it: `tasksOf`
-reads service-like tasks only, and `userTasksOf` skips anything without the marker.
+reads service-like tasks and message events only, and `userTasksOf` skips anything without the marker.
 `Camunda8TaskWiring#jobWorkerUserTasksOf` looks for it on purpose and splits it into the two
 shapes the message has to keep apart. One shape carries the `formKey` from which version 1 read
 the task definition up to its release 1.6.3. An upgrading application finds that one by
@@ -2240,7 +2253,7 @@ the same process against a real cluster and writes down which states each line n
 
 The startup finding about open tasks without a delivery record ("STORED STATE") asks
 `Camunda8ProcessService#openTaskCount`. It counts the same way, all jobs minus those in an end
-state, and only jobs of a type this adapter delivers: the service-like tasks nothing else serves,
+state, and only jobs of a type this adapter delivers: the service-like tasks and message events nothing else serves,
 the lifecycle listeners of Camunda user tasks and allowed modelled listeners, read off the versions
 the cluster holds with running workflows (`Camunda8OpenJobsItDelivers`). The question is asked
 before this boot deploys, so the deployment service hands the job types over through the client
@@ -2429,6 +2442,46 @@ element template is no way out here, because a Camunda-managed user task has no 
 runtime could subscribe to. Why it is a refusal in one case and a WARN in the other is
 decision 69 in `DECISIONS.md`. `Camunda8FormReferenceWrittenAsAnExpressionTest` holds both messages.
 
+### Message throw events and message end events
+
+The cluster creates a job for a message throw event and for a message end event which carry a
+`zeebe:taskDefinition`. It is the same kind of job as for a service task. So
+`Camunda8TaskWiring#tasksOf` returns these events next to the service-like tasks, and everything
+after it treats them alike. There is no second path for events: the worker, the prefix of
+`use-prefix`, retries, fetched variables, the rounds of a multi-instance around the event, the
+check of the versions the cluster still holds and `implemented-externally` all read what `tasksOf`
+returned.
+
+**Everything a method can do at a service task works at an event.** It may take a `@TaskId` and
+complete later. It may raise a `TaskException`, and it hears `CANCELED`. So the start refuses no kind
+of method there. The model differs in one point: an event has no boundary event of its own. A BPMN
+error raised at an event needs an error boundary event on the subprocess around it, or an error event
+subprocess. Without one the cluster raises an incident, as it does for an error nobody catches at a
+service task.
+
+**Other throwing events are no tasks.** The cluster takes a `zeebe:taskDefinition` on a signal event
+or on a plain end event, but it creates no job for it. Asking for a method there would ask for one
+which never runs. A message event with `zeebe:publishMessage` names no job type, so there is
+nothing a worker could subscribe to.
+
+**An event nobody serves ends the start**, as a service task does. VanillaBP 2.0 passed these events
+over. An application which serves such an event with a worker of its own started with 2.0 and does not
+start now. So the adapter writes a WARN in front of the message of the core. It says why the model was
+fine before, and it holds the line `implemented-externally=true` for each event.
+
+A connector at such an event is the second group. 2.0 did not look at the event, so an application
+needed no `allow-connectors` for it. Now the event is a task, and the start ends without that key. For a
+connector `allow-connectors` is the right setting. Under `use-prefix`, a line `implemented-externally`
+would leave the job type prefixed, and the connector runtime does not ask for a prefixed name. So the WARN
+about `allow-connectors` names these events and says that 2.0 did not read them, and the other WARN
+leaves them out.
+
+`Camunda8MessageEventTasksTest` holds what is read out of a model, and
+`Camunda8MessageEventsNobodyServesTest` that each event is sent to its own way out. `Camunda8MessageEventTasksIT` runs
+the methods against a cluster, `Camunda8MessageEventsServedElsewhereIT` holds the refusal, the line
+and a held version, and `Camunda8ThrowingEventsWithoutAJobCanaryIT` holds that the other events have
+no job. `Camunda8WorkflowLifecycleTest` runs both events on Quarkus.
+
 ### Elements another runtime serves
 
 An element carrying the attribute `zeebe:modelerTemplate` was configured from an ELEMENT
@@ -2464,8 +2517,7 @@ runtime which owns it:
   `zeebe:formDefinition externalReference` of the same element with it. The job type names a
   runtime somebody else deployed cluster-wide, and prefixing it would rename something this
   application does not own. That reaches wider than the wiring does: an ad-hoc subprocess with an
-  agent connector, a message throw event and an end event all carry a task definition, and none of
-  them is a task `tasksOf` collects;
+  agent connector carries a task definition as well, and it is no task `tasksOf` collects;
 - a Camunda-managed user task is deliberately NOT passed over, although VanillaBP 1 passed it over.
   A `zeebe:userTask` is served by the cluster's task list, and an element template on it presets an
   assignee or a form. Passing it over would cost its lifecycle listeners, its CREATED and CANCELED
@@ -2632,7 +2684,7 @@ instead of the frame.
 
 An ad-hoc subprocess holds activities without sequence flows between them and runs the ones somebody
 picked. Nothing was written here to support it, and that is the point: `Camunda8TaskWiring#tasksOf`
-reads service, send, business rule and script tasks, an `adHocSubProcess` is none of them, and
+reads service, send, business rule and script tasks and message events, an `adHocSubProcess` is none of them, and
 `owningProcessId` walks the parent chain up to the `bpmn:process`, straight through the element. So
 an activity inside it lands in the task specs like any other task, is validated as mandatory, gets a
 worker and is served through the ordinary path. There is deliberately no `@WorkflowTask` method for

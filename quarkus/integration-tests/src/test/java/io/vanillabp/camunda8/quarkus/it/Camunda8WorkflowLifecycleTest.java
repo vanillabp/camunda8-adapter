@@ -886,6 +886,42 @@ public class Camunda8WorkflowLifecycleTest {
   }
 
   @Test
+  @DisplayName("A message throw event waits for completeTask, and a message end event runs its method")
+  public void messageEventsRunTheirMethods() throws Exception {
+
+    final var started = startProcess("MessageEventsProcess");
+    final var aggregateId = aggregateIdOf(started);
+    final var taskId = awaitParkedTask(aggregateId);
+
+    post("introspect/tasks/%s/complete/%s".formatted(taskId, aggregateId));
+
+    awaitWithProgress(
+        () -> "COMPLETED".equals(instanceState(instanceKeyOf(started))),
+        Duration.ofMillis(QUERY_TIMEOUT_MS),
+        "MessageEventsProcess to end through both events",
+        null);
+    assertEquals("asked-at-event|confirmed-at-event", resultsOf(aggregateId));
+
+  }
+
+  @Test
+  @DisplayName("cancelTask at a message throw event reaches the error boundary event around it")
+  public void cancelTaskAtAMessageEventRoutesTheBpmnError() throws Exception {
+
+    final var aggregateId = aggregateIdOf(startProcess("MessageEventsProcess"));
+    final var taskId = awaitParkedTask(aggregateId);
+
+    post("introspect/tasks/%s/cancel/%s/PAYMENT_FAILED".formatted(taskId, aggregateId));
+
+    awaitWithProgress(
+        () -> "asked-at-event|cancel-handled".equals(resultsOf(aggregateId)),
+        Duration.ofMillis(TIMEOUT_MS),
+        "MessageEventsProcess to end through the error boundary",
+        null);
+
+  }
+
+  @Test
   @DisplayName("Multi-instance: element, index and total are bound, the outer iteration included")
   public void multiInstanceBindsElementIndexAndTotal() throws Exception {
 

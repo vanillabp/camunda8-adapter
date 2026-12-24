@@ -30,6 +30,10 @@ Your data and the workflows you bring with you:
 - [Every process with a user task gets a new version](#your-user-task-models-get-one-new-process-version) at the first boot. Old workflows keep the old listeners.
 - [Old workflows do not report their end](#workflows-you-brought-with-you-end-in-silence-so-keep-the-old-service-task-for-now), so keep the old service task until they are over.
 
+Your models:
+
+- [A method at a message throw or message end event](#a-method-at-a-message-throw-or-message-end-event-needs-21) works as in version 1 from 2.1 on. 2.0 does not start with it.
+
 Behaviour which changed without a message:
 
 - [A failed task is retried only where your model writes `retries`.](#a-failed-task-is-retried-only-where-your-model-writes-retries) This matters most if you come from 1.7.0 or older.
@@ -850,6 +854,40 @@ cluster's answer quotes the whole wrapped expression, and it counts the column f
 quote, not from your text. So a refused deployment of a prefixed module says what such a quote
 includes and names the elements it can be about. The same wrapping shows up in an incident if your
 expression returns `null`, together with the name of the variable it could not read.
+
+### A method at a message throw or message end event needs 2.1
+
+The start tells you this, but its message does not name the event.
+
+In version 1 a `@WorkflowTask` method could serve a message throw event and a message end event,
+like a service task. The model names the method in the `zeebe:taskDefinition` of the event.
+
+**2.0 does not read these events.** If your application has such a method, 2.0 does not start. The
+message says that the method matches no task. If you have the event but no method for it, 2.0 starts,
+and a workflow waits at the event until some other worker completes its job.
+
+**2.1 reads them again**, and your model and your method work without a change. So go to 2.1 if your
+models use these events. If you have to stay on 2.0, draw a send task where the event is, with the
+same `zeebe:taskDefinition`. An end event becomes a send task and a plain end event behind it. Keep
+the task definition as it is. A workflow which already runs stays on its old model and waits at the
+event there. The cluster hands out its job under the same name, so the worker of the send task serves
+that event as well. A method which names the event by `@WorkflowTask(id = ...)` has to name the task
+definition instead.
+
+**The step from 2.0 to 2.1 can end your start.** 2.1 asks for a method at each of these events, as it
+does at a service task. If a worker outside VanillaBP serves the event, say so, by the id of the
+event:
+
+```properties
+vanillabp.workflow-modules.<module>.workflows.<process>.tasks.<event-id>.implemented-externally=true
+```
+
+The message at the start names each event and holds this line, ready to copy.
+
+If a connector serves the event, use `allow-connectors` instead, see
+[`allow-connectors` moved under the adapter](#allow-connectors-moved-under-the-adapter). 2.0 did not
+need that key for a connector at a message event, because it did not look at the event. 2.1 does not
+start without it. The message at the start names these events and the key.
 
 ### A job type your model writes as an expression ends the boot
 

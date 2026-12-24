@@ -38,7 +38,7 @@ import io.camunda.zeebe.model.bpmn.instance.ServiceTask;
 import io.camunda.zeebe.model.bpmn.instance.SignalEventDefinition;
 import io.camunda.zeebe.model.bpmn.instance.StartEvent;
 import io.camunda.zeebe.model.bpmn.instance.SubProcess;
-import io.camunda.zeebe.model.bpmn.instance.Task;
+import io.camunda.zeebe.model.bpmn.instance.ThrowEvent;
 import io.camunda.zeebe.model.bpmn.instance.TimerEventDefinition;
 import io.camunda.zeebe.model.bpmn.instance.UserTask;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeExecutionListener;
@@ -58,8 +58,8 @@ import io.vanillabp.spi.service.BpmsStartTrigger;
 
 /**
  * Extracts the job-worker tasks of an executable BPMN process from the Camunda 8
- * model. These are service-like tasks carrying a <code>zeebe:taskDefinition</code>. Its
- * <code>type</code> IS the VanillaBP task definition (job type). It is used during
+ * model. These are service-like tasks, message throw events and message end events carrying a
+ * <code>zeebe:taskDefinition</code>. Its <code>type</code> IS the VanillaBP task definition (job type). It is used during
  * <code>wireBpmn</code> for the wiring validation, and to know which job workers to
  * open per workflow module.
  * <p>
@@ -103,6 +103,10 @@ public final class Camunda8TaskWiring {
    * message. A business rule task calling a decision (<code>zeebe:calledDecision</code>)
    * is none of them, because the cluster evaluates it.
    * <p>
+   * A message throw event and a message end event are tasks as well, where they carry a
+   * <code>zeebe:taskDefinition</code>. The cluster creates the same kind of job for them as for
+   * a service task.
+   * <p>
    * The task definition is handed over as the model says it, expression or not. A job type
    * written as an expression never reaches this method. The deployment refuses or reports
    * such a model while the file is prepared, see {@link #jobTypesWrittenAsAnExpressionOf}.
@@ -121,33 +125,85 @@ public final class Camunda8TaskWiring {
       final boolean connectorsAreAllowed) {
 
     final var tasks = new LinkedList<Camunda8TaskToWire>();
-    Stream
-        .of(ServiceTask.class, SendTask.class, BusinessRuleTask.class, ScriptTask.class)
-        .flatMap(type -> model.getModelElementsByType(type).stream())
-        .map(Task.class::cast)
-        .filter(task -> bpmnProcessId.equals(owningProcessId(task)))
-        .forEach(task -> {
-          // the cluster serves a business rule task calling a DECISION, not a job worker
-          // of the application. The decision was deployed with this process. Asking for a
-          // @WorkflowTask method would make DMN unusable here. A business rule task
-          // carrying a task definition is an ordinary VanillaBP task.
-          if (task.getSingleExtensionElement(
-              io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCalledDecision.class) != null) {
-            return;
-          }
-          // an element built from an element template names a job type which the runtime
-          // of somebody else subscribes to. So this application neither validates nor
-          // serves it.
-          if (connectorsAreAllowed && Camunda8Connectors.isServedByAnotherRuntime(task)) {
-            return;
-          }
-          final var taskDefinition = task.getSingleExtensionElement(ZeebeTaskDefinition.class);
+    elementsWaitingForAJobWorker(model, bpmnProcessId, connectorsAreAllowed)
+        .forEach(element -> {
+          final var taskDefinition = element.getSingleExtensionElement(ZeebeTaskDefinition.class);
           tasks.add(new Camunda8TaskToWire(
-              bpmnProcessId, task.getId(), taskDefinition != null
+              bpmnProcessId, element.getId(), taskDefinition != null
                   ? taskDefinition.getType()
                   : null));
         });
     return tasks;
+
+  }
+
+  /**
+   * The elements of the given process whose job a worker of this application has to complete:
+   * the service-like tasks first, then the message events.
+   */
+  private static Stream<FlowElement> elementsWaitingForAJobWorker(
+      final BpmnModelInstance model,
+      final String bpmnProcessId,
+      final boolean connectorsAreAllowed) {
+
+    final var serviceLikeTasks = Stream
+        .of(ServiceTask.class, SendTask.class, BusinessRuleTask.class, ScriptTask.class)
+        .flatMap(type -> elementsOf(model, bpmnProcessId, type))
+        // the cluster serves a business rule task calling a DECISION, not a job worker
+        // of the application. The decision was deployed with this process. Asking for a
+        // @WorkflowTask method would make DMN unusable here. A business rule task
+        // carrying a task definition is an ordinary VanillaBP task.
+        .filter(task -> task.getSingleExtensionElement(
+            io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCalledDecision.class) == null);
+    final var messageEvents = Stream
+        .of(IntermediateThrowEvent.class, EndEvent.class)
+        .flatMap(type -> elementsOf(model, bpmnProcessId, type))
+        .filter(Camunda8TaskWiring::isAMessageEventWithAJob);
+    return Stream
+        .<FlowElement>concat(serviceLikeTasks, messageEvents)
+        // an element built from an element template names a job type which the runtime
+        // of somebody else subscribes to. So this application neither validates nor
+        // serves it.
+        .filter(element -> !connectorsAreAllowed || !Camunda8Connectors.isServedByAnotherRuntime(element));
+
+  }
+
+  /**
+   * Whether the cluster creates a job for a throwing event.
+   * <p>
+   * It does so for a message event with a <code>zeebe:taskDefinition</code> and for no other
+   * one. A signal event or a plain end event may carry a task definition as well, and the
+   * cluster takes such a model. But it runs the event without a job. Asking for a method
+   * there would ask for one which never runs. A message event with
+   * <code>zeebe:publishMessage</code> names no job type, so no worker can serve it.
+   */
+  private static boolean isAMessageEventWithAJob(
+      final ThrowEvent event) {
+
+    return (event.getSingleExtensionElement(ZeebeTaskDefinition.class) != null) && event
+        .getEventDefinitions()
+        .stream()
+        .anyMatch(MessageEventDefinition.class::isInstance);
+
+  }
+
+  /**
+   * The message throw events and message end events among the given tasks. The deployment
+   * names them in a message of its own, see
+   * {@link #tasksOf(BpmnModelInstance, String, boolean)}.
+   *
+   * @param model The BPMN model the tasks were read from
+   * @param tasks Tasks of that model
+   * @return Those of them which are an event, in the same order
+   */
+  public static List<Camunda8TaskToWire> messageEventsAmong(
+      final BpmnModelInstance model,
+      final List<Camunda8TaskToWire> tasks) {
+
+    return tasks
+        .stream()
+        .filter(task -> model.getModelElementById(task.activityId()) instanceof ThrowEvent)
+        .toList();
 
   }
 
@@ -189,9 +245,10 @@ public final class Camunda8TaskWiring {
    * reports such a model. It does not let {@link #tasksOf} hand the expression to the core,
    * which would ask for a method nobody can write.
    * <p>
-   * It reads the same elements as {@link #tasksOf}, with the same two exceptions. A business
-   * rule task calling a decision carries no job type at all. And an element built from an
-   * element template names a job type which the runtime of somebody else subscribes to.
+   * It reads the same elements as {@link #tasksOf}. So a business rule task calling a decision
+   * is left out, because it carries no job type at all. And an element built from an element
+   * template is left out, because it names a job type which the runtime of somebody else
+   * subscribes to.
    * <p>
    * This is read while the model is still as the modeller wrote it. Under
    * <code>use-prefix</code>, every expression carries the frame of {@link Camunda8Scoping}
@@ -209,22 +266,15 @@ public final class Camunda8TaskWiring {
       final boolean connectorsAreAllowed) {
 
     final var found = new LinkedList<JobTypeWrittenAsAnExpression>();
-    Stream
-        .of(ServiceTask.class, SendTask.class, BusinessRuleTask.class, ScriptTask.class)
-        .flatMap(type -> model.getModelElementsByType(type).stream())
-        .map(Task.class::cast)
-        .filter(task -> bpmnProcessId.equals(owningProcessId(task)))
-        .filter(task -> !connectorsAreAllowed || !Camunda8Connectors.isServedByAnotherRuntime(task))
-        .filter(task -> task.getSingleExtensionElement(
-            io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCalledDecision.class) == null)
-        .forEach(task -> {
-          final var taskDefinition = task.getSingleExtensionElement(ZeebeTaskDefinition.class);
+    elementsWaitingForAJobWorker(model, bpmnProcessId, connectorsAreAllowed)
+        .forEach(element -> {
+          final var taskDefinition = element.getSingleExtensionElement(ZeebeTaskDefinition.class);
           if ((taskDefinition == null) || !Camunda8Scoping.isWrittenAsFeel(taskDefinition.getType())) {
             return;
           }
           found
               .add(new JobTypeWrittenAsAnExpression(
-                  "zeebe:taskDefinition type", task.getId(), taskDefinition.getType()));
+                  "zeebe:taskDefinition type", element.getId(), taskDefinition.getType()));
         });
     return List.copyOf(found);
 
