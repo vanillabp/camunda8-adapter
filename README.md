@@ -15,6 +15,39 @@ Developers who want to **use** this adapter should refer to the
 on are documented in the [VanillaBP Wiki](https://github.com/vanillabp/adapter-platform-integration/wiki). This
 `README.md` is aimed at contributors.
 
+1. [Status](#status)<br>
+   What the adapter delivers today, and where to read what it cannot deliver.
+2. [Documentation and supported platforms](#documentation-and-supported-platforms)<br>
+   The two platforms, their coverage, and the weekly load run.
+3. [Release lines](#release-lines)<br>
+   Why the adapter is published once per Camunda minor, and how the lines are built and tested.
+4. [Dependencies](#dependencies)<br>
+   What an application adds per platform, and the libraries of the client it has to watch.
+5. [Configuration](#configuration)<br>
+   The keys of an adapter instance, and what the adapter does at the cluster.
+6. [Outbound operations: one handler per operation](#outbound-operations-one-handler-per-operation)<br>
+   How everything the adapter sends to the cluster is one handler per operation.
+7. [Decision log](#decision-log)<br>
+   The decisions the code relies on, and how the code cites them.
+8. [Known deviations](#known-deviations)<br>
+   What the adapter does not deliver on Camunda 8, and why.
+9. [What an operator gets to see](#what-an-operator-gets-to-see)<br>
+   The meters and log entries the adapter adds to those of the platform.
+10. [What this adapter says about a value type](#what-this-adapter-says-about-a-value-type)<br>
+    Which Java types arrive back from a Camunda 8 variable as what they were.
+11. [Camunda 8 client](#camunda-8-client)<br>
+    Why the adapter uses the plain Java client and not Camunda's Spring SDK.
+12. [Native images](#native-images)<br>
+    How the Quarkus extension builds into a native image.
+13. [Building](#building)<br>
+    What to install first, and the command which builds the repository.
+14. [Test coverage](#test-coverage)<br>
+    The report per platform, and the gate which breaks the build.
+15. [Noteworthy & Contributors](#noteworthy--contributors)<br>
+    Who built VanillaBP, and why.
+16. [License](#license)<br>
+    The license, Apache 2.0.
+
 ## Status
 
 **Feature-complete against the VanillaBP 2 adapter SPI.** The adapter connects to a
@@ -80,24 +113,31 @@ workflow started and its task was never delivered.
 
 The adapter is therefore published once per Camunda 8 minor, with the minor in the version:
 
-|  Channel   |        Version        |   Line   |       What lands there        |
-|------------|-----------------------|----------|-------------------------------|
-| bugfix     | `2.x.y-8.8`           | `8.8`    | bugfixes only                 |
-| bugfix     | `2.x.y-8.9`           | `8.9`    | bugfixes only                 |
-| current GA | `2.x.y-8.10`          | `8.10`   | everything                    |
-| preview    | `2.x.y-8.11-SNAPSHOT` | none yet | snapshot only, never released |
+|  Channel   |        Version        |  Line  |       What lands there        |
+|------------|-----------------------|--------|-------------------------------|
+| bugfix     | `2.x.y-8.8`           | `8.8`  | bugfixes only                 |
+| bugfix     | `2.x.y-8.9`           | `8.9`  | bugfixes only                 |
+| current GA | `2.x.y-8.10`          | `8.10` | everything                    |
+| preview    | `2.x.y-8.11-SNAPSHOT` | `8.11` | snapshot only, never released |
 
 A preview line is never released. It only gets its snapshot, `<version>-<line>-SNAPSHOT` like
 every line, until Camunda releases that minor and the line becomes a GA line. See decision 115.
 
-There is no preview line at the moment. 8.10 was the preview line until Camunda released
-`8.10.0` on 2026-09-29, and the next preview line is the one built against the first
-pre-release of 8.11. Two bugfix lines instead of one is deliberate, see
+8.11 is the preview line. It is built against an alpha of the Camunda 8.11 client, and its tests
+run against the cluster image of the same alpha. It is built and tested in the nightly matrix
+only, never in the checks of a pull request. An alpha cluster can have bugs which this adapter
+cannot fix, and such a bug must not hold up a pull request for the released lines. When the
+night finds one, it goes into the list below and not into a workaround. Camunda's release of
+`8.11.0` moves the pin to that release, takes `camunda8.line.preview` out of the profile and makes
+8.11 the current GA line. 8.10 was the preview line until Camunda released `8.10.0` on
+2026-09-29. Two bugfix lines instead of one is deliberate, see
 [How long a line lives](#how-long-a-line-lives).
+
+Known bugs of the 8.11 alpha cluster: none so far.
 
 The table names the minor of each line and no patch level, because a patch level moves
 without anybody editing this file. The patch a line is pinned to is one property per line
-in the root POM, `camunda8.version.line-8.8` and its two siblings, and Renovate moves them
+in the root POM, `camunda8.version.line-8.8` and its siblings, and Renovate moves them
 one at a time. Read the pins there.
 
 The tested cluster has the version of the pinned client. The cluster image is built from the
@@ -257,15 +297,17 @@ hand the adapter that block while the application boots. `Camunda8StartupReportB
 `Camunda8StartupReportTest` check that. If this wiring broke, the finding would go into the
 plain log instead. There it is one line among many and reads like nothing happened.
 
-Snapshots carry the line as well: `2.0.1-8.8-SNAPSHOT`, `2.0.1-8.9-SNAPSHOT` and
-`2.0.1-8.10-SNAPSHOT`. So a project can try the line it will use before that line is released.
+Snapshots carry the line as well: `2.0.1-8.8-SNAPSHOT`, `2.0.1-8.9-SNAPSHOT`,
+`2.0.1-8.10-SNAPSHOT` and `2.0.1-8.11-SNAPSHOT`. So a project can try the line it will use before
+that line is released.
 A build without a profile produces the current GA line, `2.0.1-8.10-SNAPSHOT`. See decision 80.
 
 ### Which line to use, and moving to the next one
 
 Take the line whose pin is at or below your cluster's minor. On 8.8 that is `-8.8`, on 8.9
 that is `-8.9`, and on 8.10 and above `-8.10`. The newest line is where features land, so a
-cluster on 8.10 should be on `-8.10`.
+cluster on 8.10 should be on `-8.10`. The snapshot of the preview line, `-8.11-SNAPSHOT`, is
+there to try an alpha cluster of 8.11. It is no line to run in production.
 
 Moving to the next line means upgrading the cluster, so it is one decision and not two.
 Renovate will not do it behind your back: the version suffix is read as a compatibility
@@ -295,12 +337,12 @@ It did not. The reason the lines exist is that a VanillaBP bugfix has to be deli
 without a Camunda cluster upgrade, and dropping 8.8 would have told everybody on an 8.8
 cluster to upgrade to get the next fix. Camunda supports 8.8 until April 2027, so such a
 cluster is in support and its application is not. So 8.8 and 8.9 are both bugfix lines now,
-8.10 is the current GA line, and there is no preview line until Camunda publishes the first
-8.11 pre-release.
+8.10 is the current GA line, and 8.11 is the preview line.
 
-What that costs is CI. Three lines are three cluster runs per pull request, and the 8.11
-preview line will make it four. The work per line is close to nothing, because every line is
-built from this one source tree, so the matrix is the whole bill.
+What that costs is CI. Three GA lines are three cluster runs per pull request. The 8.11
+preview line makes the nightly matrix four columns wide, and a pull request stays at three,
+because it does not build the preview line. The work per line is close to nothing, because
+every line is built from this one source tree, so the matrix is the whole bill.
 
 A line is carried as long as Camunda keeps its minor in standard maintenance, and it ends
 on that date and not earlier. The date is Camunda's own, published per minor in its
@@ -315,8 +357,8 @@ so while Camunda still fixes your cluster this project still fixes the adapter f
 
 Camunda maintains a minor for 18 months and releases one every six months, so three minors
 are in maintenance at any moment. A preview line sits beside them from the first pre-release
-of the next minor until its GA, which is what makes the matrix four columns for most of a
-cycle. The dates line up as well: 8.8 leaves maintenance in April 2027 and the next minor is
+of the next minor until its GA, which is what makes the nightly matrix four columns for most of
+a cycle. The dates line up as well: 8.8 leaves maintenance in April 2027 and the next minor is
 due in the same April, so the column 8.11 adds is the one 8.8 gives back.
 
 This says when a line ends, not which lines exist. 8.7 is maintained until October 2026 and
@@ -398,7 +440,7 @@ version of their own, and an imported BOM beats a transitive dependency. So the 
 `protobuf-java` itself, and an entry of the root POM beats every BOM a module imports. The
 version is high enough for every pinned client: the `protobuf-java` version which the POM of the
 newest client names. That number is never older than the gencode of any client, so one number
-covers all three lines.
+covers every line.
 
 The number cannot be derived. A `dependencyManagement` version has to be written down before the
 client is resolved, so Maven cannot take it out of the client's own POM. What the build can do
@@ -481,22 +523,37 @@ below the release, `2.2.0-8.10-alpha1 < 2.2.0-8.10-alpha2 < 2.2.0-8.10`, and
 The nightly matrix (`.github/workflows/line-matrix.yaml`) builds every live line with its
 own version string and runs its integration tests against its own cluster. The matrix is
 read out of the `line-*` profiles, so it cannot fall behind the build. A pull request runs
-the same matrix: `checks.yaml` calls it without a condition, and the result reports as
-`line-pins-verified`. A pull request used to build the current GA line alone, and then a night
-found on `main` what the pull request of the same commit had not. See decision 42.
+the same matrix without the preview line: `checks.yaml` calls it without a condition, the job
+`discover` of the matrix leaves the preview line out when the checks call it, and the result
+reports as `line-pins-verified`. A pull request used to build the current GA line alone, and then
+a night found on `main` what the pull request of the same commit had not. See decision 42.
 
-That check reads only the GA lines of the matrix, and so does `lines-verified` inside it. A
-preview line builds there like every other line, and its job is red where it broke. But it
-decides neither of the two checks: a defect of the alpha cluster it pins must not stop somebody
-who needs a fix on a released line. Instead the preview line gets an issue of its own, and the
-job summary of the matrix names the lines which decided the run. A release does not wait for it
-either. Its job in the matrix carries `continue-on-error`, so a red preview line leaves the run
-green, and a preview line is never released. See decisions 42, 114 and 115.
+The preview line is built at night only, and when somebody starts *Release lines* by hand. A
+defect of the alpha cluster it pins must not stop somebody who needs a fix on a released line,
+not even as a red job beside green checks. So a pull request never builds it. That has a price.
+A change which only the preview line's source tree sees, or a pull request which moves the
+preview pin, is tested only by the next night. Start the workflow by hand on the branch where
+that matters:
 
-Since 8.10 went GA there is no preview line, so every line of the matrix decides a pull request.
+```bash
+gh workflow run line-matrix.yaml -R vanillabp/camunda8-adapter --ref <branch>
+```
+
+Where the preview line is built, it decides nothing. `lines-verified` reads only the GA lines.
+The job of the preview line carries `continue-on-error`, so a red preview line leaves the run
+green, and a release, which asks for a green run, does not wait for it. A preview line is never
+released anyway. The night opens an issue for a red preview line like for every other line, and
+the job summary of the matrix names the lines which decided the run. That issue carries the label
+`preview-line` next to `release-lines`. A red preview line is work in progress and blocks nothing,
+also no release of the other lines, and whoever works through red nights skips an issue with that
+label. `release-lines-issue.yaml` asks `bin/line-preview.sh` which line that is, so the issue of a
+GA line never gets the label. The same job also compares
+the public API of the preview line with the current GA line, because the API identity check of a
+pull request compares the GA lines only. See decisions 42, 114 and 115, and the pending decision
+`DECISIONS.pending/preview-line-only-at-night.md`.
+
 Which line is the preview one is read from the `camunda8.line.preview` property of a `line-*`
-profile, and no profile carries it today. Nothing in the workflows had to change for that, and
-nothing has to change back when the 8.11 preview line arrives and sets it.
+profile, through `bin/line-preview.sh`. Today that is `line-8.11`.
 
 Two test classes of the `spring-boot` module measure instead of promising:
 `Camunda8WhatAWorkerCostsIT` and `Camunda8WhatADrainWaitsForIT`. Their numbers change only when
@@ -540,14 +597,9 @@ snapshot it was, because the platform publishes under that string several times 
 whoever reads a red line has to be able to tell a break of the platform from a break of this
 adapter.
 
-A preview line which breaks on a pull request gets an issue as well, a separate one. That
-machinery is idle while no line is the preview one, and it is kept for the next one.
-`checks.yaml` calls `preview-line-issue.yaml` after the matrix. It opens the issue with the
-label `preview-line` and a title naming the line. While such an issue is open, it writes a
-comment instead. The pull request stays green, so without the issue the break would only turn up
-in the night after the change was merged, with nothing pointing back at what caused it. Nothing
-closes that issue either: a later pull request builds another branch and says nothing about this
-break.
+A pull request used to build the preview line too, and a break of it there got an issue of its
+own from `preview-line-issue.yaml`. A pull request no longer builds that line, so the workflow
+went. The nightly issue, labelled `preview-line`, is the report of a red preview line now.
 
 Once a week, `load-run.yaml` runs the fixed work of the platform's load run against a cluster of
 the default line, with the adapter of `main` and with the newest release of that line. It writes
@@ -562,7 +614,7 @@ A release of one line consists of:
 1. `mvn -Pline-<id> -Drevision=<version>-<id> deploy` from the release commit, once per
    live GA line, all from the same commit. A preview line is never released, also not in a
    release train. It only gets its snapshot. `bin/release-lines.sh` says which lines a release
-   publishes.
+   publishes. Today that is 8.8, 8.9 and 8.10, without the preview line 8.11.
 2. Every current GA line green in the full matrix, on the commit which is released. A red
    preview line does not make the matrix red. The release runs no tests. Its first job asks
    GitHub whether a run of `line-matrix.yaml` was green on that commit. Every job which builds or
@@ -594,7 +646,9 @@ Central, `https://central.sonatype.com/repository/maven-snapshots/`, which needs
 the same way the line matrix does, and builds each one with `-Pline-<id>,central-portal
 -Drevision=<version>-<id>-SNAPSHOT`. The version in front of the line comes from the default
 `<revision>` of the parent POM, the same in every workflow. It skips the tests, because the pull
-request and the nightly matrix test every line. It still compiles every line against its own pin.
+request tests every GA line and the nightly matrix tests every line. It still compiles every line
+against its own pin. The job of the preview line may fail without making the run red, because a
+release asks for a commit with nothing red on it, and the preview line is never released.
 Nothing publishes a snapshot without a line any more. See decisions 80 and 111.
 
 A release is started by hand: run the workflow *Release 🚀* (`.github/workflows/deploy.yaml`) with
@@ -709,7 +763,7 @@ mvn dependency:tree -Dverbose -Dincludes=org.apache.httpcomponents.client5,org.a
 ```
 
 Version 1 of the adapter warned about the same thing in its README. This repository builds against
-Spring Boot 4.1, so its own tests never meet the failure. `Camunda8HttpClientRuntimeTest` hands the
+Spring Boot 4.2, so its own tests never meet the failure. `Camunda8HttpClientRuntimeTest` hands the
 check the error which the 8.9 client throws.
 
 ### Quarkus
@@ -1810,11 +1864,24 @@ measurements: they say what one setup did on one day, and no test repeats them.
 adapter opens ONE worker per distinct task definition (the `zeebe:taskDefinition` type) found in
 the workflow module's BPMN files. Task wiring is validated during `wireBpmn` (every BPMN task
 needs a matching `@WorkflowTask` method; service, send, business-rule and script tasks are
-scanned). The other direction is checked as well, and this adapter does not have to do it
+scanned, and so are message throw events and message end events, see
+[below](#message-throw-events-and-message-end-events)). The other direction is checked as well, and this adapter does not have to do it
 itself. A `@WorkflowTask` method which matches no task of any BPMN process of its workflow
 module ends the boot. The core runs that check once every adapter of the module has finished
 deploying (story 158; following the migration policy, classes whose processes are served by
 another adapter are not reported).
+
+**A task marked `implemented-externally` gets no worker.** The cluster hands a job to whoever asks
+first. A worker here would take jobs away from the worker which is meant to do them, and fail them
+with an incident, because no method serves them. So `wireBpmn` leaves such a task out of the tasks to
+wire. A line above the task counts only where the task has no method. The count of open jobs without a
+delivery record follows the same rule.
+
+**A worker asks for a job type, not for an element.** If a marked task shares its job type with a task
+which a method names by its element id only, the worker of that task takes the jobs of the marked one as
+well, and fails them. The start warns about this and names both elements and the job type. It compares the
+elements of one workflow module. It cannot see a worker of another module, of another application or of a
+declared process id without a model. `Camunda8TaskServedElsewhereGetsNoWorkerTest` holds all of this.
 
 Execution model per delivered job (at-least-once ordering):
 
@@ -2129,7 +2196,7 @@ kind answer, and what the shape would cost shows why: the cluster creates a job 
 `io.camunda.zeebe:userTask`, this version opens no worker on that job type, and the workflow
 stands at the element with no incident. A job nobody fetches never loses a retry, see
 [a job nobody fetches](https://github.com/vanillabp/camunda8-adapter/wiki/Configuration#a-job-nobody-fetches) in the wiki. Nothing else catches it: `tasksOf`
-reads service-like tasks only, and `userTasksOf` skips anything without the marker.
+reads service-like tasks and message events only, and `userTasksOf` skips anything without the marker.
 `Camunda8TaskWiring#jobWorkerUserTasksOf` looks for it on purpose and splits it into the two
 shapes the message has to keep apart. One shape carries the `formKey` from which version 1 read
 the task definition up to its release 1.6.3. An upgrading application finds that one by
@@ -2186,7 +2253,7 @@ the same process against a real cluster and writes down which states each line n
 
 The startup finding about open tasks without a delivery record ("STORED STATE") asks
 `Camunda8ProcessService#openTaskCount`. It counts the same way, all jobs minus those in an end
-state, and only jobs of a type this adapter delivers: the service-like tasks nothing else serves,
+state, and only jobs of a type this adapter delivers: the service-like tasks and message events nothing else serves,
 the lifecycle listeners of Camunda user tasks and allowed modelled listeners, read off the versions
 the cluster holds with running workflows (`Camunda8OpenJobsItDelivers`). The question is asked
 before this boot deploys, so the deployment service hands the job types over through the client
@@ -2375,6 +2442,46 @@ element template is no way out here, because a Camunda-managed user task has no 
 runtime could subscribe to. Why it is a refusal in one case and a WARN in the other is
 decision 69 in `DECISIONS.md`. `Camunda8FormReferenceWrittenAsAnExpressionTest` holds both messages.
 
+### Message throw events and message end events
+
+The cluster creates a job for a message throw event and for a message end event which carry a
+`zeebe:taskDefinition`. It is the same kind of job as for a service task. So
+`Camunda8TaskWiring#tasksOf` returns these events next to the service-like tasks, and everything
+after it treats them alike. There is no second path for events: the worker, the prefix of
+`use-prefix`, retries, fetched variables, the rounds of a multi-instance around the event, the
+check of the versions the cluster still holds and `implemented-externally` all read what `tasksOf`
+returned.
+
+**Everything a method can do at a service task works at an event.** It may take a `@TaskId` and
+complete later. It may raise a `TaskException`, and it hears `CANCELED`. So the start refuses no kind
+of method there. The model differs in one point: an event has no boundary event of its own. A BPMN
+error raised at an event needs an error boundary event on the subprocess around it, or an error event
+subprocess. Without one the cluster raises an incident, as it does for an error nobody catches at a
+service task.
+
+**Other throwing events are no tasks.** The cluster takes a `zeebe:taskDefinition` on a signal event
+or on a plain end event, but it creates no job for it. Asking for a method there would ask for one
+which never runs. A message event with `zeebe:publishMessage` names no job type, so there is
+nothing a worker could subscribe to.
+
+**An event nobody serves ends the start**, as a service task does. VanillaBP 2.0 passed these events
+over. An application which serves such an event with a worker of its own started with 2.0 and does not
+start now. So the adapter writes a WARN in front of the message of the core. It says why the model was
+fine before, and it holds the line `implemented-externally=true` for each event.
+
+A connector at such an event is the second group. 2.0 did not look at the event, so an application
+needed no `allow-connectors` for it. Now the event is a task, and the start ends without that key. For a
+connector `allow-connectors` is the right setting. Under `use-prefix`, a line `implemented-externally`
+would leave the job type prefixed, and the connector runtime does not ask for a prefixed name. So the WARN
+about `allow-connectors` names these events and says that 2.0 did not read them, and the other WARN
+leaves them out.
+
+`Camunda8MessageEventTasksTest` holds what is read out of a model, and
+`Camunda8MessageEventsNobodyServesTest` that each event is sent to its own way out. `Camunda8MessageEventTasksIT` runs
+the methods against a cluster, `Camunda8MessageEventsServedElsewhereIT` holds the refusal, the line
+and a held version, and `Camunda8ThrowingEventsWithoutAJobCanaryIT` holds that the other events have
+no job. `Camunda8WorkflowLifecycleTest` runs both events on Quarkus.
+
 ### Elements another runtime serves
 
 An element carrying the attribute `zeebe:modelerTemplate` was configured from an ELEMENT
@@ -2410,8 +2517,7 @@ runtime which owns it:
   `zeebe:formDefinition externalReference` of the same element with it. The job type names a
   runtime somebody else deployed cluster-wide, and prefixing it would rename something this
   application does not own. That reaches wider than the wiring does: an ad-hoc subprocess with an
-  agent connector, a message throw event and an end event all carry a task definition, and none of
-  them is a task `tasksOf` collects;
+  agent connector carries a task definition as well, and it is no task `tasksOf` collects;
 - a Camunda-managed user task is deliberately NOT passed over, although VanillaBP 1 passed it over.
   A `zeebe:userTask` is served by the cluster's task list, and an element template on it presets an
   assignee or a form. Passing it over would cost its lifecycle listeners, its CREATED and CANCELED
@@ -2578,7 +2684,7 @@ instead of the frame.
 
 An ad-hoc subprocess holds activities without sequence flows between them and runs the ones somebody
 picked. Nothing was written here to support it, and that is the point: `Camunda8TaskWiring#tasksOf`
-reads service, send, business rule and script tasks, an `adHocSubProcess` is none of them, and
+reads service, send, business rule and script tasks and message events, an `adHocSubProcess` is none of them, and
 `owningProcessId` walks the parent chain up to the `bpmn:process`, straight through the element. So
 an activity inside it lands in the task specs like any other task, is validated as mandatory, gets a
 worker and is served through the ordinary path. There is deliberately no `@WorkflowTask` method for

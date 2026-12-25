@@ -10,6 +10,25 @@ adapter SPI implementations and all Camunda 8 client logic. The platform modules
 (`spring-boot`, `quarkus`) only construct and register these core objects (read
 configuration, create beans, run the bean lifecycle).
 
+1. [Client construction](#client-construction)<br>
+   The classes which turn the configuration of an adapter instance into a Camunda client.
+2. [What a worker sends back to the cluster](#what-a-worker-sends-back-to-the-cluster)<br>
+   How a failure is classified and which command a worker sends for it.
+3. [What a worker asks the cluster for](#what-a-worker-asks-the-cluster-for)<br>
+   The variables a worker fetches, and what a delivery writes about one it did not fetch.
+4. [What an operator gets to see](#what-an-operator-gets-to-see)<br>
+   The meters and log entries which the core adds for Camunda 8.
+5. [Adapter SPI implementations](#adapter-spi-implementations)<br>
+   The classes which implement the adapter SPI of the platform.
+6. [What an extension of the pipeline is told](#what-an-extension-of-the-pipeline-is-told)<br>
+   What the adapter hands to an extension which wires its own parts into the BPMN.
+7. [BPMN model type](#bpmn-model-type)<br>
+   The class of a parsed BPMN model, and the artifact it comes from.
+8. [Client artifact](#client-artifact)<br>
+   The one Camunda artifact the core depends on.
+9. [Platform version guard](#platform-version-guard)<br>
+   How the adapter checks that it runs with the platform it was built against.
+
 ## Client construction
 
 - `Camunda8AdapterConfiguration` - resolved, platform-neutral connection configuration of
@@ -27,8 +46,8 @@ configuration, create beans, run the bean lifecycle).
   `newCloudClientBuilder()` for SaaS.
 - `Camunda8MtlsConfiguration` - the block `vanillabp.adapters.<adapter-id>.mtls.*`, mutual TLS
   with the cluster. It validates the block at startup. `Camunda8Mtls` exists once per release
-  line: on 8.9 and 8.10 it calls the builder methods which the clients have from 8.9.29 and
-  8.10.10 on, on 8.8 it refuses the block. See decision 108 in `DECISIONS.md`.
+  line: on 8.9, 8.10 and 8.11 it calls the builder methods which the clients have from 8.9.29
+  and 8.10.10 on and in the 8.11 alphas, on 8.8 it refuses the block. See decision 108 in `DECISIONS.md`.
 - `Camunda8ClientFactoryRegistry` - map adapter ID &rarr; factory. It is registered as a
   managed bean, so all clients are closed on shutdown. It is also the only place which sees
   every configured id at once. So it answers which ids address the SAME cluster. Keys are

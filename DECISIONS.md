@@ -850,7 +850,7 @@ that answers the objection.
 
 The same rule of the platform holds for the other elements of a claimed process. A user task
 managed by Camunda without a method ends the boot unless the property marks it, as in version 1:
-`Camunda8DeploymentAdapter` (1.9.1) wired every user task with `allowNoMethodFound=false`. Its
+Camunda8DeploymentAdapter (1.9.1) wired every user task with `allowNoMethodFound=false`. Its
 listener worker is opened all the same, so a marked user task is created and completed without this
 application. An ad-hoc subprocess with a job of its own and without a template is refused in a
 claimed process (decision 54), and the property lets it pass for a worker the application runs
@@ -3169,7 +3169,7 @@ rests.
 **The choice of the address below is superseded by decision 68**: the paragraph which takes the
 client's default `0.0.0.0` and the 8.8 exception after it. The address now follows Camunda's docker
 compose of each line, with `localhost` as the host, and the 8.8 line needs no extra sentence any
-more. `Camunda8ClientDefaultAddressTest` is called `Camunda8MissingClusterAddressTest` now. The
+more. Camunda8ClientDefaultAddressTest is called `Camunda8MissingClusterAddressTest` now. The
 rest of this entry stands.
 
 A self-managed adapter id which names no address for the protocol its client talks uses the
@@ -3198,7 +3198,7 @@ SaaS is not affected. It has no default to fall back to, so its keys stay requir
 which is not the first adapter of any module and has `deployment-failure: warn` still boots
 degraded.
 
-`Camunda8ClientDefaultAddressTest` holds the WARN and the cases around it, `Camunda8LocalClusterTest`
+`Camunda8MissingClusterAddressTest` holds the WARN and the cases around it, `Camunda8LocalClusterTest`
 the sentence of the 8.8 line, and `Camunda8StartupValidationBootTest` (Spring Boot) and
 `Camunda8StartupValidationTest` (Quarkus) the boot. See
 [Connecting to a Camunda 8 cluster](./README.md#connecting-to-a-camunda-8-cluster).

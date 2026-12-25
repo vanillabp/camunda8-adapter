@@ -10,12 +10,18 @@ draws a trend, and opens an issue when something moved. This page says what is d
 platform's run, how to run it on your own machine, and what to look at when it turns red. What the
 numbers mean is said once, on the platform's page.
 
-- [What it measures](#what-it-measures)
-- [What it may claim](#what-it-may-claim)
-- [The parts](#the-parts)
-- [Running it yourself](#running-it-yourself)
-- [When it turns red](#when-it-turns-red)
-- [What the weekly workflow needs](#what-the-weekly-workflow-needs)
+1. [What it measures](#what-it-measures)<br>
+   The work of one round, and the numbers the run records.
+2. [What it may claim](#what-it-may-claim)<br>
+   What the numbers say about this repository, and what they cannot say about another one.
+3. [The parts](#the-parts)<br>
+   The application, the script and the record which make up the run.
+4. [Running it yourself](#running-it-yourself)<br>
+   What you need, and the command which runs it on your own machine.
+5. [When it turns red](#when-it-turns-red)<br>
+   What each kind of red issue means, and what to look at first.
+6. [What the weekly workflow needs](#what-the-weekly-workflow-needs)<br>
+   Who starts the workflow, and the settings it reads.
 
 ## What it measures
 

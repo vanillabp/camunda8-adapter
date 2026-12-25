@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:zeebe="http://camunda.org/schema/zeebe/1.0"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_ServedElsewhere"
+                  targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="ServedElsewhereProcess" isExecutable="true">
+    <bpmn:startEvent id="Start">
+      <bpmn:outgoing>Flow_ToNotify</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="Flow_ToNotify" sourceRef="Start" targetRef="Event_NotifyCustomer" />
+    <bpmn:intermediateThrowEvent id="Event_NotifyCustomer">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="notifyCustomer" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToNotify</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToAsk</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="Event_NotifyCustomer_Definition" />
+    </bpmn:intermediateThrowEvent>
+    <bpmn:sequenceFlow id="Flow_ToAsk" sourceRef="Event_NotifyCustomer" targetRef="Event_AskSupplier" />
+    <bpmn:intermediateThrowEvent id="Event_AskSupplier">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="askSupplier" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToAsk</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToConfirm</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="Event_AskSupplier_Definition" />
+    </bpmn:intermediateThrowEvent>
+    <bpmn:sequenceFlow id="Flow_ToConfirm" sourceRef="Event_AskSupplier" targetRef="Event_ConfirmOrder" />
+    <bpmn:endEvent id="Event_ConfirmOrder">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="confirmOrder" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToConfirm</bpmn:incoming>
+      <bpmn:messageEventDefinition id="Event_ConfirmOrder_Definition" />
+    </bpmn:endEvent>
+  </bpmn:process>
+</bpmn:definitions>

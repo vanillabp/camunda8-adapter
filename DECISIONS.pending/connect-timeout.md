@@ -27,7 +27,8 @@ which starts on one line starts on every line.
 "or remove the key."
 
 **Lines whose client has no such method** accept the key, ignore it and say so in one line at the
-start, as decision 36 says about `job-lease`. Today these are the 8.9 and the 8.10 line.
+start, as decision 36 says about `job-lease`. Today these are the 8.9, the 8.10 and the 8.11
+line.
 
 Places which rely on this entry:
 

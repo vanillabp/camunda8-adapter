@@ -162,6 +162,15 @@ public class Camunda8ProcessingContext {
   }
 
   /**
+   * The job-worker tasks which the application left to something else
+   * ({@code implemented-externally}), collected during wireBpmn. No worker is opened for
+   * them. startWorkflowProcessing asks whether a worker opened for ANOTHER task takes their
+   * jobs all the same.
+   */
+  @Getter
+  private final List<Camunda8TaskWiring.Camunda8TaskToWire> tasksLeftToSomethingElse = new LinkedList<>();
+
+  /**
    * The Camunda-managed user tasks collected during {@code wireBpmn}.
    * One listener-job worker is opened per distinct listener job type.
    */

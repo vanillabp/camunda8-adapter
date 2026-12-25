@@ -509,7 +509,9 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
           .formatted(heldVersion, instance.getProcessInstanceKey()));
       // the warning counts the ACTIVE process instances of the held version through the
       // search, so the workflow has to be in that index before the application starts. The
-      // job index is a different one, and it can be ahead of the index of process instances
+      // job index is a different one, and it can be ahead of the index of process instances.
+      // The process definitions have an index of their own as well. A version which is not in
+      // it yet is no held version for the application, so nothing is counted for it
       final var definitionKey = deployed.getProcesses().getFirst().getProcessDefinitionKey();
       Await.until(
           () -> !client
@@ -527,9 +529,15 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
                   .send()
                   .join()
                   .items()
-                  .isEmpty(),
+                  .isEmpty() && !client
+                      .newProcessDefinitionSearchRequest()
+                      .filter(filter -> filter.processDefinitionKey(definitionKey))
+                      .send()
+                      .join()
+                      .items()
+                      .isEmpty(),
           Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), ASK_EVERY,
-          "the workflow on the old shape with a job type, and its job, to reach the search");
+          "the old shape with a job type, the workflow on it, and its job, to reach the search");
     }
 
     final var before = output.getAll().length();

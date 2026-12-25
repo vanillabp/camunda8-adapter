@@ -109,11 +109,12 @@
     <coverage.rule>90</coverage.rule>
     <spi-for-java.version>2.0.0</spi-for-java.version>
     <!-- The Spring Boot BOM which spring-boot-parent/pom.xml imports for the Spring Boot
-         modules, and which core/pom.xml imports behind its own pins. It stands here, and not
-         in spring-boot-parent/pom.xml, because both POMs use it and core does not inherit from
-         that parent. One value means the tests of core always run with the Spring Boot the
+         modules, which core/pom.xml imports behind its own pins, and which
+         test-coverage-report/spring-boot/pom.xml imports for its report. It stands here, and
+         not in spring-boot-parent/pom.xml, because these POMs use it and neither core nor the
+         report inherits from that parent. One value means the tests of core always run with the Spring Boot the
          Spring Boot modules use. See decision 112 in the repository's DECISIONS.md. -->
-    <spring-boot.version>4.1.3</spring-boot.version>
+    <spring-boot.version>4.2.1</spring-boot.version>
     <adapter-platform.version>2.0.2-SNAPSHOT</adapter-platform.version>
     <!-- The version of every artifact, resolved into the published POMs by the
          flatten plugin. It names the line, because every line publishes a snapshot of its
@@ -133,8 +134,9 @@
          THIS source tree, so a fix exists on every line the moment it is committed.
          The properties below are what Renovate maintains, one per line, and what the
          line-* profiles select. Their values are the pins the CI matrix runs. Every pull
-         request builds every line, so a moved pin buys nothing extra; the job 'pin-change'
-         in .github/workflows/checks.yaml only says in the log that one moved.
+         request builds every GA line, so a moved pin buys nothing extra; the job 'pin-change'
+         in .github/workflows/checks.yaml only says in the log that one moved. The pin of the
+         preview line is built in the nightly matrix only.
          Neither the Spring Boot BOM nor the Quarkus BOM manages the Camunda client. It is the
          BPMS client of each release line, so its pins stand here, where the modules of both
          platforms see them. They can go only if a platform BOM starts to manage the client. -->
@@ -143,6 +145,7 @@
     <camunda8.version.line-8.8>8.8.50</camunda8.version.line-8.8>
     <camunda8.version.line-8.9>8.9.31</camunda8.version.line-8.9>
     <camunda8.version.line-8.10>8.10.13</camunda8.version.line-8.10>
+    <camunda8.version.line-8.11>8.11.0-alpha2</camunda8.version.line-8.11>
     <protobuf.version>4.36.2</protobuf.version>
     <!-- the JUnit tags Failsafe leaves out. A test marked 'measurement' writes numbers and
          holds no promise of its own, so only the nightly matrix runs it, with the profile
@@ -654,13 +657,26 @@
     </profile>
     <profile>
       <!-- current GA: everything lands here, and it is what a plain build produces. It was
-           the preview line until Camunda released 8.10.0 on 2026-09-29. No profile carries
-           'camunda8.line.preview' now, and the next one to carry it is the line of the first
-           8.11 pre-release -->
+           the preview line until Camunda released 8.10.0 on 2026-09-29 -->
       <id>line-8.10</id>
       <properties>
         <camunda8.line>8.10</camunda8.line>
         <camunda8.version>${camunda8.version.line-8.10}</camunda8.version>
+      </properties>
+    </profile>
+    <profile>
+      <!-- preview: built against a pre-release of the next minor. It is built and tested in
+           the nightly matrix only, never in the checks of a pull request, and it is published
+           as a snapshot and never released. When Camunda releases 8.11.0, the pin moves to
+           that release and 'camunda8.line.preview' goes away. See the README, section
+           "Release lines" -->
+      <id>line-8.11</id>
+      <properties>
+        <camunda8.line>8.11</camunda8.line>
+        <camunda8.version>${camunda8.version.line-8.11}</camunda8.version>
+        <!-- read by bin/line-preview.sh, and through it by the line matrix, the publish of
+             the snapshots, the release and the client-api-changes workflow -->
+        <camunda8.line.preview>true</camunda8.line.preview>
       </properties>
     </profile>
     <!-- publishes a snapshot to two places in one build. GitHub Packages is what the builds of

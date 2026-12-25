@@ -47,6 +47,16 @@ jobs:
       - name: Every citation of a decision points at something which exists
         uses: vanillabp/maven-release-parent/.github/actions/check-decision-citations@main
 
+  # A long README without a table of contents makes its reader scroll to find out what it holds.
+  # The check fails a README.md with four or more level-2 headings and no table of contents at its
+  # top. Like the checks above it needs a checkout and nothing else.
+  readme-toc-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Every long README starts with a table of contents
+        uses: vanillabp/maven-release-parent/.github/actions/check-readme-toc@main
+
   # The issue of a red night quotes the log of the job which broke, and the Business Cockpit
   # repositories call the same script for theirs. Nothing else runs it before a night goes
   # red, so a broken excerpt would only show as an empty issue. The self test holds it
@@ -60,8 +70,8 @@ jobs:
 
   # The ground rule of the release lines: a user must never read the version suffix of an
   # artifact to find out which methods exist. This job keeps that true, and it needs no
-  # cluster, so it runs on every pull request while the integration tests of the other
-  # lines wait for the nightly matrix.
+  # cluster. It compares the GA lines, the ones bin/release-lines.sh names. The preview line
+  # is built at night only, so the nightly matrix compares it with the current GA line.
   api-identity:
     runs-on: ubuntu-latest
     steps:
@@ -85,8 +95,11 @@ jobs:
       - uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
         with:
           step: mark
-      - name: The public API is the same on every line
-        run: bin/api-identity.sh
+      - name: The public API is the same on every GA line
+        run: |
+          set -euo pipefail
+          lines=$(bin/release-lines.sh | jq -r '.[]')
+          bin/api-identity.sh ${lines}
       # also after a failed build: a 429 of Maven Central is the case to measure
       - name: Count what Maven fetched past the cache
         if: always()
@@ -387,7 +400,7 @@ jobs:
         # Renovate raises the version itself: a custom manager in renovate.json reads this
         # line. So a new version comes as a pull request of its own, every step of this job
         # runs on it, and a moved internal file shows up there.
-        run: npm install --no-save --no-audit --no-fund renovate@44.131.0
+        run: npm install --no-save --no-audit --no-fund renovate@45.44.2
       - name: Validate renovate.json
         run: npx --no-install renovate-config-validator --strict
       - name: Validate the shareable preset
@@ -402,7 +415,7 @@ jobs:
       - name: A pin on a pre-release does not move itself
         run: node renovate/verify-pin-automerge.js
 
-  # Every pull request builds every line, so this job gates nothing any more. It stays
+  # Every pull request builds every GA line, so this job gates nothing any more. It stays
   # because a moved pin is worth a sentence in the run: a client patch which merges itself
   # looks like every other pull request, and this says which one it was. See decision 42 in
   # the repository's DECISIONS.md.
@@ -448,6 +461,10 @@ jobs:
   # pull request. It costs about forty minutes instead of about twenty, and it costs that
   # once per wave of stories rather than once per story. See decision 42 in the repository's
   # DECISIONS.md.
+  #
+  # The preview line is not part of it here. The matrix leaves it out when the checks call
+  # it, and builds it only at night. A pull request which moves the pin of the preview line
+  # therefore tests nothing of that line. Start 'Release lines' by hand on its branch for that.
   lines:
     needs: orphaned-javadoc-check
     # the matrix reads the snapshots of the other VanillaBP repositories from GitHub
@@ -462,13 +479,11 @@ jobs:
   # given while a moved pin was what bought the matrix. It stays, because branch protection
   # stores the name, and a renamed check is one nobody requires any more.
   #
-  # It reads the GA lines of the matrix and not the matrix as a whole. The preview line
-  # builds there like every other line and its job is on this pull request to read, but
-  # it does not decide this check: that line is built against an alpha which is rewritten
-  # under us, and a defect of the alpha may cost a night, it may not cost a pull request.
-  # It gets an issue of its own instead, written by the job below, and the night opens one for
-  # 'main'. A release does not wait for it either, because a preview line is never released.
-  # See decision 115 in the repository's DECISIONS.md.
+  # It reads the GA lines of the matrix. The matrix which a pull request calls builds no other
+  # line: the preview line is built against an alpha which is rewritten under us, and a
+  # defect of the alpha may cost a night, it may not cost a pull request. The night builds it
+  # and opens an issue for it when it breaks. A release does not wait for it either, because
+  # a preview line is never released. See decision 115 in the repository's DECISIONS.md.
   line-pins-verified:
     if: always()
     needs: lines
@@ -491,24 +506,6 @@ jobs:
               echo "These lines did not build: ${BROKEN}" >&2
               exit 1 ;;
           esac
-
-  # A preview line which breaks here does not stop this pull request, and it does not pass
-  # unnoticed either. This job opens an issue for it. The head of preview-line-issue.yaml
-  # says why that issue is written for a pull request, and why it cannot be written inside
-  # the matrix.
-  #
-  # 'issues: write' is granted here and nowhere else in this file. The matrix above is
-  # called with less, and a called workflow may not ask for more than its caller was
-  # granted, so the permission has to sit on the caller.
-  preview-line-issue:
-    if: always()
-    needs: lines
-    permissions:
-      contents: read
-      # the jobs of this run, which is where the lines of the matrix report
-      actions: read
-      issues: write
-    uses: ./.github/workflows/preview-line-issue.yaml
 
   # A new client version can bring a setting which the adapter does not pass on yet. The build
   # stays green and nobody notices, because the adapter configures the client itself and reads only
