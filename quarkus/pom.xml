@@ -29,7 +29,7 @@
   </modules>
 
   <properties>
-    <quarkus.version>3.40.2.1</quarkus.version>
+    <quarkus.version>4.0.2.1</quarkus.version>
     <!-- this parent POM stays off Maven Central, see 'central.publishing.excluded' in the
          root POM. Its modules inherit the name, which is not theirs, so they are still
          published -->
@@ -68,7 +68,7 @@
       <dependency>
         <groupId>io.rest-assured</groupId>
         <artifactId>json-path</artifactId>
-        <version>6.0.1</version>
+        <version>6.3.0</version>
       </dependency>
       <dependency>
         <groupId>org.jboss.shrinkwrap</groupId>
