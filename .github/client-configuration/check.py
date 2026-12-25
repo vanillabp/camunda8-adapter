@@ -96,7 +96,8 @@ def fetch(coordinates: str, version: str, classifier: str | None = None) -> Path
     if target.exists():
         return target
     url = f"{central()}/{group.replace('.', '/')}/{artifact}/{version}/{name}"
-    for attempt in range(3):
+    for attempt in range(ATTEMPTS):
+        last = attempt == ATTEMPTS - 1
         try:
             with urllib.request.urlopen(url, timeout=60) as response:
                 data = response.read()
@@ -108,13 +109,33 @@ def fetch(coordinates: str, version: str, classifier: str | None = None) -> Path
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 return None
-            if attempt == 2:
+            if last:
                 raise ToolError(f"Maven Central answered {error.code} for {url}") from error
+            delay = pause_after(error, attempt)
         except urllib.error.URLError as error:
-            if attempt == 2:
+            if last:
                 raise ToolError(f"Maven Central could not be reached for {url}: {error}") from error
-        time.sleep(2 * (attempt + 1))
+            delay = 2 * (attempt + 1)
+        time.sleep(delay)
     return None
+
+
+# How often fetch asks Central for one file. Central refuses with 429 when the runners of
+# GitHub ask too much of it, and such a refusal lasts longer than a few seconds. With the
+# pauses below, the last attempt comes about four minutes after the first.
+ATTEMPTS = 5
+
+
+def pause_after(error: urllib.error.HTTPError, attempt: int) -> int:
+    """Seconds to wait after a refusal. 429 and 503 mean 'too many requests' and 'come back
+    later': Central's own Retry-After wins, up to five minutes, and without it the pause doubles
+    from 15 seconds. Any other error is retried after a short pause, as before."""
+    if error.code in (429, 503):
+        retry_after = (error.headers.get("Retry-After") or "").strip()
+        if retry_after.isdigit():
+            return min(int(retry_after), 300)
+        return 15 * 2 ** attempt
+    return 2 * (attempt + 1)
 
 
 def required_jar(coordinates: str, version: str) -> Path:
