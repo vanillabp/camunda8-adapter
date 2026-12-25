@@ -463,13 +463,13 @@ That pin only sets the classpath of this build and reaches no application, becau
 POMs carry no `dependencyManagement`. So one number per line would change nothing for a user. It
 would only lower the version the older lines are tested against. That is why there is a single
 number. What an application gets instead, read on 2026-11-13 from the clients pinned then and
-from the platform BOMs:
+from the platform BOMs (the Quarkus column on 2026-12-25):
 
-| Line |  Client  | Its gencode | Its POM names | Spring Boot 4.0 | Spring Boot 4.1.2 | Quarkus 3.40.1.1 |
-|------|----------|-------------|---------------|-----------------|-------------------|------------------|
-| 8.8  | `8.8.46` | 4.31.1      | 4.31.1        | 4.31.1          | 4.36.2            | 4.35.0           |
-| 8.9  | `8.9.28` | 4.33.6      | 4.33.6        | 4.33.6          | 4.36.2            | 4.35.0           |
-| 8.10 | `8.10.9` | 4.34.2      | 4.36.2        | 4.36.2          | 4.36.2            | 4.35.0           |
+| Line |  Client  | Its gencode | Its POM names | Spring Boot 4.0 | Spring Boot 4.1.2 | Quarkus 4.0.2.1 |
+|------|----------|-------------|---------------|-----------------|-------------------|-----------------|
+| 8.8  | `8.8.46` | 4.31.1      | 4.31.1        | 4.31.1          | 4.36.2            | 4.35.1          |
+| 8.9  | `8.9.28` | 4.33.6      | 4.33.6        | 4.33.6          | 4.36.2            | 4.35.1          |
+| 8.10 | `8.10.9` | 4.34.2      | 4.36.2        | 4.36.2          | 4.36.2            | 4.35.1          |
 
 Spring Boot manages `protobuf-java` from 4.1 on (4.1.0 manages 4.34.2, 4.1.1 manages 4.35.1) and
 Quarkus manages it in every version. An imported BOM wins over anything the adapter brings. Spring
@@ -707,13 +707,13 @@ required VanillaBP platform integration:
 The Camunda client talks REST through Apache HttpClient 5 (`httpclient5`, with its core
 `httpcore5`). The platform BOM of an application manages both, and an imported BOM beats the
 versions the client asks for. These are the numbers, read on 2026-10-28 from the client POM of
-each line and from the BOMs. Each cell is `httpclient5`/`httpcore5`:
+each line and from the BOMs, the Quarkus column on 2026-12-25. Each cell is `httpclient5`/`httpcore5`:
 
-| Line | Client pin |   It asks for   |  Spring Boot 4.0.9  | Spring Boot 4.1.1 | Quarkus 3.40.1.1 |
-|------|------------|-----------------|---------------------|-------------------|------------------|
-| 8.8  | `8.8.43`   | `5.6.5`/`5.4.4` | `5.5.2`/`5.3.6`     | `5.6.4`/`5.4.3`   | `5.6.4`/`5.4.3`  |
-| 8.9  | `8.9.25`   | `5.6.5`/`5.4.4` | **`5.5.2`/`5.3.6`** | `5.6.4`/`5.4.3`   | `5.6.4`/`5.4.3`  |
-| 8.10 | `8.10.5`   | `5.6.5`/`5.4.4` | `5.5.2`/`5.3.6`     | `5.6.4`/`5.4.3`   | `5.6.4`/`5.4.3`  |
+| Line | Client pin |   It asks for   |  Spring Boot 4.0.9  | Spring Boot 4.1.1 | Quarkus 4.0.2.1 |
+|------|------------|-----------------|---------------------|-------------------|-----------------|
+| 8.8  | `8.8.43`   | `5.6.5`/`5.4.4` | `5.5.2`/`5.3.6`     | `5.6.4`/`5.4.3`   | `5.6.4`/`5.4.3` |
+| 8.9  | `8.9.25`   | `5.6.5`/`5.4.4` | **`5.5.2`/`5.3.6`** | `5.6.4`/`5.4.3`   | `5.6.4`/`5.4.3` |
+| 8.10 | `8.10.5`   | `5.6.5`/`5.4.4` | `5.5.2`/`5.3.6`     | `5.6.4`/`5.4.3`   | `5.6.4`/`5.4.3` |
 
 Only one combination breaks: Spring Boot 4.0 with the 8.9 line. The clients of that line call
 `HttpAsyncClientBuilder.disableContentCompression()`, which came with `httpclient5` 5.6. The 8.8

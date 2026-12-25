@@ -137,7 +137,7 @@ public class Camunda8RestartDeliveryTest {
               "http://%s:%d".formatted(CAMUNDA.getHost(), CAMUNDA.getMappedPort(26500)),
               // the application runs in a forked JVM. The order of its shutdown can be read
               // in its log
-              "quarkus.log.file.enable",
+              "quarkus.log.file.enabled",
               "true",
               "quarkus.log.file.path",
               LOG_FILE.toString()));

@@ -160,7 +160,7 @@ public class Camunda8WorkflowLifecycleTest {
               "http://%s:%d".formatted(CAMUNDA.getHost(), CAMUNDA.getMappedPort(26500)),
               // the application runs in a forked JVM. So a failure inside it can be read
               // afterwards only in its own log
-              "quarkus.log.file.enable",
+              "quarkus.log.file.enabled",
               "true",
               "quarkus.log.file.path",
               Path
