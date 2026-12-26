@@ -400,7 +400,7 @@ jobs:
         # Renovate raises the version itself: a custom manager in renovate.json reads this
         # line. So a new version comes as a pull request of its own, every step of this job
         # runs on it, and a moved internal file shows up there.
-        run: npm install --no-save --no-audit --no-fund renovate@45.44.2
+        run: npm install --no-save --no-audit --no-fund renovate@45.44.5
       - name: Validate renovate.json
         run: npx --no-install renovate-config-validator --strict
       - name: Validate the shareable preset
