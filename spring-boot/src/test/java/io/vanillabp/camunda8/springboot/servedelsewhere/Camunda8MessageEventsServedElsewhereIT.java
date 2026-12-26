@@ -19,6 +19,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.camunda.client.CamundaClient;
+import io.camunda.client.api.search.enums.ProcessInstanceState;
 import io.camunda.client.api.worker.JobWorker;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
@@ -110,7 +111,7 @@ public class Camunda8MessageEventsServedElsewhereIT extends TestOnTheSharedClust
     try (var client = clientOfAnotherApplication()) {
       final var olderVersion = deployAVersionEndingWithTheEvent(client, "droppedLater");
       final var workflow = startAWorkflowOn(client, olderVersion, "1");
-      awaitTheSearchToKnow(client, workflow);
+      awaitTheSearchToKnow(client, olderVersion, workflow);
     }
 
     try (var application = boot(THE_THROW_EVENT_IS_SERVED_ELSEWHERE, THE_END_EVENT_IS_SERVED_ELSEWHERE)) {
@@ -204,23 +205,35 @@ public class Camunda8MessageEventsServedElsewhereIT extends TestOnTheSharedClust
   }
 
   /**
-   * The start asks the search which versions still have workflows. An exporter feeds the search,
-   * so it learns about a workflow a moment later.
+   * The start asks the search which versions the cluster holds and which of them still have
+   * workflows. An exporter feeds the search, so it learns about both a moment later. Process
+   * definitions and workflows have an index of their own each, and either one can be ahead. A
+   * version which the search does not know yet is no held version for the application.
    */
   private static void awaitTheSearchToKnow(
       final CamundaClient client,
+      final long version,
       final long workflow) {
 
     Await.until(
         () -> !client
             .newProcessInstanceSearchRequest()
-            .filter(filter -> filter.processInstanceKey(workflow))
+            .filter(filter -> filter
+                .processInstanceKey(workflow)
+                .processDefinitionKey(version)
+                .state(ProcessInstanceState.ACTIVE))
             .send()
             .join()
             .items()
-            .isEmpty(),
+            .isEmpty() && !client
+                .newProcessDefinitionSearchRequest()
+                .filter(filter -> filter.processDefinitionKey(version))
+                .send()
+                .join()
+                .items()
+                .isEmpty(),
         WAIT_AT_MOST, ASK_EVERY,
-        "the search to know the workflow on the older version");
+        "the search to know the older version and the workflow on it");
 
   }
 
