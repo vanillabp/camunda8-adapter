@@ -4700,7 +4700,9 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
             clientFactory
                 .workflowModuleStarted(
                     workflowModuleId,
-                    () -> stopWorkflowProcessing(workflowModuleId, bpmsProcessingContext)));
+                    // only the workers: a module which a later cluster of a test runtime
+                    // serves again must not be forgotten here
+                    () -> closeTheWorkers(workflowModuleId, bpmsProcessingContext)));
     // what asks the cluster about the OTHER tasks which the core thinks are open in a
     // workflow, whenever this module serves a job of it. There is one per module, handed to
     // the three handlers which are a wake-up. A second copy of the rule would give a second

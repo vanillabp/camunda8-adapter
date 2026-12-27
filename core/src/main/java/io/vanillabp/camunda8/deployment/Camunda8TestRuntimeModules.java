@@ -127,8 +127,9 @@ final class Camunda8TestRuntimeModules implements Camunda8ClientFactory.TestRunt
     // the modules opened last are closed first, as the platform does on a shutdown
     final var modules = new ArrayList<>(toProcess.entrySet());
     Collections.reverse(modules);
-    modules.forEach(module -> closeTheWorkers.accept(module.getKey(), module.getValue()));
     clusterPresent = false;
+    Camunda8ClientFactory
+        .inEveryCase(modules, module -> closeTheWorkers.accept(module.getKey(), module.getValue()));
 
   }
 

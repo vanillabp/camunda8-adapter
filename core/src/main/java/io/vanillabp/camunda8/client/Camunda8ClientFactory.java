@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 import io.camunda.client.CamundaClient;
 import io.camunda.client.CamundaClientBuilder;
@@ -1126,7 +1127,7 @@ public class Camunda8ClientFactory implements AutoCloseable {
     final var participants = new LinkedList<>(testRuntimeParticipants);
     Collections.reverse(participants);
     try {
-      participants.forEach(TestRuntimeParticipant::clusterLeaves);
+      inEveryCase(participants, TestRuntimeParticipant::clusterLeaves);
     } finally {
       // also after a participant failed. A client which stayed open would keep its workers at a
       // cluster which is emptied now, and the next handover would fail in the same place
@@ -1147,6 +1148,36 @@ public class Camunda8ClientFactory implements AutoCloseable {
           }
         }
       }
+    }
+
+  }
+
+  /**
+   * Does the same with every element, also after one of them failed. The first failure is thrown
+   * at the end and carries the others.
+   *
+   * @param <T> What the elements are
+   * @param elements The elements, in the order of the work
+   * @param work What to do with each of them
+   */
+  public static <T> void inEveryCase(
+      final Iterable<T> elements,
+      final Consumer<T> work) {
+
+    RuntimeException failure = null;
+    for (final var element : elements) {
+      try {
+        work.accept(element);
+      } catch (final RuntimeException e) {
+        if (failure == null) {
+          failure = e;
+        } else {
+          failure.addSuppressed(e);
+        }
+      }
+    }
+    if (failure != null) {
+      throw failure;
     }
 
   }

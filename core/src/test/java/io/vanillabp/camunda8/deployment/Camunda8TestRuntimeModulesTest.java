@@ -3,6 +3,7 @@ package io.vanillabp.camunda8.deployment;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -11,6 +12,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import io.vanillabp.camunda8.Camunda8ProcessingContext;
+import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
+import io.vanillabp.camunda8.client.Camunda8ClientFactory;
+import io.vanillabp.camunda8.client.Camunda8TestRuntimeConnection;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -24,6 +28,8 @@ public class Camunda8TestRuntimeModulesTest {
   private final List<String> steps = new ArrayList<>();
 
   private boolean failTheNextDeployment;
+
+  private boolean failTheNextClose;
 
   private final Camunda8TestRuntimeModules modules = new Camunda8TestRuntimeModules(
       this::forget, this::deploy, this::open, this::close);
@@ -58,6 +64,10 @@ public class Camunda8TestRuntimeModulesTest {
       final String module,
       final Camunda8ProcessingContext context) {
 
+    if (failTheNextClose) {
+      failTheNextClose = false;
+      throw new IllegalStateException("the workers of '%s' did not close".formatted(module));
+    }
     steps.add("close %s".formatted(module));
 
   }
@@ -117,6 +127,57 @@ public class Camunda8TestRuntimeModulesTest {
     modules.clusterLeaves();
 
     assertEquals(List.of("forget", "deploy kept", "open kept", "close kept"), steps);
+
+  }
+
+  @Test
+  @DisplayName("A module whose workers do not close keeps no other module open, and the next cluster serves both")
+  public void aModuleWhichDoesNotCloseIsServedAgain() {
+
+    modules.processOnceTheClusterArrives("first", contextOf("first"));
+    modules.processOnceTheClusterArrives("second", contextOf("second"));
+    modules.clusterArrived();
+    steps.clear();
+    failTheNextClose = true;
+
+    assertThrows(IllegalStateException.class, modules::clusterLeaves);
+    modules.clusterArrived();
+
+    assertEquals(List.of("close first", "forget", "open first", "open second"), steps);
+
+  }
+
+  @Test
+  @DisplayName("A participant which fails to leave does not keep the workflow modules from leaving and returning")
+  public void aFailingParticipantDoesNotKeepTheModulesFromReturning() {
+
+    final var connection = new Camunda8TestRuntimeConnection(
+        URI.create("http://test-runtime:8080"), URI.create("http://test-runtime:26500"), null);
+    try (var factory = new Camunda8ClientFactory("c8", new Camunda8AdapterConfiguration(), true)) {
+      modules.processOnceTheClusterArrives("orders", contextOf("orders"));
+      factory.takePartInTheTestRuntime(modules);
+      // an extension registers after the deployment service, so it leaves first
+      factory.takePartInTheTestRuntime(new Camunda8ClientFactory.TestRuntimeParticipant() {
+
+        @Override
+        public void clusterArrived() {
+          // only leaving fails
+        }
+
+        @Override
+        public void clusterLeaves() {
+          throw new IllegalStateException("the extension cannot leave");
+        }
+
+      });
+      factory.connectToTheTestRuntime(connection);
+
+      assertThrows(IllegalStateException.class, factory::disconnectFromTheTestRuntime);
+      factory.connectToTheTestRuntime(connection);
+
+      assertEquals(List.of("forget", "open orders", "close orders", "forget", "open orders"), steps);
+      assertThrows(IllegalStateException.class, factory::disconnectFromTheTestRuntime);
+    }
 
   }
 

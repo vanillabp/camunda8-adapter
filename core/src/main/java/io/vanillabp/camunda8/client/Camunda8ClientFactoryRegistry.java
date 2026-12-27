@@ -141,22 +141,8 @@ public class Camunda8ClientFactoryRegistry implements AutoCloseable {
    */
   public void disconnectFromTheTestRuntime() {
 
-    RuntimeException failure = null;
-    for (final var factory : factories.values()) {
-      try {
-        factory.disconnectFromTheTestRuntime();
-      } catch (final RuntimeException e) {
-        // the other adapter ids still have to leave the cluster
-        if (failure == null) {
-          failure = e;
-        } else {
-          failure.addSuppressed(e);
-        }
-      }
-    }
-    if (failure != null) {
-      throw failure;
-    }
+    // one adapter id which fails to leave must not keep the others at the cluster
+    Camunda8ClientFactory.inEveryCase(factories.values(), Camunda8ClientFactory::disconnectFromTheTestRuntime);
 
   }
 
