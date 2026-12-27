@@ -108,10 +108,8 @@ jobs:
           step: report
 
   # A check which reports nothing looks exactly like a quiet week, so the script behind
-  # client-api-changes.yaml is held against three published bumps: two which added what
-  # Camunda does not call breaking, and one which added neither. It reads released
-  # artifacts, so the three answers never change, and it needs no cluster and no
-  # credentials.
+  # client-api-changes.yaml is held against three published bumps, see
+  # bin/client-api-changes-selftest.sh. It needs no cluster and no credentials.
   client-api-changes-selftest:
     runs-on: ubuntu-latest
     steps:
@@ -120,42 +118,23 @@ jobs:
         with:
           java-version: 25
           distribution: temurin
-      # The Maven repository of the newest run on main, read only. This workflow does not
-      # run on main, and a cache written for a pull request can never be read by main.
+      - uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
+      # The old clients this check reads, in a local repository of their own. Read only: a cache
+      # written for a pull request can never be read by another one, so client-api-cache.yaml
+      # writes it on main. After a change of the versions the first runs still download them.
       - uses: actions/cache/restore@v6
         with:
-          path: ~/.m2/repository
-          key: maven-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}
-          restore-keys: |
-            maven-${{ hashFiles('**/pom.xml') }}-
-            maven-
-      # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
-      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
-      # every file of the local repository newer than this mark was fetched by this job
-      - uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
-        with:
-          step: mark
-      - name: 8.8.32 to 8.8.33 names the enum it added
+          path: ~/.m2/client-api
+          key: client-api-${{ hashFiles('bin/client-api-changes.sh', 'bin/client-api-changes-selftest.sh') }}
+      - name: Two bumps name what they added, and one added nothing
+        env:
+          MAVEN_ARGS: "-Dmaven.repo.local=/home/runner/.m2/client-api"
         run: |
           set -euo pipefail
-          status=0
-          report="$(bin/client-api-changes.sh io.camunda:camunda-client-java 8.8.32 8.8.33)" || status=$?
-          echo "$report"
-          [ "$status" -eq 1 ] || { echo "a find has to leave exit code 1, got ${status}" >&2; exit 1; }
-          echo "$report" | grep -q 'ProcessDefinitionState\.DELETED'
-          echo "$report" | grep -q 'ProcessDefinition: .*getState()'
-      - name: 8.8.3 to 8.8.4 names the literal it added
-        run: |
-          set -euo pipefail
-          status=0
-          report="$(bin/client-api-changes.sh io.camunda:camunda-client-java 8.8.3 8.8.4)" || status=$?
-          echo "$report"
-          [ "$status" -eq 1 ] || { echo "a find has to leave exit code 1, got ${status}" >&2; exit 1; }
-          echo "$report" | grep -q 'BatchOperationState\.FAILED'
-      - name: 8.9.18 to 8.9.19 added neither and says so
-        # the other half of the check: one which always reports something would stop a
-        # patch automerge forever and teach everybody to ignore it
-        run: bin/client-api-changes.sh io.camunda:camunda-client-java 8.9.18 8.9.19
+          touch "${RUNNER_TEMP}/before"
+          bin/client-api-changes-selftest.sh
+          fetched=$(find ~/.m2/client-api -type f -newer "${RUNNER_TEMP}/before" \( -name '*.jar' -o -name '*.pom' \) | wc -l)
+          echo "Fetched from Maven Central past the cache: ${fetched} files" | tee -a "$GITHUB_STEP_SUMMARY"
       # A find on a GA line is red until camunda8-client-read.properties names the new
       # version, and green after that. Both halves matter: a record which is never read
       # keeps every such bump stuck, because the check is required and nobody may bypass
@@ -371,12 +350,6 @@ jobs:
             echo "${previews} lines call themselves the preview line, which is one too many" >&2
             exit 1
           }
-      # also after a failed build: a 429 of Maven Central is the case to measure
-      - name: Count what Maven fetched past the cache
-        if: always()
-        uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
-        with:
-          step: report
 
   # The Renovate configuration is not read, it is run: the validator on the repository
   # configuration and on the shareable preset, and two checks which ask Renovate's own code

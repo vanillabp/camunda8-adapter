@@ -206,7 +206,8 @@ candidate of a minor to its release as a patch, because only the qualifier falls
 patch automerge would have moved such a pin on its own. But the pin is the small part of that
 step. A line pins a pre-release while it is the preview line. When the line arrives at the
 release, it becomes a GA line. That also changes the table above, the `camunda8.line.preview`
-property of the line profile, the line table of the wiki and the release of the line. So
+property of the line profile, the line table of the wiki and the release of the line, see
+[Rotating the lines](#rotating-the-lines). So
 Renovate opens the pull request, labels it `camunda8-pre-release-pin` and leaves the merge to
 whoever does the rest. `renovate/verify-pin-automerge.js` checks this configuration with
 Renovate's own classifier and rule engine. The step from `8.10.0-rc3` to `8.10.0` is one of its
@@ -674,9 +675,59 @@ is maintained on the branch `maintenance/1.x` of
 [camunda-community-hub/vanillabp-camunda8-adapter](https://github.com/camunda-community-hub/vanillabp-camunda8-adapter)
 and releases from there with the hub's action.
 
-Rotating the lines when a minor goes GA touches four places: the `line-*` profiles, the
-pin properties and the default `<revision>` of the parent POM, the boundary rule of `renovate.json`, the table above,
-and the wiki.
+### Rotating the lines
+
+This is the whole list. `<new>` is the minor which moves, for example `8.11`.
+
+When Camunda publishes the first pre-release of the next minor, add the preview line:
+
+- `pom.xml`: a property `camunda8.version.line-<new>` with the pre-release, and a profile
+  `line-<new>` with `camunda8.line`, `camunda8.version` and `camunda8.line.preview`.
+- `core/src/main/java-line-<new>`, `core/src/test/java-line-<new>` and
+  `spring-boot/src/test/java-line-<new>`: a copy of the directories of the line before it, then
+  changed where the new client needs it.
+- `renovate.json`: a new entry in `customManagers` for the pin, and its name in every
+  `matchDepNames` which lists the lines. The rule which keeps the preview pin off a candidate of an
+  alpha names the preview line alone.
+- `renovate/verify-pin-automerge.js`: the cases of the preview line.
+- `camunda8-client-read.properties` and `client-configuration-inventory.yml`: an entry for the line.
+- `README.md`: the table in [Release lines](#release-lines) and the paragraphs below it, the
+  versions a snapshot has, and [How long a line lives](#how-long-a-line-lives).
+
+When Camunda releases that minor, the preview line becomes the current GA line:
+
+- `pom.xml`: the pin moves to the release, `camunda8.line.preview` goes away, and the comments of the
+  profiles say what each line is now. The defaults move to the new line: `camunda8.line`,
+  `camunda8.version` and `<revision>`.
+- `renovate.json`: the descriptions of the entries, and the rule for candidates of an alpha goes until
+  the next preview line.
+- `README.md`: the table, the paragraphs below it, the examples with a version, and
+  [How long a line lives](#how-long-a-line-lives) with the date until which Camunda maintains it.
+- `UPGRADE.md`: [the line in the version](./UPGRADE.md#the-artifact-version-names-the-camunda-8-minor)
+  and the short version at the top.
+- `CONTRIBUTING.md`: the examples with a line.
+- The wiki page `Home`: the text around the table. `wiki-line-table.yaml` writes the table itself
+  from `pom.xml`.
+- The skill `vanillabp-camunda8` in
+  [development-workspace](https://github.com/vanillabp/development-workspace) names the lines.
+- `business-cockpit-camunda8-adapter` follows with its own `line-*` profiles, and the blueprints with
+  the line they are built against.
+
+When a line ends:
+
+- `pom.xml`: its pin and its profile go, and with them its column in the matrix.
+- The three directories `java-line-<old>` go, and its entries in `renovate.json`,
+  `camunda8-client-read.properties` and `client-configuration-inventory.yml`.
+- `README.md`, `UPGRADE.md` and the wiki page `Home`, as above.
+
+What stays as it is, because it reads the lines from `pom.xml`:
+
+- the workflows. `line-matrix.yaml`, `deploy-to-github-packages.yaml` and `deploy.yaml` collect the
+  `line-*` profiles, and `bin/release-lines.sh` leaves out the preview line.
+- the rule in `renovate.json` which keeps a pin on a pre-release from merging itself. It matches the
+  pins by a pattern and not by a list. `renovate/verify-pin-automerge.js` fails if a new pin is not
+  matched.
+- the lines in the test cases of `checks.yaml`. They are made up.
 
 ## Dependencies
 
