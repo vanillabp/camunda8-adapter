@@ -5,12 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
@@ -20,6 +17,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.w3c.dom.Element;
 
 import io.vanillabp.integration.test.utils.CoverageGate;
+import io.vanillabp.integration.test.utils.SharedVersions;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -33,9 +31,8 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * <p>
  * Renovate leaves the files of the shared modules alone, because these versions move when the
  * older BOM moves and not when a library releases. So nothing else notices when a platform
- * update makes a pin wrong. This test does: it reads the two BOMs this build imports and
- * compares. When it fails, it names the module, the library, both BOM versions and the
- * version the pin should have.
+ * update makes a pin wrong. {@link SharedVersions} of the platform does the comparison, for every
+ * VanillaBP repository. This test adds what only this repository promises.
  * <p>
  * A shared module writes no version at a dependency itself, neither at one of its own nor at one
  * of a plugin. Such a version would pass the comparison above unseen, so a third test fails on
@@ -51,10 +48,6 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * manage it, so {@code quarkus/pom.xml} pins the version which the Spring Boot BOM manages, and
  * the whole build translates with one Lombok. Renovate leaves that pin alone too, so a second
  * test here says when it has fallen behind the Spring Boot BOM.
- * <p>
- * The BOMs are read from the local Maven repository. The platform modules come before this
- * module in the reactor, so Maven has resolved both BOMs, and every BOM they import, by the
- * time this test runs.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class SharedModulesTakeTheOlderBomVersionTest {
@@ -69,75 +62,46 @@ public class SharedModulesTakeTheOlderBomVersionTest {
    */
   private static final String SPRING_BOOT_VERSION = "spring-boot.version";
 
-  /** A property as a POM writes it, with the name of the property as the one group. */
-  private static final Pattern A_PROPERTY = Pattern.compile("\\$\\{([^}]+)}");
+  /** The property in which the Spring Boot BOM keeps its version of Lombok. */
+  private static final Pattern LOMBOK_OF_SPRING_BOOT = Pattern.compile("<lombok\\.version>([^<]+)</lombok\\.version>");
 
   @Test
   @DisplayName("every pin of a shared module is the older of the two BOM versions")
   public void everyPinOfASharedModuleIsTheOlderBomVersion() throws Exception {
 
     final var root = CoverageGate.repositoryRoot("coverage.repository.root");
-    final var springBoot = new Bom(
-        "org.springframework.boot", "spring-boot-dependencies", propertyOf(root.resolve("pom.xml"),
-            SPRING_BOOT_VERSION));
-    final var quarkus = new Bom(
-        "io.quarkus", "quarkus-bom", propertyOf(root.resolve("quarkus/pom.xml"), "quarkus.version"));
+    SharedVersions
+        .ofTheRepositoryUnderTest("spring-boot-parent/pom.xml", QUARKUS_PARENT)
+        .areTheOlderOnesOfBothPlatforms(sharedModules(root).toArray(String[]::new));
 
+  }
+
+  @Test
+  @DisplayName("a shared module imports no BOM but the one of Spring Boot, behind its pins")
+  public void aSharedModuleImportsOnlyTheSpringBootBom() throws Exception {
+
+    final var root = CoverageGate.repositoryRoot("coverage.repository.root");
     final var findings = new ArrayList<String>();
-    var pinsRead = 0;
     for (final var module : sharedModules(root)) {
-      final var project = documentOf(root.resolve(module));
-      for (final var pin : managedDependenciesOf(project)) {
-        final var groupId = textOf(pin, "groupId");
-        final var artifactId = textOf(pin, "artifactId");
-        final var pinned = textOf(pin, "version");
-        if ("import".equals(textOf(pin, "scope"))) {
-          // the import aligns what the module does not pin. Any other BOM, or another version
-          // of this one, would give the tests of a shared module versions which neither the
-          // pins nor the Spring Boot modules have
-          if (!"org.springframework.boot".equals(groupId) || !"spring-boot-dependencies".equals(artifactId) || !"${%s}"
-              .formatted(SPRING_BOOT_VERSION).equals(pinned)) {
-            findings
-                .add(("  %s imports %s:%s:%s. A shared module imports only the Spring Boot BOM, "
-                    + "at the version '${%s}' of the root POM.")
-                    .formatted(module, groupId, artifactId, pinned, SPRING_BOOT_VERSION));
-          }
-          continue;
-        }
-        pinsRead++;
-        final var bySpringBoot = springBoot.versionOf(groupId, artifactId);
-        final var byQuarkus = quarkus.versionOf(groupId, artifactId);
-        if (bySpringBoot.isEmpty() && byQuarkus.isEmpty()) {
+      for (final var pin : managedDependenciesOf(documentOf(root.resolve(module)))) {
+        // the import aligns what the module does not pin. Any other BOM, or another version of
+        // this one, would give the tests of a shared module versions which neither the pins nor
+        // the Spring Boot modules have
+        if ("import".equals(textOf(pin,
+            "scope")) && !("org.springframework.boot".equals(textOf(pin, "groupId")) && "spring-boot-dependencies"
+                .equals(textOf(pin, "artifactId")) && "${%s}".formatted(SPRING_BOOT_VERSION)
+                    .equals(textOf(pin, "version")))) {
           findings
-              .add(("  %s pins %s:%s at %s, which neither BOM manages. A version which no BOM "
-                  + "manages belongs to the dependencyManagement of the root POM.")
-                  .formatted(module, groupId, artifactId, pinned));
-          continue;
-        }
-        final var older = olderOf(bySpringBoot, byQuarkus);
-        if (!older.equals(pinned)) {
-          findings
-              .add(("  %s pins %s:%s at %s. Spring Boot %s manages %s, Quarkus %s manages %s, so "
-                  + "the pin should be %s.")
-                  .formatted(module, groupId, artifactId, pinned, springBoot.version,
-                      bySpringBoot.orElse("nothing"), quarkus.version,
-                      byQuarkus.orElse("nothing"), older));
+              .add("  %s imports %s:%s:%s."
+                  .formatted(module, textOf(pin, "groupId"), textOf(pin, "artifactId"), textOf(pin, "version")));
         }
       }
     }
 
     assertTrue(
-        pinsRead > 0,
-        "No shared module pins a version. Either the shared modules moved, or this test reads "
-            + "the wrong files: "
-            + sharedModules(root));
-    assertTrue(
         findings.isEmpty(),
-        () -> ("A shared module pins a version which is not the older of the two BOM versions:\n"
-            + "%s\n"
-            + "Change the pin and the comment next to it. The code of a shared module runs on "
-            + "both platforms, so it compiles against the older version.")
-            .formatted(String.join("\n", findings)));
+        () -> ("A shared module imports only the Spring Boot BOM, at the version '${%s}' of the root "
+            + "POM:\n%s").formatted(SPRING_BOOT_VERSION, String.join("\n", findings)));
 
   }
 
@@ -205,9 +169,11 @@ public class SharedModulesTakeTheOlderBomVersionTest {
 
     final var root = CoverageGate.repositoryRoot("coverage.repository.root");
     final var springBootVersion = propertyOf(root.resolve("pom.xml"), SPRING_BOOT_VERSION);
-    final var springBoot = new Bom("org.springframework.boot", "spring-boot-dependencies", springBootVersion);
-    final var bySpringBoot = springBoot
-        .versionOf("org.projectlombok", "lombok")
+    final var bySpringBoot = LOMBOK_OF_SPRING_BOOT
+        .matcher(Files.readString(springBootBom(springBootVersion)))
+        .results()
+        .map(found -> found.group(1).trim())
+        .findFirst()
         .orElseThrow(() -> new AssertionError(("Spring Boot %s manages no Lombok any more. Pin "
             + "Lombok in the root POM, where neither BOM manages it, and remove the pins in %s and "
             + "in the shared modules.").formatted(springBootVersion, QUARKUS_PARENT)));
@@ -217,190 +183,43 @@ public class SharedModulesTakeTheOlderBomVersionTest {
         .filter(entry -> "org.projectlombok".equals(textOf(entry, "groupId")))
         .filter(entry -> "lombok".equals(textOf(entry, "artifactId")))
         .map(entry -> textOf(entry, "version"))
-        .findFirst();
-    if (pinned.isEmpty()) {
-      final var byQuarkus = new Bom(
-          "io.quarkus", "quarkus-bom", propertyOf(root.resolve(QUARKUS_PARENT), "quarkus.version"))
-          .versionOf("org.projectlombok", "lombok");
-      assertTrue(
-          byQuarkus.isPresent(),
-          ("%s pins no Lombok, and the Quarkus BOM manages none. The compiler's annotation "
-              + "processor path needs a version in every Quarkus module. Pin "
-              + "org.projectlombok:lombok at %s in the dependencyManagement of %s.")
-              .formatted(QUARKUS_PARENT, bySpringBoot, QUARKUS_PARENT));
-      return;
-    }
+        .findFirst()
+        .orElseThrow(() -> new AssertionError(("%s pins no Lombok. The compiler's annotation "
+            + "processor path needs a version in every Quarkus module. Pin "
+            + "org.projectlombok:lombok at %s in the dependencyManagement of %s, or remove this "
+            + "test when the Quarkus BOM manages Lombok.")
+            .formatted(QUARKUS_PARENT, bySpringBoot, QUARKUS_PARENT)));
 
     assertTrue(
-        bySpringBoot.equals(pinned.get()),
+        bySpringBoot.equals(pinned),
         ("%s pins org.projectlombok:lombok at %s, but Spring Boot %s manages %s. Set the pin in "
             + "the dependencyManagement of %s to %s, so the Quarkus half translates with the same "
-            + "Lombok as the Spring Boot half. The shared modules pin it too; the other test of "
+            + "Lombok as the Spring Boot half. The shared modules pin it too; the first test of "
             + "this class names them.")
-            .formatted(QUARKUS_PARENT, pinned.get(), springBootVersion, bySpringBoot,
+            .formatted(QUARKUS_PARENT, pinned, springBootVersion, bySpringBoot,
                 QUARKUS_PARENT, bySpringBoot));
 
   }
 
-  /** The older of two versions, or the only one there is. */
-  private static String olderOf(
-      final Optional<String> one,
-      final Optional<String> other) {
-
-    if (one.isEmpty()) {
-      return other.orElseThrow();
-    }
-    if (other.isEmpty()) {
-      return one.orElseThrow();
-    }
-    return compare(one.get(), other.get()) <= 0 ? one.get() : other.get();
-
-  }
-
   /**
-   * Compares two versions part by part. A part of digits is compared as a number, any other
-   * part as text. That is enough for the release versions a BOM manages.
+   * The POM of the Spring Boot BOM in the local Maven repository. Surefire names that repository
+   * in {@code localRepository}. A build may name more behind it in {@code maven.repo.local.tail}.
    */
-  private static int compare(
-      final String one,
-      final String other) {
-
-    final var ones = one.split("[.-]");
-    final var others = other.split("[.-]");
-    for (var i = 0; i < Math.max(ones.length, others.length); i++) {
-      final var a = i < ones.length ? ones[i] : "0";
-      final var b = i < others.length ? others[i] : "0";
-      final int result;
-      if (a.matches("\\d+") && b.matches("\\d+")) {
-        result = Long.compare(Long.parseLong(a), Long.parseLong(b));
-      } else {
-        result = a.compareTo(b);
-      }
-      if (result != 0) {
-        return result;
-      }
-    }
-    return 0;
-
-  }
-
-  /** A BOM as the local Maven repository holds it, with the BOMs it imports. */
-  private static final class Bom {
-
-    private final String version;
-
-    private final Element project;
-
-    private final Map<String, String> properties = new HashMap<>();
-
-    private Bom(
-        final String groupId,
-        final String artifactId,
-        final String version) throws Exception {
-
-      this.version = version;
-      this.project = documentOf(fileInTheLocalRepository(groupId, artifactId, version));
-      this.properties.put("project.groupId", groupId);
-      this.properties.put("project.artifactId", artifactId);
-      this.properties.put("project.version", version);
-      final var propertiesElement = childOf(project, "properties");
-      if (propertiesElement != null) {
-        final var children = propertiesElement.getChildNodes();
-        for (var i = 0; i < children.getLength(); i++) {
-          if (children.item(i) instanceof Element property) {
-            properties.put(property.getTagName(), property.getTextContent().trim());
-          }
-        }
-      }
-
-    }
-
-    /**
-     * The version this BOM manages for a library. An entry of the BOM itself wins over the
-     * BOMs it imports, and an earlier import wins over a later one, the way Maven reads it.
-     */
-    private Optional<String> versionOf(
-        final String groupId,
-        final String artifactId) throws Exception {
-
-      final var imports = new ArrayList<Element>();
-      for (final var entry : managedDependenciesOf(project)) {
-        if ("import".equals(textOf(entry, "scope"))) {
-          imports.add(entry);
-          continue;
-        }
-        if (groupId.equals(resolved(textOf(entry, "groupId"))) && artifactId
-            .equals(resolved(textOf(entry, "artifactId")))) {
-          return Optional.of(resolved(textOf(entry, "version")));
-        }
-      }
-      for (final var entry : imports) {
-        final var imported = new Bom(
-            resolved(textOf(entry, "groupId")), resolved(textOf(entry, "artifactId")), resolved(
-                textOf(entry, "version")));
-        final var version = imported.versionOf(groupId, artifactId);
-        if (version.isPresent()) {
-          return version;
-        }
-      }
-      return Optional.empty();
-
-    }
-
-    private String resolved(
-        final String text) {
-
-      if (text == null) {
-        return null;
-      }
-      final var matcher = A_PROPERTY.matcher(text);
-      final var result = new StringBuilder();
-      while (matcher.find()) {
-        final var value = properties.get(matcher.group(1));
-        if (value == null) {
-          throw new AssertionError("The BOM in %s names the property '%s', which it does not "
-              .formatted(project.getOwnerDocument().getDocumentURI(), matcher.group(1))
-              + "define. This test reads no parent of a BOM.");
-        }
-        matcher.appendReplacement(result, Matcher.quoteReplacement(resolved(value)));
-      }
-      matcher.appendTail(result);
-      return result.toString();
-
-    }
-
-  }
-
-  /**
-   * The POM of an artifact in the local Maven repository, or in the repository which a build
-   * names behind it with 'maven.repo.local.tail'.
-   */
-  private static Path fileInTheLocalRepository(
-      final String groupId,
-      final String artifactId,
+  private static Path springBootBom(
       final String version) {
 
-    final var relative = Path
-        .of(groupId.replace('.', '/'), artifactId, version,
-            "%s-%s.pom".formatted(artifactId, version));
-    final var searched = new ArrayList<Path>();
-    for (final var property : List.of("coverage.maven.repository", "coverage.maven.repository.tail")) {
-      final var value = System.getProperty(property, "");
-      // Maven hands over the name of a property which nobody set, so such a value is skipped.
-      for (final var directory : value.split(",")) {
-        if (directory.isBlank() || directory.contains("${")) {
-          continue;
-        }
-        final var file = Path.of(directory.trim()).resolve(relative);
-        searched.add(file);
-        if (Files.isRegularFile(file)) {
-          return file;
-        }
-      }
-    }
-    throw new AssertionError(("The POM of %s:%s:%s is in no local Maven repository. Searched: %s. "
-        + "Run this test in a build of the whole reactor, which resolves the BOM first.")
-        .formatted(groupId, artifactId, version, searched));
+    return Stream
+        .of("localRepository", "maven.repo.local", "maven.repo.local.tail")
+        .map(property -> System.getProperty(property, ""))
+        .flatMap(value -> Stream.of(value.split(",")))
+        .filter(directory -> !directory.isBlank())
+        .map(directory -> Path
+            .of(directory.trim(), "org", "springframework", "boot", "spring-boot-dependencies", version,
+                "spring-boot-dependencies-%s.pom".formatted(version)))
+        .filter(Files::isRegularFile)
+        .findFirst()
+        .orElseThrow(() -> new AssertionError(("The Spring Boot BOM %s is in no local Maven repository. "
+            + "Run this test in a build of the whole reactor, which resolves the BOM first.").formatted(version)));
 
   }
 
