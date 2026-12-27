@@ -185,10 +185,12 @@ public class Camunda8ClientAutoConfiguration {
   static final String PROCESS_TEST_ARTIFACT = "io.vanillabp:camunda8-adapter-spring-boot-process-test";
 
   /**
-   * The key which says where the cluster of Camunda Process Test comes from. With the value
-   * {@code remote} the test names a cluster which runs already.
+   * The keys which say where the cluster of Camunda Process Test comes from. With the value
+   * {@code remote} the test names a cluster which runs already. The second one is the old name.
+   * Camunda deprecated it and still reads it where the first one is not set.
    */
-  static final String PROCESS_TEST_RUNTIME_MODE = "camunda.process-test.runtime-mode";
+  static final List<String> PROCESS_TEST_RUNTIME_MODE = List
+      .of("camunda.process-test.runtime-mode", "io.camunda.process.test.runtime-mode");
 
   /**
    * Ends the start of a test on Camunda Process Test whose classpath lacks the artifact which
@@ -217,7 +219,10 @@ public class Camunda8ClientAutoConfiguration {
     if (beans.getBeanNamesForType(marker, false, false).length == 0) {
       return;
     }
-    if ("remote".equalsIgnoreCase(environment.getProperty(PROCESS_TEST_RUNTIME_MODE))) {
+    if (PROCESS_TEST_RUNTIME_MODE
+        .stream()
+        .map(environment::getProperty)
+        .anyMatch("remote"::equalsIgnoreCase)) {
       return;
     }
     throw new IllegalStateException(

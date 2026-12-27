@@ -1,6 +1,7 @@
 package io.vanillabp.camunda8.health;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -16,9 +17,10 @@ import io.vanillabp.integration.adapter.spi.health.AdapterHealth;
  * Three answers are possible. The first one is decided before the cluster is contacted,
  * the other two by what the cluster answers:
  * <ul>
- * <li>the connection is not configured yet, or the check was switched off with
- * <code>health-timeout: PT0S</code>: UNKNOWN. An application which booted with a guiding
- * warning about missing properties must not be reported as an outage as well.</li>
+ * <li>the connection is not configured yet, the check was switched off with
+ * <code>health-timeout: PT0S</code>, or a test runtime holds its cluster back between two test
+ * methods: UNKNOWN. An application which booted with a guiding warning about missing properties
+ * must not be reported as an outage as well.</li>
  * <li>the cluster answered: UP, with its gateway version and how many brokers it
  * has.</li>
  * <li>the cluster did not answer within the timeout, or answered with an error: DOWN,
@@ -49,8 +51,23 @@ public final class Camunda8Health {
       final Camunda8ClientFactory clientFactory) {
 
     final var configuration = clientFactory.getConfiguration();
-    final var address = configuration.describeAddress();
-    final var missing = configuration.missingConnectionProperties();
+    final var address = clientFactory
+        .addressOfTheTestRuntime()
+        .orElseGet(configuration::describeAddress);
+    if (clientFactory.waitsForTheNextTestMethod()) {
+      return AdapterHealth
+          .unknown(
+              adapterId,
+              ADAPTER_TYPE,
+              "A test runtime hands over its cluster, and it does that only while a test method runs",
+              AdapterHealth
+                  .detailsBuilder()
+                  .build());
+    }
+    // the connection of a test runtime needs no key of the application
+    final var missing = clientFactory.followsATestRuntime()
+        ? List.<String>of()
+        : configuration.missingConnectionProperties();
     if (!missing.isEmpty()) {
       return AdapterHealth
           .unknown(

@@ -51,7 +51,8 @@ What holds now:
 - A test class with `@CamundaSpringProcessTest` whose classpath lacks the artifact ends its start.
   `camunda8-adapter-spring-boot` finds the marker bean of Camunda Process Test by the name of its
   type, and the message names the artifact. Without it the adapter would wait for its configured
-  cluster for the whole `startup-wait`. A test with `camunda.process-test.runtime-mode: remote` is
+  cluster for the whole `startup-wait`. A test with `camunda.process-test.runtime-mode: remote` (or
+  the deprecated `io.camunda.process.test.runtime-mode`, which Camunda still reads) is
   let through. Its cluster runs before the context, so the configured addresses reach it. The
   upgrade guide of version 2.0 told applications to set up their tests that way, and 2.1 must not
   end them.
@@ -85,6 +86,11 @@ Known limits, also on the wiki page `Testing`:
 - An adapter id which production boots degraded, because its connection keys are missing and its
   `deployment-failure` is `warn`, is fully active in such a test. Its connection comes from the
   test runtime, so no key is missing there.
+- An extension which opens workers of its own when a workflow module starts does not follow the test
+  runtime yet. The Business Cockpit extension for Camunda 8 is one. It asks for the client while the
+  application starts, there is none, and the start fails. It has to register itself with
+  `Camunda8ClientFactory#takePartInTheTestRuntime`. Until then a test of such an application needs a
+  cluster which runs before the context.
 
 Places which cite this decision:
 

@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -1124,21 +1125,56 @@ public class Camunda8ClientFactory implements AutoCloseable {
     }
     final var participants = new LinkedList<>(testRuntimeParticipants);
     Collections.reverse(participants);
-    participants.forEach(TestRuntimeParticipant::clusterLeaves);
-    synchronized (this) {
-      closeWorkersOfModulesWhichDidNotStop();
-      if (slotWatch != null) {
-        slotWatch.close();
-        slotWatch = null;
-      }
-      final var current = client;
-      client = null;
-      testRuntimeConnection = null;
-      if (current != null) {
-        log.debug("Camunda8[{}]: closing the client of the test runtime", adapterId);
-        current.close();
+    try {
+      participants.forEach(TestRuntimeParticipant::clusterLeaves);
+    } finally {
+      // also after a participant failed. A client which stayed open would keep its workers at a
+      // cluster which is emptied now, and the next handover would fail in the same place
+      synchronized (this) {
+        final var current = client;
+        client = null;
+        testRuntimeConnection = null;
+        try {
+          closeWorkersOfModulesWhichDidNotStop();
+          if (slotWatch != null) {
+            slotWatch.close();
+            slotWatch = null;
+          }
+        } finally {
+          if (current != null) {
+            log.debug("Camunda8[{}]: closing the client of the test runtime", adapterId);
+            current.close();
+          }
+        }
       }
     }
+
+  }
+
+  /**
+   * Whether a test runtime holds its cluster back at the moment. That is so between two test
+   * methods, and it never happens outside of such a test.
+   *
+   * @return <code>true</code> while this adapter id waits for the cluster of the next test
+   *         method
+   */
+  public boolean waitsForTheNextTestMethod() {
+
+    return followsATestRuntime && (client == null);
+
+  }
+
+  /**
+   * Where the cluster of the test runtime answers.
+   *
+   * @return The addresses, the way a log line names them, and nothing while no test method runs
+   *         and outside of such a test
+   */
+  public Optional<String> addressOfTheTestRuntime() {
+
+    return Optional
+        .ofNullable(testRuntimeConnection)
+        .map(Camunda8TestRuntimeConnection::describe);
 
   }
 

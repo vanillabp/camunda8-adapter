@@ -18,6 +18,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import io.vanillabp.camunda8.health.Camunda8Health;
+import io.vanillabp.integration.adapter.spi.health.AdapterHealth;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -77,6 +79,62 @@ public class Camunda8TestRuntimeTest {
       // and a goodbye changes nothing
       factory.disconnectFromTheTestRuntime();
       assertNotNull(factory.getClient());
+    }
+
+  }
+
+  @Test
+  @DisplayName("A participant which fails to leave keeps no client open, neither its own nor another one")
+  public void aFailingParticipantKeepsNoClientOpen() {
+
+    final var one = new Camunda8AdapterConfiguration();
+    final var two = new Camunda8AdapterConfiguration();
+    try (var registry = new Camunda8ClientFactoryRegistry(Map.of("one", one, "two", two), true)) {
+      List
+          .of("one", "two")
+          .forEach(id -> registry
+              .getFactory(id)
+              .takePartInTheTestRuntime(new Camunda8ClientFactory.TestRuntimeParticipant() {
+
+                @Override
+                public void clusterArrived() {
+                  // only leaving fails
+                }
+
+                @Override
+                public void clusterLeaves() {
+                  throw new IllegalStateException(id
+                      + " cannot leave");
+                }
+
+              }));
+      registry.connectToTheTestRuntime(CONNECTION);
+
+      final var failure = assertThrows(IllegalStateException.class, registry::disconnectFromTheTestRuntime);
+
+      assertEquals(1, failure.getSuppressed().length, "the failure of the second adapter id is lost");
+      assertTrue(registry.getFactory("one").waitsForTheNextTestMethod());
+      assertTrue(registry.getFactory("two").waitsForTheNextTestMethod());
+    }
+
+  }
+
+  @Test
+  @DisplayName("The health check says nothing between two test methods and names the cluster of the test in one")
+  public void theHealthCheckKnowsTheTestRuntime() {
+
+    final var configuration = new Camunda8AdapterConfiguration();
+    configuration.setRestAddress("http://configured:8080");
+    configuration.setHealthTimeout(Duration.ZERO);
+    try (var factory = new Camunda8ClientFactory("c8", configuration, true)) {
+      final var betweenTwoMethods = Camunda8Health.check("c8", factory);
+      assertEquals(AdapterHealth.Status.UNKNOWN, betweenTwoMethods.status());
+      assertTrue(betweenTwoMethods.toString().contains("only while a test method runs"), betweenTwoMethods.toString());
+
+      factory.connectToTheTestRuntime(CONNECTION);
+      final var inAMethod = Camunda8Health.check("c8", factory);
+      assertTrue(inAMethod.toString().contains("http://test-runtime:8080"), inAMethod.toString());
+      assertFalse(inAMethod.toString().contains("configured"), inAMethod.toString());
     }
 
   }

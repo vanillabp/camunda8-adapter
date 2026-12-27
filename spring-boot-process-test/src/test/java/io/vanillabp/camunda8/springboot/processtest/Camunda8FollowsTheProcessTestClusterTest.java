@@ -10,6 +10,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -202,12 +204,18 @@ public class Camunda8FollowsTheProcessTestClusterTest {
 
   }
 
-  @Test
-  public void aTestOnARemoteClusterStartsWithoutThisArtifact() {
+  // the second key is the old name of the first one, which Camunda still reads
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "camunda.process-test.runtime-mode", "io.camunda.process.test.runtime-mode"
+  })
+  public void aTestOnARemoteClusterStartsWithoutThisArtifact(
+      final String runtimeMode) {
 
     // the cluster runs before the context, so the configured addresses reach it
     applicationOnItsConfiguredCluster()
-        .withPropertyValues("camunda.process-test.runtime-mode=remote")
+        .withPropertyValues(runtimeMode
+            + "=remote")
         .withBean(CamundaSpringProcessTestContext.class)
         .withConfiguration(AutoConfigurations.of(Camunda8ClientAutoConfiguration.class))
         .run(context -> {
