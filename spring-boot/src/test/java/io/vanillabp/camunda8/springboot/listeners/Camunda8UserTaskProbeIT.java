@@ -2,9 +2,9 @@ package io.vanillabp.camunda8.springboot.listeners;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.fail;
 
-import java.util.function.Supplier;
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.service.TaskEvent;
 
@@ -69,6 +70,11 @@ import io.vanillabp.spi.service.TaskEvent;
     })
 public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
 
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
+
   @Autowired
   private UserTaskProbeDockerWorkflowService workflowService;
 
@@ -89,11 +95,11 @@ public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
         .execute(status -> workflowService.startWorkflow().getId());
     assertNotNull(aggregateId);
 
-    awaitUntil(
+    Await.until(
         () -> (whatHappenedTo(aggregateId, "theServedUserTask") != null) && (whatHappenedTo(aggregateId,
             "thePlainUserTask") != null) && (whatHappenedTo(aggregateId,
                 "theForeignUserTask") != null) && (whatHappenedTo(aggregateId, "keepTheWorkflowAwake") != null),
-        120000,
+        Duration.ofSeconds(120), ASK_EVERY,
         "all three user tasks and the asynchronous task to be open at once");
 
     // completed through the raw client, as a task list does. VanillaBP's own 'canceling'
@@ -101,9 +107,9 @@ public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
     completeThroughTheCluster(taskIdOf(aggregateId, "thePlainUserTask"));
     completeThroughTheCluster(taskIdOf(aggregateId, "theForeignUserTask"));
 
-    awaitUntil(
+    Await.until(
         () -> TaskEvent.Event.CANCELED.name().equals(whatHappenedTo(aggregateId, "thePlainUserTask")),
-        120000,
+        Duration.ofSeconds(120), ASK_EVERY,
         "the next wake-up to report the user task which is gone");
 
     assertEquals(
@@ -127,9 +133,9 @@ public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
     // A task which is never probed would leave the counter at zero just the same. So this
     // half shows that the probe really reached it
     completeThroughTheCluster(taskIdOf(aggregateId, "theServedUserTask"));
-    awaitUntil(
+    Await.until(
         () -> TaskEvent.Event.CANCELED.name().equals(whatHappenedTo(aggregateId, "theServedUserTask")),
-        120000,
+        Duration.ofSeconds(120), ASK_EVERY,
         "the user task whose updating listener this application serves to be reported as gone");
     assertEquals(
         0,
@@ -174,46 +180,33 @@ public class Camunda8UserTaskProbeIT extends SpringBootTestOnTheSharedCluster {
    * helper and gets the <code>409</code>. So the test, which plays the task list, waits here.
    */
   private void completeThroughTheCluster(
-      final String userTaskKey) throws InterruptedException {
+      final String userTaskKey) {
 
     assertNotNull(userTaskKey, "the user task has to be known before it can be completed elsewhere");
-    final var deadline = System.currentTimeMillis() + 10000;
-    while (true) {
-      try {
-        clientFactoryRegistry
-            .getFactory("c8")
-            .getClient()
-            .newCompleteUserTaskCommand(Long.parseLong(userTaskKey))
-            .send()
-            .join();
-        return;
-      } catch (final RuntimeException e) {
-        if (!Camunda8Errors.refusedAboutAUserTaskItHolds(e) || (System.currentTimeMillis() > deadline)) {
-          throw e;
-        }
-        Thread.sleep(100);
-      }
-    }
-
-  }
-
-  private static void awaitUntil(
-      final Supplier<Boolean> condition,
-      final long milliseconds,
-      final String what) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + milliseconds;
-    while (System.currentTimeMillis() < deadline) {
-      if (Boolean.TRUE.equals(condition.get())) {
-        return;
-      }
-      Thread.sleep(500);
-    }
-    fail("waited "
-        + (milliseconds / 1000)
-        + " seconds for "
-        + what
-        + ", and it never happened");
+    final var lastRefusal = new AtomicReference<RuntimeException>();
+    Await.until(
+        () -> {
+          try {
+            clientFactoryRegistry
+                .getFactory("c8")
+                .getClient()
+                .newCompleteUserTaskCommand(Long.parseLong(userTaskKey))
+                .send()
+                .join();
+            return true;
+          } catch (final RuntimeException e) {
+            if (!Camunda8Errors.refusedAboutAUserTaskItHolds(e)) {
+              throw e;
+            }
+            lastRefusal.set(e);
+            return false;
+          }
+        },
+        Duration.ofSeconds(10),
+        "the cluster to take the completion of user task "
+            + userTaskKey,
+        () -> "the last refusal: "
+            + lastRefusal.get());
 
   }
 

@@ -48,7 +48,7 @@ import lombok.extern.slf4j.Slf4j;
  * test method. So the factory builds a client when the runtime hands over its cluster and
  * closes it again when the test method ends (see
  * {@link #connectToTheTestRuntime(Camunda8TestRuntimeConnection)} and
- * decision 110 in the repository's DECISIONS.md).
+ * DECISIONS.pending/camunda-process-test.md).
  */
 @Slf4j
 // see decision 4 in the repository's DECISIONS.md
@@ -567,7 +567,8 @@ public class Camunda8ClientFactory implements AutoCloseable {
 
   /**
    * The options of the transport which do not depend on the cluster: how large a message
-   * may be, how often the connection is kept alive and how many connections the pool holds.
+   * may be, how often the connection is kept alive, how many connections the pool holds and
+   * how long opening one may take.
    * The certificates and the authority are about one cluster, so a client for a test runtime
    * leaves them out.
    */
@@ -583,6 +584,8 @@ public class Camunda8ClientFactory implements AutoCloseable {
     if (configuration.getMaxHttpConnections() != null) {
       builder.maxHttpConnections(configuration.getMaxHttpConnections());
     }
+    // which client has the setting differs per release line, see Camunda8ConnectTimeout
+    Camunda8ConnectTimeout.apply(builder, configuration.getConnectTimeout());
 
   }
 
@@ -748,6 +751,13 @@ public class Camunda8ClientFactory implements AutoCloseable {
    * adapter's, and the client is closed under none of them.
    */
   private final Map<String, List<WorkflowModuleShutdown>> openWorkflowModules = new LinkedHashMap<>();
+
+  /**
+   * The words of the warning about a client which is closed while workers of a workflow
+   * module are still open. A test which asks that a shutdown did NOT write this warning reads
+   * these words from here. So the test follows when the warning is reworded.
+   */
+  public static final String THE_SHUTDOWN_DID_NOT_STOP_WORKFLOW_PROCESSING = "did not stop workflow processing";
 
   /**
    * Registers workers of a workflow module which are now open.
@@ -1019,7 +1029,7 @@ public class Camunda8ClientFactory implements AutoCloseable {
    * the job key, which a redelivery keeps and the cluster never hands out twice. Where a test
    * runtime hands over the cluster, the key is followed by a mark of the handover, because
    * each test method meets a cluster which counts its keys from the start again (see
-   * decision 110 in the repository's DECISIONS.md).
+   * DECISIONS.pending/camunda-process-test.md).
    *
    * @param jobKey The key of the job
    * @return The delivery id
@@ -1198,7 +1208,9 @@ public class Camunda8ClientFactory implements AutoCloseable {
     final var pending = List.copyOf(openWorkflowModules.entrySet());
     log.warn(
         "Camunda8[{}]: the client is being closed while the workers of the workflow module(s) '{}' are "
-            + "still open, which means the shutdown of this application did not stop workflow processing. "
+            + "still open, which means the shutdown of this application "
+            + THE_SHUTDOWN_DID_NOT_STOP_WORKFLOW_PROCESSING
+            + ". "
             + "Closing them now, before the client, so no activation request of theirs stays parked at the "
             + "cluster - a job created within '{}' of a client closed under its open workers waits for '{}' "
             + "before any worker sees it. Report this: on both supported platforms the lifecycle reaches "

@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicReference;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -13,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -97,29 +101,31 @@ public class Camunda8ConnectorsIT extends SpringBootTestOnTheSharedCluster {
    *
    * @return The element id of that job
    */
-  private String awaitTheElementHoldingAJobOfTheConnectorType() throws InterruptedException {
+  private String awaitTheElementHoldingAJobOfTheConnectorType() {
 
-    final var deadline = System.currentTimeMillis() + 150_000;
-    while (true) {
-      final var found = clientFactoryRegistry
-          .getFactory("c8")
-          .getClient()
-          .newJobSearchRequest()
-          .filter(filter -> filter.type(CONNECTOR_JOB_TYPE))
-          .send()
-          .join()
-          .items();
-      if (!found.isEmpty()) {
-        return found.getFirst().getElementId();
-      }
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError(
-            "the cluster never held a job of type '%s' - under 'use-prefix' a job type of this module "
-                .formatted(CONNECTOR_JOB_TYPE)
-                + "would carry the module and the process, and a connector's does not");
-      }
-      Thread.sleep(1000);
-    }
+    final var element = new AtomicReference<String>();
+    Await.until(
+        () -> {
+          final var found = clientFactoryRegistry
+              .getFactory("c8")
+              .getClient()
+              .newJobSearchRequest()
+              .filter(filter -> filter.type(CONNECTOR_JOB_TYPE))
+              .send()
+              .join()
+              .items();
+          if (found.isEmpty()) {
+            return false;
+          }
+          element.set(found.getFirst().getElementId());
+          return true;
+        },
+        Duration.ofSeconds(150),
+        Duration.ofSeconds(1),
+        "the cluster to hold a job of type '%s'. Under 'use-prefix' a job type of this module "
+            .formatted(CONNECTOR_JOB_TYPE)
+            + "would carry the module and the process, and a connector's does not");
+    return element.get();
 
   }
 

@@ -14,10 +14,10 @@ import io.vanillabp.camunda8.Camunda8ReleaseLine;
  * The application decides this version, not the adapter. The platform BOM an application
  * imports manages <code>protobuf-java</code>. An imported BOM beats every version which a
  * dependency brings. So the pin in this repository's parent POM covers our own build and
- * reaches nobody else. Measured in September 2026: on the 8.10 line, both platforms hand
- * an application a runtime OLDER than the client's gencode. On the two older lines they
- * hand it a newer one, which protobuf allows. The section "Release lines" of the README
- * has the table.
+ * reaches nobody else. Whether an application's runtime is new enough depends on its
+ * platform BOM and on the gencode of its client, the version the generated classes check for.
+ * That gencode is not always the protobuf-java version which the client's POM declares. The
+ * section "Release lines" of the README has the measured numbers of every line.
  * <p>
  * So the adapter asks the question itself, at startup, where a message can name the fix.
  * It loads one generated class and reads what protobuf says about it. That costs a class

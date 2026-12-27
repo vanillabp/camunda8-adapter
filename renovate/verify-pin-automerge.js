@@ -19,9 +19,10 @@
  * Where a preset matters, it is a preset written here and merged with Renovate's own
  * merger, which is the last case below.
  *
- * Run it from the repository root, with the renovate package installed:
+ * Run it from the repository root, with the Renovate version installed which
+ * .github/workflows/checks.yaml names:
  *
- *   npm install --no-save renovate
+ *   npm install --no-save renovate@<that version>
  *   node renovate/verify-pin-automerge.js
  */
 
@@ -33,11 +34,14 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { init: initLogger } = require('renovate/dist/logger/index.js');
-const { get } = require('renovate/dist/modules/versioning/index.js');
-const { mergeChildConfig } = require('renovate/dist/config/utils.js');
-const { getBucket } = require('renovate/dist/workers/repository/process/lookup/bucket.js');
-const { applyPackageRules } = require('renovate/dist/util/package-rules/index.js');
+// internal files of Renovate, loaded so that a move inside Renovate says what it is
+const { internal } = require('./renovate-internals.js');
+
+const { init: initLogger } = internal('dist/logger/index.js', ['init']);
+const { get } = internal('dist/modules/versioning/index.js', ['get']);
+const { mergeChildConfig } = internal('dist/config/utils.js', ['mergeChildConfig']);
+const { getBucket } = internal('dist/workers/repository/process/lookup/bucket.js', ['getBucket']);
+const { applyPackageRules } = internal('dist/util/package-rules/index.js', ['applyPackageRules']);
 
 const configFile = path.join(__dirname, '..', 'renovate.json');
 const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
@@ -136,10 +140,15 @@ async function main() {
     console.log(`ok   ${currentValue} -> ${newValue} waits for a person as well`);
   }
 
-  // Every pin this repository declares, read from the managers themselves. A line added
-  // later is a pin nobody wrote this check for, and it has to be covered the same way,
-  // because falling back into the automerge is the failure this is all about.
-  for (const manager of config.customManagers) {
+  // Every client pin this repository declares, read from the managers themselves. A line
+  // added later is a pin nobody wrote this check for, and it has to be covered the same way,
+  // because falling back into the automerge is the failure this is all about. A manager for
+  // anything else than the client, the Renovate version of the workflow for example, is no
+  // line pin and is left out.
+  const clientPins = config.customManagers.filter(
+    (manager) => manager.packageNameTemplate === 'io.camunda:camunda-client-java');
+  assert.ok(clientPins.length > 0, 'renovate.json declares no client pin at all');
+  for (const manager of clientPins) {
     const depName = manager.depNameTemplate;
     const update = await resolve({
       depName,

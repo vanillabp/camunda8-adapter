@@ -22,6 +22,8 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import io.vanillabp.camunda8.client.Camunda8ClientFactory;
+import io.vanillabp.camunda8.client.Camunda8Drain;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -55,6 +57,10 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * The test boots the applications itself and does not use {@code @SpringBootTest}. The
  * reason is the same as in {@link Camunda8ShutdownDrainIT}: shutting one down is part of the
  * scenario, and Spring's test context is a cache which expects to own that lifecycle.
+ * <p>
+ * The warnings which this test asks NOT to be in the output are read from constants of the
+ * main code. No case of this test makes the adapter write them on purpose, so no assertion
+ * here can ask for them positively. The unit tests of the core module do.
  */
 @ExtendWith(SuppressOutputExtension.class)
 @SuppressOutputExtension.SuppressBackgroundOutput
@@ -303,7 +309,7 @@ public class Camunda8RestartDeliveryIT extends TestOnTheSharedCluster {
             + ": "
             + whatTheShutdownSaid(ofThisTest));
     assertFalse(
-        ofThisTest.contains("did not stop workflow processing"),
+        ofThisTest.contains(Camunda8ClientFactory.THE_SHUTDOWN_DID_NOT_STOP_WORKFLOW_PROCESSING),
         "the ordinary Spring Boot shutdown reaches the adapter, so the backstop of the client factory stays "
             + "silent: "
             + whatTheShutdownSaid(ofThisTest));
@@ -364,7 +370,7 @@ public class Camunda8RestartDeliveryIT extends TestOnTheSharedCluster {
    * long before the shutdown starts. So a cut handler is a defect of the adapter, not a slow
    * cluster.
    */
-  private static final String A_HANDLER_WAS_CUT_OFF = "is being cut off";
+  private static final String A_HANDLER_WAS_CUT_OFF = Camunda8Drain.A_HANDLER_IS_CUT_OFF;
 
   /**
    * @param logged What was printed
@@ -411,7 +417,7 @@ public class Camunda8RestartDeliveryIT extends TestOnTheSharedCluster {
           "drained after",
           "was stopped after",
           "was still running after the shutdown waited",
-          "did not stop workflow processing",
+          Camunda8ClientFactory.THE_SHUTDOWN_DID_NOT_STOP_WORKFLOW_PROCESSING,
           "Workflow processing stopped",
           "Closing Camunda 8 client");
 

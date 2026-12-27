@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:zeebe="http://camunda.org/schema/zeebe/1.0"
+                  id="Definitions_OwnAggregateCalled"
+                  targetNamespace="http://bpmn.io/schema/bpmn">
+  <!-- the process which OwnAggregateCallerProcess calls. It is the bpmnProcess of a workflow
+       service of its own, so it is a workflow of its own and not a called process in the
+       sense of VanillaBP. It waits at a task until the test completes it or cancels the
+       caller -->
+  <bpmn:process id="OwnAggregateCalledProcess" isExecutable="true">
+    <bpmn:startEvent id="OwnAggregateCalledStart">
+      <bpmn:outgoing>Flow_ToTheCalledTask</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="Flow_ToTheCalledTask" sourceRef="OwnAggregateCalledStart" targetRef="Activity_AwaitInTheCalled" />
+    <bpmn:serviceTask id="Activity_AwaitInTheCalled">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="awaitInTheCalled" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToTheCalledTask</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToTheCalledEnd</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="Flow_ToTheCalledEnd" sourceRef="Activity_AwaitInTheCalled" targetRef="OwnAggregateCalledEnd" />
+    <bpmn:endEvent id="OwnAggregateCalledEnd">
+      <bpmn:incoming>Flow_ToTheCalledEnd</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+</bpmn:definitions>

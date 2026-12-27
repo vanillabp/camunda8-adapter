@@ -2,7 +2,6 @@ package io.vanillabp.camunda8.springboot.it;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -12,6 +11,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
 import org.junit.jupiter.api.DisplayName;
@@ -28,6 +28,7 @@ import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.camunda8.client.Camunda8UserTaskProbe;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
 import io.vanillabp.camunda8.wiring.Camunda8TaskWiring;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -74,10 +75,19 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * <p>
  * The class is skipped when Docker is unavailable
  * ({@code @Testcontainers(disabledWithoutDocker = true)}).
+ * <p>
+ * A phrase which a check asks NOT to be in a reading is the same constant which the reading is
+ * written with, and another check asks for it positively. If the phrase is reworded, both
+ * follow, instead of the negative check quietly looking for words nobody writes any more.
  */
 @ExtendWith(SuppressOutputExtension.class)
 @SuppressOutputExtension.SuppressBackgroundOutput
 public class Camunda8ProbeOfAnOpenUserTaskIT extends TestOnTheSharedCluster {
+
+  /**
+   * What this test records where the cluster's index holds no job of a key.
+   */
+  private static final String NO_JOB_OF_THAT_KEY = "no job of that key";
 
   /**
    * The job type of the {@code creating} listener of the managed task. Nothing in this
@@ -254,7 +264,7 @@ public class Camunda8ProbeOfAnOpenUserTaskIT extends TestOnTheSharedCluster {
       measured.add("the job search by the user-task key: "
           + theIndexOnAUserTaskKey);
       assertTrue(
-          "no job of that key".equals(theIndexOnAUserTaskKey),
+          NO_JOB_OF_THAT_KEY.equals(theIndexOnAUserTaskKey),
           "The index answered about a USER-TASK key with a job. The values a 404 message takes "
               + "from it would then belong to a task of the other kind: "
               + String.join("; ", measured));
@@ -468,7 +478,7 @@ public class Camunda8ProbeOfAnOpenUserTaskIT extends TestOnTheSharedCluster {
               + "message of a 404 loses those values: "
               + String.join("; ", measured));
       assertFalse(
-          theIndexOnceTheJobWasOver.contains("no job of that key"),
+          theIndexOnceTheJobWasOver.contains(NO_JOB_OF_THAT_KEY),
           "The index dropped a job which is over. If it does that, a search would be a way to ask "
               + "whether the cluster holds one, and this adapter asks the engine instead: "
               + String.join("; ", measured));
@@ -547,7 +557,7 @@ public class Camunda8ProbeOfAnOpenUserTaskIT extends TestOnTheSharedCluster {
 
     final var found = Camunda8UserTaskProbe.theJobTheIndexHoldsFor(client, key);
     return found == null
-        ? "no job of that key"
+        ? NO_JOB_OF_THAT_KEY
         : "a job of type '%s' at element '%s' of process '%s', state %s"
             .formatted(found.type(), found.elementId(), found.bpmnProcessId(), found.state());
 
@@ -614,30 +624,33 @@ public class Camunda8ProbeOfAnOpenUserTaskIT extends TestOnTheSharedCluster {
    */
   private static ActivatedJob awaitTheListenerJob(
       final CamundaClient client,
-      final String jobType) throws InterruptedException {
+      final String jobType) {
 
-    final var deadline = System.currentTimeMillis() + 120_000;
-    while (System.currentTimeMillis() < deadline) {
-      final var jobs = Camunda8JobLease
-          .leaseTheActivation(
-              client
-                  .newActivateJobsCommand()
-                  .jobType(jobType)
-                  .maxJobsToActivate(1)
-                  .timeout(A_LISTENER_JOB_IS_HELD_FOR))
-          .send()
-          .join()
-          .getJobs();
-      if (!jobs.isEmpty()) {
-        return jobs.getFirst();
-      }
-      Thread.sleep(250);
-    }
-    return fail(
-        "no job of type '"
+    final var found = new AtomicReference<ActivatedJob>();
+    Await.until(
+        () -> {
+          final var jobs = Camunda8JobLease
+              .leaseTheActivation(
+                  client
+                      .newActivateJobsCommand()
+                      .jobType(jobType)
+                      .maxJobsToActivate(1)
+                      .timeout(A_LISTENER_JOB_IS_HELD_FOR))
+              .send()
+              .join()
+              .getJobs();
+          if (jobs.isEmpty()) {
+            return false;
+          }
+          found.set(jobs.getFirst());
+          return true;
+        },
+        Duration.ofSeconds(120),
+        Duration.ofMillis(250),
+        "a job of type '"
             + jobType
-            + "' within 120 seconds, so the cluster never reached the element this measurement is "
-            + "about");
+            + "'. Without one, the cluster never reached the element this measurement is about");
+    return found.get();
 
   }
 

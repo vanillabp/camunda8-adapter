@@ -48,6 +48,10 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * <p>
  * A listener somebody modelled follows the same rule. It asks for retries by writing
  * <code>retries</code> on the listener itself. See decision 87.
+ * <p>
+ * The words of the warning about a failed job come from {@link Camunda8JobHandler#FAILING_THE_JOB}.
+ * Tests elsewhere ask that a job was NOT failed, and this class proves that the warning does
+ * contain those words.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class Camunda8ModelledRetriesTest {
@@ -180,6 +184,10 @@ public class Camunda8ModelledRetriesTest {
     final var logged = output.getOut() + output.getErr();
     assertTrue(logged.contains("NoRetries") && logged.contains("'retries'"), "the log says why: "
         + logged);
+    // other tests ask that a job was NOT failed, by these words
+    assertTrue(logged.contains(Camunda8JobHandler.FAILING_THE_JOB
+        + " with no retries left"), "and what it did: "
+            + logged);
 
   }
 

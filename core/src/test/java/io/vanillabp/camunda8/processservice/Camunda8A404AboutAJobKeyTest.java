@@ -59,6 +59,10 @@ import io.vanillabp.spi.process.TaskNotFoundException;
  * <p>
  * What the caller gets is unchanged. That is why every case below asserts the outcome next to
  * the words.
+ * <p>
+ * A sentence which a case asks NOT to be in the line is asserted to be there by another case
+ * of this class. If the line is reworded, that positive assertion fails, instead of the
+ * negative one quietly checking nothing.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class Camunda8A404AboutAJobKeyTest {
@@ -66,6 +70,11 @@ public class Camunda8A404AboutAJobKeyTest {
   private static final WorkflowScope SCOPE = WorkflowScope.of("loan-approval", "LoanApproval");
 
   private static final String TASK_ID = "2251799813685322";
+
+  /**
+   * What the line says about a user task of version 1, and only about one.
+   */
+  private static final String THE_SHAPE_OF_VERSION_1 = "the way VanillaBP modelled one up to its release 1.6.3";
 
   private final CamundaClient client = mock(CamundaClient.class);
 
@@ -119,6 +128,10 @@ public class Camunda8A404AboutAJobKeyTest {
         () -> "the job type says which kind of task it is, and the element says where to look: "
             + line);
     assertTrue(
+        line.contains(THE_SHAPE_OF_VERSION_1),
+        () -> "it says where that kind of task comes from: "
+            + line);
+    assertTrue(
         line.contains("CREATED"),
         () -> "whether the task is still open is what the job's state says, so the state is in it: "
             + line);
@@ -156,7 +169,7 @@ public class Camunda8A404AboutAJobKeyTest {
         () -> "so the message names the call which does fit: "
             + line);
     assertFalse(
-        line.contains("release 1.6.3"),
+        line.contains(THE_SHAPE_OF_VERSION_1),
         () -> "and it says nothing about version 1's user tasks, which this is not: "
             + line);
 

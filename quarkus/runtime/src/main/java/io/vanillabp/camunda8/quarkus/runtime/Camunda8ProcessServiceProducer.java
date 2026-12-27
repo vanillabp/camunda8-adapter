@@ -10,6 +10,7 @@ import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.deployment.Camunda8DeploymentService;
 import io.vanillabp.camunda8.processservice.Camunda8ProcessService;
+import io.vanillabp.integration.adapter.migration.config.IsoDuration;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
 import io.vanillabp.integration.adapter.spi.MigratableProcessService;
 import io.vanillabp.integration.adapter.spi.NameClashAvoidanceSupport;
@@ -84,6 +85,8 @@ public class Camunda8ProcessServiceProducer {
           final var asyncTaskLockRenewal = adapterKeys != null
               ? adapterKeys
                   .asyncTaskLockRenewal()
+                  // the registry this producer depends on has checked the text already
+                  .map(IsoDuration::parse)
                   .orElse(Camunda8AdapterConfiguration.DEFAULT_ASYNC_TASK_LOCK_RENEWAL)
               : Camunda8AdapterConfiguration.DEFAULT_ASYNC_TASK_LOCK_RENEWAL;
           final var processService = new Camunda8ProcessService<>(

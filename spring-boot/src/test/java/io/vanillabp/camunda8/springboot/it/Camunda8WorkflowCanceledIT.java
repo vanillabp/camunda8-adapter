@@ -2,8 +2,8 @@ package io.vanillabp.camunda8.springboot.it;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.springboot.SpringBootTestOnTheSharedCluster;
 import io.vanillabp.camunda8.wiring.Camunda8CancelListeners;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.service.WorkflowEnd;
 
@@ -33,13 +34,14 @@ import io.vanillabp.spi.service.WorkflowEnd;
  * fail, so their run costs no container for it. That line is GA, so every pull request runs
  * this class.
  * <p>
- * The instance waits at a SERVICE task. Once, that was the only shape which could be
- * canceled here. On 8.10.0-alpha5 an instance which held a Camunda-managed user task could
- * not be canceled at all. The <code>canceling</code> task-listener job was created and never
- * handed out. So the instance stayed ACTIVE, and the process listener never fired, because
- * the cluster runs it only after every child element has terminated. That is
- * camunda/camunda#58193, and it is fixed from 8.10.0-rc1 on. Widening this class to a user
- * task is open work.
+ * The instance waits at a service task in one case and at a Camunda-managed user task in the
+ * other. The second case runs through two listener jobs. The cluster first hands out the job
+ * of the <code>canceling</code> listener of the task, and it ends the element only after the
+ * adapter answered it. Only then, with every child element terminated, does the
+ * <code>cancel</code> listener of the process fire. {@link Camunda8CancelListeners} holds what
+ * the adapter answers there. On 8.10.0-alpha5 that path was broken: the job of the
+ * <code>canceling</code> listener was created and never handed out, so the instance stayed
+ * ACTIVE. That is camunda/camunda#58193, fixed from 8.10.0-rc1 on.
  */
 @ExtendWith(SuppressOutputExtension.class)
 @SuppressOutputExtension.SuppressBackgroundOutput
@@ -48,6 +50,11 @@ import io.vanillabp.spi.service.WorkflowEnd;
     classes = DockerTestApplication.class,
     properties = "spring.config.name=camunda8-it")
 public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(200);
 
   /**
    * Whether the release line of this build reports the cancelation of an instance at all. It
@@ -82,12 +89,43 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
         .execute(status -> workflowService.startWorkflow(new CanceledDockerAggregate()).getId());
     CanceledDockerWorkflowService.ENDED_AS.remove(String.valueOf(aggregateId));
 
-    awaitUntil(
+    Await.until(
         () -> openTaskOf(aggregateId) != null,
-        60000,
+        Duration.ofSeconds(60), ASK_EVERY,
         "the instance to reach its asynchronous task");
 
-    final var instanceKey = theInstanceOf(aggregateId);
+    cancel(theInstanceOf(aggregateId));
+
+    assertTheEndIsReportedAsCanceled(aggregateId);
+
+  }
+
+  @Test
+  @DisplayName("An instance canceled at a Camunda user task reports its end as CANCELED")
+  public void anInstanceCanceledAtAUserTaskReportsItsEnd() throws Exception {
+
+    final var aggregateId = transactionTemplate
+        .execute(status -> {
+          final var aggregate = new CanceledDockerAggregate();
+          aggregate.setUserTaskWanted(true);
+          return workflowService.startWorkflow(aggregate).getId();
+        });
+    CanceledDockerWorkflowService.ENDED_AS.remove(String.valueOf(aggregateId));
+
+    Await.until(
+        () -> userTaskOf(aggregateId) != null,
+        Duration.ofSeconds(60), ASK_EVERY,
+        "the instance to reach its Camunda user task");
+
+    cancel(theInstanceOfTheUserTask(aggregateId));
+
+    assertTheEndIsReportedAsCanceled(aggregateId);
+
+  }
+
+  private void cancel(
+      final long instanceKey) {
+
     clientFactoryRegistry
         .getFactory("c8")
         .getClient()
@@ -95,12 +133,17 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
         .send()
         .join();
 
+  }
+
+  private void assertTheEndIsReportedAsCanceled(
+      final Long aggregateId) throws Exception {
+
     // the aggregate and not the map. The handler fills both. But the map is written inside
     // the transaction of the delivery, so it is visible before that transaction committed.
     // At that moment a reader of the database would still see the aggregate as it was
-    awaitUntil(
+    Await.until(
         () -> endedAsOf(aggregateId) != null,
-        60000,
+        Duration.ofSeconds(60), ASK_EVERY,
         "the application to have stored the end of the workflow");
 
     assertEquals(
@@ -139,6 +182,48 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
   }
 
   /**
+   * The key of the Camunda user task which the user task method wrote, or <code>null</code>
+   * while the instance has not reached the user task yet.
+   */
+  private String userTaskOf(
+      final Long aggregateId) {
+
+    return transactionTemplate
+        .execute(status -> repository.findById(aggregateId).map(CanceledDockerAggregate::getUserTaskId).orElse(null));
+
+  }
+
+  /**
+   * The process instance key of the workflow of that aggregate, read from its Camunda user
+   * task. The search is fed asynchronously, as for the job below.
+   */
+  private long theInstanceOfTheUserTask(
+      final Long aggregateId) throws Exception {
+
+    final var instanceKey = new AtomicLong(0L);
+    Await.until(
+        () -> {
+          final var userTasks = clientFactoryRegistry
+              .getFactory("c8")
+              .getClient()
+              .newUserTaskSearchRequest()
+              .filter(filter -> filter.userTaskKey(Long.parseLong(userTaskOf(aggregateId))))
+              .send()
+              .join()
+              .items();
+          if (userTasks.isEmpty()) {
+            return Boolean.FALSE;
+          }
+          instanceKey.set(userTasks.getFirst().getProcessInstanceKey());
+          return Boolean.TRUE;
+        },
+        Duration.ofSeconds(60), ASK_EVERY,
+        "the search to report the user task the instance waits at");
+    return instanceKey.get();
+
+  }
+
+  /**
    * The process instance key of the workflow of that aggregate. It is read from the job which
    * the application holds open.
    * <p>
@@ -149,7 +234,7 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
       final Long aggregateId) throws Exception {
 
     final var instanceKey = new AtomicLong(0L);
-    awaitUntil(
+    Await.until(
         () -> {
           final var jobs = clientFactoryRegistry
               .getFactory("c8")
@@ -165,25 +250,9 @@ public class Camunda8WorkflowCanceledIT extends SpringBootTestOnTheSharedCluster
           instanceKey.set(jobs.getFirst().getProcessInstanceKey());
           return Boolean.TRUE;
         },
-        60000,
+        Duration.ofSeconds(60), ASK_EVERY,
         "the search to report the job the application holds open");
     return instanceKey.get();
-
-  }
-
-  private void awaitUntil(
-      final Supplier<Boolean> condition,
-      final long timeoutMillis,
-      final String description) throws InterruptedException {
-
-    final var deadline = System.currentTimeMillis() + timeoutMillis;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      if (System.currentTimeMillis() > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description);
-      }
-      Thread.sleep(200);
-    }
 
   }
 

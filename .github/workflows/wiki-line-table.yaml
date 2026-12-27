@@ -38,9 +38,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Clone the wiki
-        run: git clone
-          "https://${{ secrets.VANILLABP_USER_NAME }}:${{ secrets.VANILLABP_USER_TOKEN }}@github.com/$WIKI"
-          wiki
+        # The user and the token reach the command as environment variables, like every
+        # other value from outside: an expression would be put into the script itself.
+        env:
+          WIKI_USER: "${{ secrets.VANILLABP_USER_NAME }}"
+          WIKI_TOKEN: "${{ secrets.VANILLABP_USER_TOKEN }}"
+        run: git clone "https://$WIKI_USER:$WIKI_TOKEN@github.com/$WIKI" wiki
       - name: Write the table and push it if it moved
         run: |
           set -euo pipefail

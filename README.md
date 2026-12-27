@@ -15,6 +15,39 @@ Developers who want to **use** this adapter should refer to the
 on are documented in the [VanillaBP Wiki](https://github.com/vanillabp/adapter-platform-integration/wiki). This
 `README.md` is aimed at contributors.
 
+1. [Status](#status)<br>
+   What the adapter delivers today, and where to read what it cannot deliver.
+2. [Documentation and supported platforms](#documentation-and-supported-platforms)<br>
+   The two platforms, their coverage, and the weekly load run.
+3. [Release lines](#release-lines)<br>
+   Why the adapter is published once per Camunda minor, and how the lines are built and tested.
+4. [Dependencies](#dependencies)<br>
+   What an application adds per platform, and the libraries of the client it has to watch.
+5. [Configuration](#configuration)<br>
+   The keys of an adapter instance, and what the adapter does at the cluster.
+6. [Outbound operations: one handler per operation](#outbound-operations-one-handler-per-operation)<br>
+   How everything the adapter sends to the cluster is one handler per operation.
+7. [Decision log](#decision-log)<br>
+   The decisions the code relies on, and how the code cites them.
+8. [Known deviations](#known-deviations)<br>
+   What the adapter does not deliver on Camunda 8, and why.
+9. [What an operator gets to see](#what-an-operator-gets-to-see)<br>
+   The meters and log entries the adapter adds to those of the platform.
+10. [What this adapter says about a value type](#what-this-adapter-says-about-a-value-type)<br>
+    Which Java types arrive back from a Camunda 8 variable as what they were.
+11. [Camunda 8 client](#camunda-8-client)<br>
+    Why the adapter uses the plain Java client and not Camunda's Spring SDK.
+12. [Native images](#native-images)<br>
+    How the Quarkus extension builds into a native image.
+13. [Building](#building)<br>
+    What to install first, and the command which builds the repository.
+14. [Test coverage](#test-coverage)<br>
+    The report per platform, and the gate which breaks the build.
+15. [Noteworthy & Contributors](#noteworthy--contributors)<br>
+    Who built VanillaBP, and why.
+16. [License](#license)<br>
+    The license, Apache 2.0.
+
 ## Status
 
 **Feature-complete against the VanillaBP 2 adapter SPI.** The adapter connects to a
@@ -38,6 +71,20 @@ This adapter runs on both platforms VanillaBP supports:
 
 Coverage is measured separately per platform - a platform's tests never cover the other
 platform's code. Click a badge to open the respective report.
+
+Once a week, the fixed work of the platform's load run runs against a real Camunda 8 cluster: once
+with the adapter of the current commit and once with the newest release of the same line. The
+graph shows the median of the current commit divided by the median of the release, week by week. A
+line near 1.0 means that a change did not make the adapter cost more on the same cluster. It does
+not say how fast your application will be, and it is not comparable with the graphs of another
+adapter or of the platform. A changed number of database statements per start, completion or
+message opens an issue at once. A time opens one when it is more than ten percent slower in two
+weeks in a row. Every row of the record names the release line, the cluster image and the client of
+both sides, so a new cluster version can be told apart from a change of ours.
+[`load-test/README.md`](./load-test/README.md) says what the run measures and how to run it
+yourself.
+
+![Load run, Spring Boot](https://raw.githubusercontent.com/wiki/vanillabp/camunda8-adapter/load/spring-boot.svg)
 
 The mechanisms this adapter plugs into are drawn in `migration-adapter/README.md` of
 `adapter-platform-integration`. Each picture sits in the section which describes its mechanism,
@@ -66,20 +113,31 @@ workflow started and its task was never delivered.
 
 The adapter is therefore published once per Camunda 8 minor, with the minor in the version:
 
-|  Channel   |   Version    |  Line  | What lands there |
-|------------|--------------|--------|------------------|
-| bugfix     | `2.x.y-8.8`  | `8.8`  | bugfixes only    |
-| bugfix     | `2.x.y-8.9`  | `8.9`  | bugfixes only    |
-| current GA | `2.x.y-8.10` | `8.10` | everything       |
+|  Channel   |        Version        |  Line  |       What lands there        |
+|------------|-----------------------|--------|-------------------------------|
+| bugfix     | `2.x.y-8.8`           | `8.8`  | bugfixes only                 |
+| bugfix     | `2.x.y-8.9`           | `8.9`  | bugfixes only                 |
+| current GA | `2.x.y-8.10`          | `8.10` | everything                    |
+| preview    | `2.x.y-8.11-SNAPSHOT` | `8.11` | snapshot only, never released |
 
-There is no preview line at the moment. 8.10 was the preview line until Camunda released
-`8.10.0` on 2026-09-29, and the next preview line is the one built against the first
-pre-release of 8.11. Two bugfix lines instead of one is deliberate, see
+A preview line is never released. It only gets its snapshot, `<version>-<line>-SNAPSHOT` like
+every line, until Camunda releases that minor and the line becomes a GA line. See decision 115.
+
+8.11 is the preview line. It is built against an alpha of the Camunda 8.11 client, and its tests
+run against the cluster image of the same alpha. It is built and tested in the nightly matrix
+only, never in the checks of a pull request. An alpha cluster can have bugs which this adapter
+cannot fix, and such a bug must not hold up a pull request for the released lines. When the
+night finds one, it goes into the list below and not into a workaround. Camunda's release of
+`8.11.0` moves the pin to that release, takes `camunda8.line.preview` out of the profile and makes
+8.11 the current GA line. 8.10 was the preview line until Camunda released `8.10.0` on
+2026-09-29. Two bugfix lines instead of one is deliberate, see
 [How long a line lives](#how-long-a-line-lives).
+
+Known bugs of the 8.11 alpha cluster: none so far.
 
 The table names the minor of each line and no patch level, because a patch level moves
 without anybody editing this file. The patch a line is pinned to is one property per line
-in the root POM, `camunda8.version.line-8.8` and its two siblings, and Renovate moves them
+in the root POM, `camunda8.version.line-8.8` and its siblings, and Renovate moves them
 one at a time. Read the pins there.
 
 The tested cluster has the version of the pinned client. The cluster image is built from the
@@ -87,6 +145,13 @@ same property, so the two cannot drift apart. No other cluster version is suppor
 newer patch level of the same minor version is not tested, which is not the same as not
 supported. A line normally serves the patch levels above its pin as well. But that is Camunda's
 promise and not this project's test result.
+
+The artifact `camunda8-adapter-test-support` names both numbers: the cluster image and the
+client it was built against (`ClusterUnderTest.image()` and `ClusterUnderTest.clientVersion()`).
+An extension which takes it as a test dependency compares its own client with our client, not
+with the cluster. In its build, client and image may come from two properties, and an older
+client against a newer cluster still looks green: a new enum value only arrives as
+`UNKNOWN_ENUM_VALUE`.
 
 The start compares the cluster with the client it was built against. Only the minor version
 counts, and the start never stops because of it:
@@ -232,15 +297,17 @@ hand the adapter that block while the application boots. `Camunda8StartupReportB
 `Camunda8StartupReportTest` check that. If this wiring broke, the finding would go into the
 plain log instead. There it is one line among many and reads like nothing happened.
 
-Snapshots carry the line as well: `2.0.0-8.8-SNAPSHOT`, `2.0.0-8.9-SNAPSHOT` and
-`2.0.0-8.10-SNAPSHOT`. So a project can try the line it will use before that line is released.
-A build without a profile produces the current GA line, `2.0.0-8.10-SNAPSHOT`. See decision 80.
+Snapshots carry the line as well: `2.0.1-8.8-SNAPSHOT`, `2.0.1-8.9-SNAPSHOT`,
+`2.0.1-8.10-SNAPSHOT` and `2.0.1-8.11-SNAPSHOT`. So a project can try the line it will use before
+that line is released.
+A build without a profile produces the current GA line, `2.0.1-8.10-SNAPSHOT`. See decision 80.
 
 ### Which line to use, and moving to the next one
 
 Take the line whose pin is at or below your cluster's minor. On 8.8 that is `-8.8`, on 8.9
 that is `-8.9`, and on 8.10 and above `-8.10`. The newest line is where features land, so a
-cluster on 8.10 should be on `-8.10`.
+cluster on 8.10 should be on `-8.10`. The snapshot of the preview line, `-8.11-SNAPSHOT`, is
+there to try an alpha cluster of 8.11. It is no line to run in production.
 
 Moving to the next line means upgrading the cluster, so it is one decision and not two.
 Renovate will not do it behind your back: the version suffix is read as a compatibility
@@ -270,12 +337,12 @@ It did not. The reason the lines exist is that a VanillaBP bugfix has to be deli
 without a Camunda cluster upgrade, and dropping 8.8 would have told everybody on an 8.8
 cluster to upgrade to get the next fix. Camunda supports 8.8 until April 2027, so such a
 cluster is in support and its application is not. So 8.8 and 8.9 are both bugfix lines now,
-8.10 is the current GA line, and there is no preview line until Camunda publishes the first
-8.11 pre-release.
+8.10 is the current GA line, and 8.11 is the preview line.
 
-What that costs is CI. Three lines are three cluster runs per pull request, and the 8.11
-preview line will make it four. The work per line is close to nothing, because every line is
-built from this one source tree, so the matrix is the whole bill.
+What that costs is CI. Three GA lines are three cluster runs per pull request. The 8.11
+preview line makes the nightly matrix four columns wide, and a pull request stays at three,
+because it does not build the preview line. The work per line is close to nothing, because
+every line is built from this one source tree, so the matrix is the whole bill.
 
 A line is carried as long as Camunda keeps its minor in standard maintenance, and it ends
 on that date and not earlier. The date is Camunda's own, published per minor in its
@@ -290,8 +357,8 @@ so while Camunda still fixes your cluster this project still fixes the adapter f
 
 Camunda maintains a minor for 18 months and releases one every six months, so three minors
 are in maintenance at any moment. A preview line sits beside them from the first pre-release
-of the next minor until its GA, which is what makes the matrix four columns for most of a
-cycle. The dates line up as well: 8.8 leaves maintenance in April 2027 and the next minor is
+of the next minor until its GA, which is what makes the nightly matrix four columns for most of
+a cycle. The dates line up as well: 8.8 leaves maintenance in April 2027 and the next minor is
 due in the same April, so the column 8.11 adds is the one 8.8 gives back.
 
 This says when a line ends, not which lines exist. 8.7 is maintained until October 2026 and
@@ -308,10 +375,9 @@ a Maven profile that selects the client pin, and with it the cluster the integra
 run against:
 
 ```bash
-mvn install                                          # current GA line, 2.0.0-8.10-SNAPSHOT
-mvn -Pline-8.8 -Drevision=2.0.0-8.8-SNAPSHOT clean install  # snapshot of the oldest line
+mvn install                                          # current GA line, 2.0.1-8.10-SNAPSHOT
+mvn -Pline-8.8 -Drevision=2.0.1-8.8-SNAPSHOT clean install  # snapshot of the oldest line
 mvn -Pline-8.8 -Drevision=2.1.0-8.8 clean install    # a release of the oldest line
-mvn -Pline-8.10 -Drevision=2.1.0-8.10-alpha1 clean install
 ```
 
 Switching a line always needs `clean`, and the CI does it that way. Classes compiled against one
@@ -338,15 +404,13 @@ it a client older than the code it runs. Since then, `Camunda8PublishedPomTest` 
 published POM on every line and compares the client version in it with the client the build was
 compiled against.
 
-What that test knows about a published POM sits in `PublishedPom`, published as
-`io.vanillabp:camunda8-adapter-published-pom` from the module
-`published-pom`. The Business Cockpit's Camunda 8 adapter makes the same promise and calls the
-same assertions, so neither repository keeps a copy which could drift. The module has no
-dependencies at all, because the class only reads a file and throws an `AssertionError`. A
-caller says with `inTheRun(...)` which run it is asking about, and every failure message repeats
-it. The reason: a version like `2.0.0-8.9-SNAPSHOT` names the line by itself, but a version
-given with `-Drevision` does not have to. And this module knows the line it was built for, not
-the line the caller is testing.
+What that test knows about a published POM sits in `PublishedPom` of the platform's
+`io.vanillabp:test-utils`. Every repository which publishes flattened POMs can call the same
+assertions, so no repository keeps a copy which could drift. The class needs nothing but the JDK,
+because it only reads a file and throws an `AssertionError`. A caller says with `inTheRun(...)`
+which run it is asking about, and every failure message repeats it. The reason: a version like
+`2.0.0-8.9-SNAPSHOT` names the line by itself, but a version given with `-Drevision` does not have
+to. And `test-utils` knows nothing about the release lines of this adapter.
 
 Nothing else of ours reaches an application either, and that is the point of dropping the
 parent. What this repository pins for its own build is chosen for the newest line, and a
@@ -371,11 +435,12 @@ on every line.
 
 What a line did need so far is a dependency pin and not code. Each client brings generated
 protobuf code (gencode), and protobuf refuses a runtime older than its gencode. A newer runtime
-is fine. The Spring Boot BOM (bill of materials) manages a protobuf version of its own, and an
-imported BOM beats a transitive dependency. So the parent POM manages `protobuf-java` itself,
-before that import, at a version high enough for every pinned client: the `protobuf-java`
-version which the POM of the newest client names. That number is never older than the gencode
-of any client, so one number covers all three lines.
+is fine. The Spring Boot BOM (bill of materials) and the Quarkus BOM each manage a protobuf
+version of their own, and an imported BOM beats a transitive dependency. So the root POM manages
+`protobuf-java` itself, and an entry of the root POM beats every BOM a module imports. The
+version is high enough for every pinned client: the `protobuf-java` version which the POM of the
+newest client names. That number is never older than the gencode of any client, so one number
+covers every line.
 
 The number cannot be derived. A `dependencyManagement` version has to be written down before the
 client is resolved, so Maven cannot take it out of the client's own POM. What the build can do
@@ -398,13 +463,13 @@ That pin only sets the classpath of this build and reaches no application, becau
 POMs carry no `dependencyManagement`. So one number per line would change nothing for a user. It
 would only lower the version the older lines are tested against. That is why there is a single
 number. What an application gets instead, read on 2026-11-13 from the clients pinned then and
-from the platform BOMs:
+from the platform BOMs (the Quarkus column on 2026-12-25):
 
-| Line |  Client  | Its gencode | Its POM names | Spring Boot 4.0 | Spring Boot 4.1.2 | Quarkus 3.40.1.1 |
-|------|----------|-------------|---------------|-----------------|-------------------|------------------|
-| 8.8  | `8.8.46` | 4.31.1      | 4.31.1        | 4.31.1          | 4.36.2            | 4.35.0           |
-| 8.9  | `8.9.28` | 4.33.6      | 4.33.6        | 4.33.6          | 4.36.2            | 4.35.0           |
-| 8.10 | `8.10.9` | 4.34.2      | 4.36.2        | 4.36.2          | 4.36.2            | 4.35.0           |
+| Line |  Client  | Its gencode | Its POM names | Spring Boot 4.0 | Spring Boot 4.1.2 | Quarkus 4.0.2.1 |
+|------|----------|-------------|---------------|-----------------|-------------------|-----------------|
+| 8.8  | `8.8.46` | 4.31.1      | 4.31.1        | 4.31.1          | 4.36.2            | 4.35.1          |
+| 8.9  | `8.9.28` | 4.33.6      | 4.33.6        | 4.33.6          | 4.36.2            | 4.35.1          |
+| 8.10 | `8.10.9` | 4.34.2      | 4.36.2        | 4.36.2          | 4.36.2            | 4.35.1          |
 
 Spring Boot manages `protobuf-java` from 4.1 on (4.1.0 manages 4.34.2, 4.1.1 manages 4.35.1) and
 Quarkus manages it in every version. An imported BOM wins over anything the adapter brings. Spring
@@ -446,41 +511,68 @@ lexically. One comparison goes wrong, and it is the whole risk of a suffix:
 the suffix as a compatibility value instead of a version part, which fixes exactly that.
 `renovate/verify-line-gating.js` runs the check in CI, including the case above.
 
-A pre-release of a preview line is written `2.2.0-8.11-alpha1`: the qualifier comes after the
-line, so the line always sits in the same place, and Maven sorts
-`2.2.0-8.11-alpha1 < 2.2.0-8.11-alpha2 < 2.2.0-8.11`. `preview1` was rejected, because
-Maven ranks an unknown qualifier ABOVE the release: `2.2.0-8.11-preview1 > 2.2.0-8.11`.
-The 8.10 line was published this way while it was the preview line.
+A preview line is never released, so it has no pre-release versions. Its snapshot is named like
+the snapshot of every other line, for example `2.2.0-8.11-SNAPSHOT`, without `alpha`. The client
+pin in the POM says which pre-release of Camunda is inside. The 8.10 line was still published as
+`2.x.y-8.10-alpha<n>` while it was the preview line, before this rule. Maven sorts that qualifier
+below the release, `2.2.0-8.10-alpha1 < 2.2.0-8.10-alpha2 < 2.2.0-8.10`, and
+`renovate/verify-line-gating.js` still checks that order for those old versions.
 
 ### What CI runs
 
 The nightly matrix (`.github/workflows/line-matrix.yaml`) builds every live line with its
 own version string and runs its integration tests against its own cluster. The matrix is
 read out of the `line-*` profiles, so it cannot fall behind the build. A pull request runs
-the same matrix: `checks.yaml` calls it without a condition, and the result reports as
-`line-pins-verified`. A pull request used to build the current GA line alone, and then a night
-found on `main` what the pull request of the same commit had not. See decision 42.
+the same matrix without the preview line: `checks.yaml` calls it without a condition, the job
+`discover` of the matrix leaves the preview line out when the checks call it, and the result
+reports as `line-pins-verified`. A pull request used to build the current GA line alone, and then
+a night found on `main` what the pull request of the same commit had not. See decision 42.
 
-That check reads only the GA lines of the matrix, and so does `lines-verified` inside it. A
-preview line builds there like every other line, and its job is red where it broke. But it
-decides neither of the two checks: a defect of the alpha cluster it pins must not stop somebody
-who needs a fix on a released line. Instead the preview line gets an issue of its own, and the
-job summary of the matrix names the lines which decided the run. A release still waits for every
-line, a preview one included. See decision 42.
+The preview line is built at night only, and when somebody starts *Release lines* by hand. A
+defect of the alpha cluster it pins must not stop somebody who needs a fix on a released line,
+not even as a red job beside green checks. So a pull request never builds it. That has a price.
+A change which only the preview line's source tree sees, or a pull request which moves the
+preview pin, is tested only by the next night. Start the workflow by hand on the branch where
+that matters:
 
-Since 8.10 went GA there is no preview line, so every line of the matrix decides a pull request.
+```bash
+gh workflow run line-matrix.yaml -R vanillabp/camunda8-adapter --ref <branch>
+```
+
+Where the preview line is built, it decides nothing. `lines-verified` reads only the GA lines.
+The job of the preview line carries `continue-on-error`, so a red preview line leaves the run
+green, and a release, which asks for a green run, does not wait for it. A preview line is never
+released anyway. The night opens an issue for a red preview line like for every other line, and
+the job summary of the matrix names the lines which decided the run. That issue carries the label
+`preview-line` next to `release-lines`. A red preview line is work in progress and blocks nothing,
+also no release of the other lines, and whoever works through red nights skips an issue with that
+label. `release-lines-issue.yaml` asks `bin/line-preview.sh` which line that is, so the issue of a
+GA line never gets the label. The same job also compares
+the public API of the preview line with the current GA line, because the API identity check of a
+pull request compares the GA lines only. See decisions 42, 114 and 115, and the pending decision
+`DECISIONS.pending/preview-line-only-at-night.md`.
+
 Which line is the preview one is read from the `camunda8.line.preview` property of a `line-*`
-profile, and no profile carries it today. Nothing in the workflows had to change for that, and
-nothing has to change back when the 8.11 preview line arrives and sets it.
+profile, through `bin/line-preview.sh`. Today that is `line-8.11`.
+
+Two test classes of the `spring-boot` module measure instead of promising:
+`Camunda8WhatAWorkerCostsIT` and `Camunda8WhatADrainWaitsForIT`. Their numbers change only when
+Camunda changes its client, and they cost minutes on every line. So their measuring tests carry the
+annotation `Measurement` (the JUnit tag `measurement`), Failsafe leaves that tag out, and only the
+nightly matrix lets it in with the profile `measurements`. It uploads what they wrote as the
+artifact `measurements-<line>`. The one property each measurement asserts is a promise, and a
+cheaper test of the same class checks it in every build, with a small pool and a short request
+timeout. To run the measurements locally, add `-Pmeasurements`.
 
 The matrix takes about forty minutes; a pull request on its own used to take about twenty. A
 wave of stories pays that once and not once per story. Whoever opened the wave watches it and
 starts on a red line at once.
 
 In front of the matrix stands `orphaned-javadoc-check`, which runs
-`bin/check-orphaned-javadoc.sh` over the sources. Javadoc keeps only the last comment block
-before an element. It silently drops every earlier one, and no build says so. The check answers
-in seconds, so nobody waits out the matrix to hear about a comment.
+[`check-orphaned-javadoc.sh`](https://github.com/vanillabp/maven-release-parent#shared-build-files)
+over the sources. Javadoc keeps only the last comment block before an element. It silently drops
+every earlier one, and no build says so. The check answers in seconds, so nobody waits out the
+matrix to hear about a comment.
 
 `checks.yaml` still says in its log whether a pull request moves a client pin, in the job
 `pin-change`. It gates nothing any more. It is there because a client patch which merges itself
@@ -505,29 +597,34 @@ snapshot it was, because the platform publishes under that string several times 
 whoever reads a red line has to be able to tell a break of the platform from a break of this
 adapter.
 
-A preview line which breaks on a pull request gets an issue as well, a separate one. That
-machinery is idle while no line is the preview one, and it is kept for the next one.
-`checks.yaml` calls `preview-line-issue.yaml` after the matrix. It opens the issue with the
-label `preview-line` and a title naming the line. While such an issue is open, it writes a
-comment instead. The pull request stays green, so without the issue the break would only turn up
-in the night after the change was merged, with nothing pointing back at what caused it. Nothing
-closes that issue either: a later pull request builds another branch and says nothing about this
-break.
+A pull request used to build the preview line too, and a break of it there got an issue of its
+own from `preview-line-issue.yaml`. A pull request no longer builds that line, so the workflow
+went. The nightly issue, labelled `preview-line`, is the report of a red preview line now.
+
+Once a week, `load-run.yaml` runs the fixed work of the platform's load run against a cluster of
+the default line, with the adapter of `main` and with the newest release of that line. It writes
+one row into the wiki and keeps an issue labelled `load-run` open while it is red. It is no check of
+a pull request, and nothing on `main` depends on it. `vanillabp/ops` starts it, like the nightly
+matrix. [`load-test/README.md`](./load-test/README.md) describes it.
 
 ### Release and CI plumbing
 
 A release of one line consists of:
 
 1. `mvn -Pline-<id> -Drevision=<version>-<id> deploy` from the release commit, once per
-   live line, all from the same commit. A preview line publishes as a pre-release with
-   `-alpha<n>` appended.
-2. Every current line green in the full matrix, run by the release itself rather than looked
-   up from last night. The release makes its first job a call of `line-matrix.yaml`, and every
-   job which builds or publishes a line comes after it. No input skips it. See decision 31.
+   live GA line, all from the same commit. A preview line is never released, also not in a
+   release train. It only gets its snapshot. `bin/release-lines.sh` says which lines a release
+   publishes. Today that is 8.8, 8.9 and 8.10, without the preview line 8.11.
+2. Every current GA line green in the full matrix, on the commit which is released. A red
+   preview line does not make the matrix red. The release runs no tests. Its first job asks
+   GitHub whether a run of `line-matrix.yaml` was green on that commit. Every job which builds or
+   publishes a line comes after it, and no input skips it. The commit can be on any branch, a
+   hotfix branch for example. If the matrix has not run on that commit, start it with
+   `gh workflow run line-matrix.yaml --ref <branch>`. It publishes nothing. See decision 114.
 3. The API identity check green, so no line gained or lost a method.
 4. The line table of this README and of the wiki updated when a pin moved.
 5. The version property of every consumer pointed at the released coordinates. The
-   blueprints carry `camunda8-adapter.version`, which is `2.0.0-8.10-SNAPSHOT` today. The
+   blueprints carry `camunda8-adapter.version`, which names the snapshot of the GA line. The
    switch to the suffix already happened with the snapshots, so the release only drops
    `-SNAPSHOT`. `UPGRADE.md` describes the suffix for users. See decision 80.
 6. The consumers of the snapshot follow the current GA line too. The blueprints start a
@@ -543,22 +640,28 @@ A release of one line consists of:
    rule engine. What the dry run would add is which updates Renovate actually finds.
 
 Every push to `main` publishes one snapshot per line to the snapshot repository of Maven
-Central, `https://central.sonatype.com/repository/maven-snapshots/`, which needs no login:
-`2.0.0-8.8-SNAPSHOT`, `2.0.0-8.9-SNAPSHOT` and `2.0.0-8.10-SNAPSHOT`. The job `snapshot` of
+Central, `https://central.sonatype.com/repository/maven-snapshots/`, which needs no login, as
+`<version>-<line>-SNAPSHOT`, for example `2.0.2-8.10-SNAPSHOT`. The job `snapshot` of
 `deploy-to-github-packages.yaml` reads the lines from the `line-*` profiles of the parent POM,
 the same way the line matrix does, and builds each one with `-Pline-<id>,central-portal
--Drevision=2.0.0-<id>-SNAPSHOT`. It skips the tests, because the pull request and the nightly
-matrix test every line. It still compiles every line against its own pin. Nothing publishes a
-plain `2.0.0-SNAPSHOT` any more. See decision 80.
+-Drevision=<version>-<id>-SNAPSHOT`. The version in front of the line comes from the default
+`<revision>` of the parent POM, the same in every workflow. It skips the tests, because the pull
+request tests every GA line and the nightly matrix tests every line. It still compiles every line
+against its own pin. The job of the preview line may fail without making the run red, because a
+release asks for a commit with nothing red on it, and the preview line is never released.
+Nothing publishes a snapshot without a line any more. See decisions 80 and 111.
 
-A release is started by hand: run the workflow *Release* (`.github/workflows/deploy.yaml`) with
-the version, for example `2.0.0`. The version has no line in it. The workflow runs the line
-matrix as its first job, as point 2 above asks. Once every line is green, it builds one line
-after the other with the line appended to the version, `2.0.0-8.8`, `2.0.0-8.9` and
-`2.0.0-8.10`, through the profiles `release` and `central-portal` of `io.vanillabp:release-parent`,
-signed and with sources and javadoc. A red line stops the release before anything is published,
-and the job `ga-lines-verified` names the line. Afterwards the workflow tags the commit and drafts
-a GitHub release. The workflow is the one of the Business Cockpit's Camunda 8 adapter.
+A release is started by hand: run the workflow *Release 🚀* (`.github/workflows/deploy.yaml`) with
+the version, for example `2.0.0`. The version has no line in it. The job `commit-is-green` comes
+first. It stops the release before anything is built unless every line was tested green, as point 2
+above asks. Then the workflow builds one line after the other with the line appended to the version,
+for example `2.0.0-8.8`, through the profiles `release` and `central-portal` of
+`io.vanillabp:release-parent`, signed and with sources and javadoc. Afterwards the workflow tags the
+commit and drafts a GitHub release. Last, it opens the pull request `Merge release/<version> into
+main`, or into the hotfix branch it was started on. The release of every other repository of a train
+does the same. It brings the released versions of VanillaBP onto that branch and raises the version
+in front of the line to the next patch, for example from `2.0.0-8.10-SNAPSHOT` to
+`2.0.1-8.10-SNAPSHOT`. The snapshots of every line follow once it is merged. See decision 111.
 
 With the input `train`, for example `2.0`, nothing is uploaded. Every line keeps its bundle as an
 Actions artifact, one slot of the train per line, and `release-train.yaml` in
@@ -578,8 +681,13 @@ and the wiki.
 ## Dependencies
 
 All artifacts use the groupId `io.vanillabp`. Their version carries the
-release line, e.g. `2.1.0-8.9`. Snapshots carry it too, e.g. `2.0.0-8.10-SNAPSHOT` for the
+release line, e.g. `2.1.0-8.9`. Snapshots carry it too, e.g. `2.0.1-8.10-SNAPSHOT` for the
 current GA line, see [Release lines](#release-lines).
+
+Import the BOM of your platform first: `spring-boot-dependencies`, or `spring-boot-starter-parent`
+as your parent, or `quarkus-bom`. Then import `vanillabp-bom`, which keeps the VanillaBP modules
+consistent. The versions of your platform BOM then win over the versions our POMs name, see
+[decision 39](./DECISIONS.md).
 
 ### Spring Boot
 
@@ -590,7 +698,7 @@ required VanillaBP platform integration:
 <dependency>
   <groupId>io.vanillabp</groupId>
   <artifactId>camunda8-adapter-spring-boot</artifactId>
-  <version>2.0.0-8.10-SNAPSHOT</version>
+  <version>2.0.0-8.10</version>
 </dependency>
 ```
 
@@ -599,13 +707,13 @@ required VanillaBP platform integration:
 The Camunda client talks REST through Apache HttpClient 5 (`httpclient5`, with its core
 `httpcore5`). The platform BOM of an application manages both, and an imported BOM beats the
 versions the client asks for. These are the numbers, read on 2026-10-28 from the client POM of
-each line and from the BOMs. Each cell is `httpclient5`/`httpcore5`:
+each line and from the BOMs, the Quarkus column on 2026-12-25. Each cell is `httpclient5`/`httpcore5`:
 
-| Line | Client pin |   It asks for   |  Spring Boot 4.0.9  | Spring Boot 4.1.1 | Quarkus 3.40.1.1 |
-|------|------------|-----------------|---------------------|-------------------|------------------|
-| 8.8  | `8.8.43`   | `5.6.5`/`5.4.4` | `5.5.2`/`5.3.6`     | `5.6.4`/`5.4.3`   | `5.6.4`/`5.4.3`  |
-| 8.9  | `8.9.25`   | `5.6.5`/`5.4.4` | **`5.5.2`/`5.3.6`** | `5.6.4`/`5.4.3`   | `5.6.4`/`5.4.3`  |
-| 8.10 | `8.10.5`   | `5.6.5`/`5.4.4` | `5.5.2`/`5.3.6`     | `5.6.4`/`5.4.3`   | `5.6.4`/`5.4.3`  |
+| Line | Client pin |   It asks for   |  Spring Boot 4.0.9  | Spring Boot 4.1.1 | Quarkus 4.0.2.1 |
+|------|------------|-----------------|---------------------|-------------------|-----------------|
+| 8.8  | `8.8.43`   | `5.6.5`/`5.4.4` | `5.5.2`/`5.3.6`     | `5.6.4`/`5.4.3`   | `5.6.4`/`5.4.3` |
+| 8.9  | `8.9.25`   | `5.6.5`/`5.4.4` | **`5.5.2`/`5.3.6`** | `5.6.4`/`5.4.3`   | `5.6.4`/`5.4.3` |
+| 8.10 | `8.10.5`   | `5.6.5`/`5.4.4` | `5.5.2`/`5.3.6`     | `5.6.4`/`5.4.3`   | `5.6.4`/`5.4.3` |
 
 Only one combination breaks: Spring Boot 4.0 with the 8.9 line. The clients of that line call
 `HttpAsyncClientBuilder.disableContentCompression()`, which came with `httpclient5` 5.6. The 8.8
@@ -655,7 +763,7 @@ mvn dependency:tree -Dverbose -Dincludes=org.apache.httpcomponents.client5,org.a
 ```
 
 Version 1 of the adapter warned about the same thing in its README. This repository builds against
-Spring Boot 4.1, so its own tests never meet the failure. `Camunda8HttpClientRuntimeTest` hands the
+Spring Boot 4.2, so its own tests never meet the failure. `Camunda8HttpClientRuntimeTest` hands the
 check the error which the 8.9 client throws.
 
 ### Quarkus
@@ -666,12 +774,12 @@ Both VanillaBP and the adapter are Quarkus extensions, so both must be added exp
 <dependency>
   <groupId>io.vanillabp</groupId>
   <artifactId>vanillabp-quarkus-integration</artifactId>
-  <version>2.0.0-SNAPSHOT</version>
+  <version>2.0.0</version>
 </dependency>
 <dependency>
   <groupId>io.vanillabp</groupId>
   <artifactId>camunda8-adapter-quarkus</artifactId>
-  <version>2.0.0-8.10-SNAPSHOT</version>
+  <version>2.0.0-8.10</version>
 </dependency>
 ```
 
@@ -693,6 +801,57 @@ The adapter ID (`myengine` above) identifies an adapter *instance*; the same BPM
 may be configured multiple times with different IDs (the central migration scenario:
 e.g. an old on-prem cluster and a new SaaS cluster side by side).
 
+### A key which holds a time takes an ISO-8601 duration
+
+Write every time as an ISO-8601 duration, such as `PT10S`, `PT5M` or `P1D`. Spring Boot reads a
+number without a unit as milliseconds and Quarkus reads it as seconds, and each of them has a short
+form of its own, such as `10s`. So the same line could mean a thousand times more or less,
+depending on the platform. The adapter reads these keys as text, before the platform converts
+them, and any other form ends the start. The message names every such key and the ISO form to
+write, so the fix is a copy and paste:
+
+```
+A key which holds a time takes an ISO-8601 duration only, such as 'PT10S', 'PT5M' or 'P7D'. Spring Boot and Quarkus read the other forms differently, so VanillaBP reads none of them. Change these values:
+  'vanillabp.adapters.c8.job-timeout' is 1500, a number without a unit. Spring Boot reads such a number as milliseconds and Quarkus as seconds, so VanillaBP reads neither. Write an ISO-8601 duration: 'PT1.5S' if you meant 1500 milliseconds, or 'PT25M' if you meant 1500 seconds.
+  'vanillabp.adapters.c8.request-timeout' is '10s'. Write it as an ISO-8601 duration: 'PT10S'.
+```
+
+The table lists the keys and the levels they are read at. A negative time is refused at every key,
+and so is a time which does not fit into a `long` of milliseconds.
+
+|                     Key                     |             Levels              |                    Lowest value                     |
+|---------------------------------------------|---------------------------------|-----------------------------------------------------|
+| `job-timeout`                               | adapter, module, workflow, task | `PT0.001S`, the client refuses zero                 |
+| `retry-backoff`                             | adapter, module, workflow, task | `PT0S`, hands a failed job out again at once        |
+| `async-task-lock-renewal`                   | adapter                         | `PT0.001S`, zero would never renew the lock         |
+| `shutdown-grace`                            | adapter                         | `PT0S`, closes without waiting                      |
+| `health-timeout`                            | adapter                         | `PT0S`, switches the health check off               |
+| `startup-wait`                              | adapter                         | `PT0S`, switches the waiting off                    |
+| `workflow-visibility-timeout`               | adapter                         | `PT0S`, switches the waiting off                    |
+| `ended-workflow-visibility-timeout`         | adapter                         | `PT0S`, switches the waiting off                    |
+| `poll-interval`                             | adapter                         | `PT0.001S`, a worker has to sleep between two polls |
+| `request-timeout`                           | adapter                         | `PT0.001S`, and below `PT1S` the start warns        |
+| `stream-timeout`, `keep-alive`              | adapter                         | `PT0.001S`, the client refuses zero                 |
+| `auth.connect-timeout`, `auth.read-timeout` | adapter                         | `PT0.001S`, the client refuses zero                 |
+| `connect-timeout`                           | adapter                         | `PT0S`, switches the limit off                      |
+
+An empty value ends the start too, on both platforms. Somebody who clears a value may expect to
+switch something off, and would get the default instead. The message tells them to remove the key,
+and names the default they then get where the adapter section has one:
+
+```
+'vanillabp.adapters.c8.job-timeout' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'PT5M'.
+```
+
+Where the client's default applies (`poll-interval`, `stream-timeout`, `keep-alive`,
+`connect-timeout` and the `auth` timeouts), or a key at a workflow module, a workflow or a task takes the value of a wider level, the
+message ends with "or remove the key." On Quarkus, SmallRye drops an empty value, so the check asks
+the configuration for the value as it was written. A YAML key without any value (`key:`) is no
+value to SmallRye at all, and Quarkus treats it as not written.
+
+The platform's own keys follow the same rule, and its messages use the same words. Decision 113 in
+[`DECISIONS.md`](./DECISIONS.md) explains why.
+
 ### What the IDE knows about the keys
 
 The Spring Boot module ships `META-INF/spring-configuration-metadata.json`. An IDE reads it to
@@ -711,7 +870,8 @@ see decision 82 in [`DECISIONS.md`](./DECISIONS.md):
   one, the entry names the key to write instead.
 
 So a new key needs its field in the overlay of both platforms and an entry in the hand-written
-file. `EveryKeyIsKnownToTheIdeTest` fails when the entry is missing, when an entry describes a key
+file. A key which holds a time also goes into `Camunda8TimeKeys`, and its field in the Quarkus
+overlay is a `String`, see [above](#a-key-which-holds-a-time-takes-an-iso-8601-duration). `EveryKeyIsKnownToTheIdeTest` fails when the entry is missing, when an entry describes a key
 nobody reads, and when a type or a default differs from the code. Only an entry deprecated with
 level `error` may describe a key which nothing binds.
 
@@ -743,19 +903,20 @@ from the command line, an environment variable or a second YAML document. The pl
 needs nothing more. `EmptyAdapterSectionTest` checks the overlay at the adapter and the
 workflow-module level, a section of nothing but `{}`, and the client built from such a section.
 
-|                        Property                         |  Applies to  |                                    Required                                    |                                  Description                                  |
-|---------------------------------------------------------|--------------|--------------------------------------------------------------------------------|-------------------------------------------------------------------------------|
-| `vanillabp.adapters.<adapter-id>.mode`                  | both         | no (default `self-managed`)                                                    | `self-managed` or `saas`                                                      |
-| `vanillabp.adapters.<adapter-id>.rest-address`          | self-managed | no (default `http://localhost:8088` on 8.8, `http://localhost:8080` otherwise) | REST API address, e.g. `http://camunda:8080`                                  |
-| `vanillabp.adapters.<adapter-id>.grpc-address`          | self-managed | no (default `http://localhost:26500`)                                          | gRPC address, e.g. `http://camunda:26500`                                     |
-| `vanillabp.adapters.<adapter-id>.prefer-rest-over-grpc` | self-managed | no (default `true`)                                                            | use the REST API (recommended) or gRPC                                        |
-| `vanillabp.adapters.<adapter-id>.cluster-id`            | saas         | yes                                                                            | SaaS cluster ID                                                               |
-| `vanillabp.adapters.<adapter-id>.region`                | saas         | yes                                                                            | SaaS region                                                                   |
-| `vanillabp.adapters.<adapter-id>.client-id`             | saas         | yes                                                                            | OAuth client ID                                                               |
-| `vanillabp.adapters.<adapter-id>.client-secret`         | saas         | yes                                                                            | OAuth client secret                                                           |
-| `vanillabp.adapters.<adapter-id>.tenant-id`             | both         | no                                                                             | Camunda 8 multi-tenancy tenant, also settable per workflow module             |
-| `vanillabp.adapters.<adapter-id>.auth.*`                | both         | no (default: no credentials)                                                   | how the adapter authenticates, see [below](#authenticating-against-a-cluster) |
-| `vanillabp.adapters.<adapter-id>.mtls.*`                | both         | no (default: no client certificate), 8.10 line only                            | mutual TLS with the cluster, see [below](#mutual-tls)                         |
+|                        Property                         |  Applies to  |                                    Required                                    |                                            Description                                            |
+|---------------------------------------------------------|--------------|--------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
+| `vanillabp.adapters.<adapter-id>.mode`                  | both         | no (default `self-managed`)                                                    | `self-managed` or `saas`                                                                          |
+| `vanillabp.adapters.<adapter-id>.rest-address`          | self-managed | no (default `http://localhost:8088` on 8.8, `http://localhost:8080` otherwise) | REST API address, e.g. `http://camunda:8080`                                                      |
+| `vanillabp.adapters.<adapter-id>.grpc-address`          | self-managed | no (default `http://localhost:26500`)                                          | gRPC address, e.g. `http://camunda:26500`                                                         |
+| `vanillabp.adapters.<adapter-id>.prefer-rest-over-grpc` | self-managed | no (default `true`)                                                            | use the REST API (recommended) or gRPC                                                            |
+| `vanillabp.adapters.<adapter-id>.cluster-id`            | saas         | yes                                                                            | SaaS cluster ID                                                                                   |
+| `vanillabp.adapters.<adapter-id>.region`                | saas         | yes                                                                            | SaaS region                                                                                       |
+| `vanillabp.adapters.<adapter-id>.client-id`             | saas         | yes                                                                            | OAuth client ID                                                                                   |
+| `vanillabp.adapters.<adapter-id>.client-secret`         | saas         | yes                                                                            | OAuth client secret                                                                               |
+| `vanillabp.adapters.<adapter-id>.tenant-id`             | both         | no                                                                             | Camunda 8 multi-tenancy tenant, also settable per workflow module                                 |
+| `vanillabp.adapters.<adapter-id>.auth.*`                | both         | no (default: no credentials)                                                   | how the adapter authenticates, see [below](#authenticating-against-a-cluster)                     |
+| `vanillabp.adapters.<adapter-id>.mtls.*`                | both         | no (default: no client certificate), 8.9 and 8.10 lines only                   | mutual TLS with the cluster, see [below](#mutual-tls)                                             |
+| `vanillabp.adapters.<adapter-id>.connect-timeout`       | both         | no (default: the client's), read on the 8.8 line only                          | how long opening a REST connection may take, see [below](#how-long-opening-a-connection-may-take) |
 
 Example (self-managed):
 
@@ -975,13 +1136,57 @@ What the paragraphs above promise is pinned below the round trip as well:
 message, `Camunda8ClientFactoryTest#startupLineNamesTheAuthentication` for the startup line,
 and `Camunda8InstanceIdentityTest` for the identity of the paragraph above.
 
+### How long opening a connection may take
+
+`vanillabp.adapters.<adapter-id>.connect-timeout` says how long the client may take to open a REST
+connection to the cluster. It is an ISO-8601 duration, at adapter level only, because the client
+has one value for all its connections. When a pod is deleted in Kubernetes, its address can stay
+known for a while, and a request to it waits until the connect timeout runs out. A shorter
+timeout lets the client give up on such an address sooner.
+
+```yaml
+vanillabp:
+  adapters:
+    myengine:
+      type: camunda8
+      rest-address: https://camunda.example.com
+      connect-timeout: PT2S
+```
+
+**Two keys, two connections.** `connect-timeout` is for the connection to the cluster.
+`auth.connect-timeout` is for the connection to the authorization server, when the adapter asks
+it for a token. Neither one changes the other.
+
+**No default of our own.** Without the key the adapter calls nothing, so the client keeps its own
+default, and `CAMUNDA_CONNECT_TIMEOUT` still works. `Camunda8EnvironmentOverrides` names that
+variable where it replaced the configured value, like every other variable.
+
+**`PT0S` switches the limit off**, as the client does it. A negative value ends the start, and so
+does a value longer than `PT1H`, because the client refuses it. The message names the key. Both
+checks run on every line, so a configuration which starts on one line starts on every line.
+
+**Only the 8.8 line reads it.** The client of that line has `connectTimeout` from 8.8.50 on. The
+clients of the 8.9 and 8.10 lines do not have it yet. There the key is accepted and ignored, and
+the start says so in one line. This is what decision 36 in [`DECISIONS.md`](./DECISIONS.md) says
+about `job-lease`: an application moves between lines with one configuration. Without the key the
+connection still works. It is only slower to give up on an address which does not answer. When the
+client of a line gets the method, the `client-api-changes` report of that bump names it, and the
+line starts to call it. Each line's `Camunda8ConnectTimeout` in `core/src/main/java-line-<line>`
+calls the builder or does nothing.
+
+`Camunda8ConnectTimeoutConfigurationTest` holds the checks of the start. `Camunda8ConnectTimeoutTest`
+of each line holds what the client gets, or the one line at the start. The Spring Boot
+`Camunda8TimesWrittenAsIsoDurationsTest` and the Quarkus `Camunda8JobTimeoutOverlayTest` show that
+the key binds on both platforms.
+
 ### Mutual TLS
 
 With mutual TLS (mTLS) the cluster checks a certificate of the client, as well as the client
-checking the certificate of the cluster. The Camunda client has it from 8.10.10 on, so only the
-8.10 line of this adapter reads the block `vanillabp.adapters.<adapter-id>.mtls.*`. The keys use the
-words of Camunda's Spring Boot starter, below `camunda.client.mtls`. Why the block exists, and why
-it is not a method of `auth`, is decision 108 in [`DECISIONS.md`](./DECISIONS.md).
+checking the certificate of the cluster. The Camunda client has it from 8.9.29 and 8.10.10 on, so
+the 8.9 and 8.10 lines of this adapter read the block `vanillabp.adapters.<adapter-id>.mtls.*`. The
+8.8 line does not. The keys use the words of Camunda's Spring Boot starter, below
+`camunda.client.mtls`. Why the block exists, and why it is not a method of `auth`, is decision 108
+in [`DECISIONS.md`](./DECISIONS.md).
 
 |           Key           |                                     Meaning                                      | Builder method of the client |
 |-------------------------|----------------------------------------------------------------------------------|------------------------------|
@@ -1022,9 +1227,9 @@ the cluster over `http` or `grpc` only. Each message names the keys. None names 
 passphrase or the content of a key. The client checks part of this itself, but only while it builds
 its connection, and its messages name its `CAMUNDA_MTLS_*` variables.
 
-**On 8.8 and 8.9 any key of the block ends the start.** Their client has no mutual TLS. Ignoring the
-keys would connect without the certificate, and the cluster would refuse the connection with a TLS
-error which names nothing of the configuration. That is why this differs from `job-lease`, which the
+**On 8.8 any key of the block ends the start.** Its client has no mutual TLS. Ignoring the keys
+would connect without the certificate, and the cluster would refuse the connection with a TLS error
+which names nothing of the configuration. That is why this differs from `job-lease`, which the
 older lines accept and ignore. Each line's `Camunda8Mtls` in `core/src/main/java-line-<line>` either
 calls the builder or refuses the block.
 
@@ -1033,11 +1238,11 @@ like every other variable. `Camunda8EnvironmentOverrides` names a variable which
 files of the block. It compares paths only, because everything else in the block is a secret.
 
 `Camunda8MtlsConfigurationTest` holds the rules. `Camunda8MtlsTest` of each line holds the builder
-calls or the refusal. On 8.10 it also builds a real client from PEM files and from PKCS#12 stores
-made for the test. Building a client reads the certificates but does not contact the cluster. The
-Spring Boot `Camunda8StartupValidationBootTest` and the Quarkus `Camunda8MtlsEndsTheStartTest` show
-that the block binds on both platforms. No test talks to a cluster with mutual TLS, because this
-repository has no such cluster under test.
+calls or the refusal. On 8.9 and 8.10 it also builds a real client from PEM files and from PKCS#12
+stores made for the test. Building a client reads the certificates but does not contact the
+cluster. The Spring Boot `Camunda8StartupValidationBootTest` and the Quarkus
+`Camunda8MtlsEndsTheStartTest` show that the block binds on both platforms. No test talks to a
+cluster with mutual TLS, because this repository has no such cluster under test.
 
 ### Behavior
 
@@ -1659,11 +1864,24 @@ measurements: they say what one setup did on one day, and no test repeats them.
 adapter opens ONE worker per distinct task definition (the `zeebe:taskDefinition` type) found in
 the workflow module's BPMN files. Task wiring is validated during `wireBpmn` (every BPMN task
 needs a matching `@WorkflowTask` method; service, send, business-rule and script tasks are
-scanned). The other direction is checked as well, and this adapter does not have to do it
+scanned, and so are message throw events and message end events, see
+[below](#message-throw-events-and-message-end-events)). The other direction is checked as well, and this adapter does not have to do it
 itself. A `@WorkflowTask` method which matches no task of any BPMN process of its workflow
 module ends the boot. The core runs that check once every adapter of the module has finished
 deploying (story 158; following the migration policy, classes whose processes are served by
 another adapter are not reported).
+
+**A task marked `implemented-externally` gets no worker.** The cluster hands a job to whoever asks
+first. A worker here would take jobs away from the worker which is meant to do them, and fail them
+with an incident, because no method serves them. So `wireBpmn` leaves such a task out of the tasks to
+wire. A line above the task counts only where the task has no method. The count of open jobs without a
+delivery record follows the same rule.
+
+**A worker asks for a job type, not for an element.** If a marked task shares its job type with a task
+which a method names by its element id only, the worker of that task takes the jobs of the marked one as
+well, and fails them. The start warns about this and names both elements and the job type. It compares the
+elements of one workflow module. It cannot see a worker of another module, of another application or of a
+declared process id without a model. `Camunda8TaskServedElsewhereGetsNoWorkerTest` holds all of this.
 
 Execution model per delivered job (at-least-once ordering):
 
@@ -1978,7 +2196,7 @@ kind answer, and what the shape would cost shows why: the cluster creates a job 
 `io.camunda.zeebe:userTask`, this version opens no worker on that job type, and the workflow
 stands at the element with no incident. A job nobody fetches never loses a retry, see
 [a job nobody fetches](https://github.com/vanillabp/camunda8-adapter/wiki/Configuration#a-job-nobody-fetches) in the wiki. Nothing else catches it: `tasksOf`
-reads service-like tasks only, and `userTasksOf` skips anything without the marker.
+reads service-like tasks and message events only, and `userTasksOf` skips anything without the marker.
 `Camunda8TaskWiring#jobWorkerUserTasksOf` looks for it on purpose and splits it into the two
 shapes the message has to keep apart. One shape carries the `formKey` from which version 1 read
 the task definition up to its release 1.6.3. An upgrading application finds that one by
@@ -2035,7 +2253,7 @@ the same process against a real cluster and writes down which states each line n
 
 The startup finding about open tasks without a delivery record ("STORED STATE") asks
 `Camunda8ProcessService#openTaskCount`. It counts the same way, all jobs minus those in an end
-state, and only jobs of a type this adapter delivers: the service-like tasks nothing else serves,
+state, and only jobs of a type this adapter delivers: the service-like tasks and message events nothing else serves,
 the lifecycle listeners of Camunda user tasks and allowed modelled listeners, read off the versions
 the cluster holds with running workflows (`Camunda8OpenJobsItDelivers`). The question is asked
 before this boot deploys, so the deployment service hands the job types over through the client
@@ -2224,6 +2442,46 @@ element template is no way out here, because a Camunda-managed user task has no 
 runtime could subscribe to. Why it is a refusal in one case and a WARN in the other is
 decision 69 in `DECISIONS.md`. `Camunda8FormReferenceWrittenAsAnExpressionTest` holds both messages.
 
+### Message throw events and message end events
+
+The cluster creates a job for a message throw event and for a message end event which carry a
+`zeebe:taskDefinition`. It is the same kind of job as for a service task. So
+`Camunda8TaskWiring#tasksOf` returns these events next to the service-like tasks, and everything
+after it treats them alike. There is no second path for events: the worker, the prefix of
+`use-prefix`, retries, fetched variables, the rounds of a multi-instance around the event, the
+check of the versions the cluster still holds and `implemented-externally` all read what `tasksOf`
+returned.
+
+**Everything a method can do at a service task works at an event.** It may take a `@TaskId` and
+complete later. It may raise a `TaskException`, and it hears `CANCELED`. So the start refuses no kind
+of method there. The model differs in one point: an event has no boundary event of its own. A BPMN
+error raised at an event needs an error boundary event on the subprocess around it, or an error event
+subprocess. Without one the cluster raises an incident, as it does for an error nobody catches at a
+service task.
+
+**Other throwing events are no tasks.** The cluster takes a `zeebe:taskDefinition` on a signal event
+or on a plain end event, but it creates no job for it. Asking for a method there would ask for one
+which never runs. A message event with `zeebe:publishMessage` names no job type, so there is
+nothing a worker could subscribe to.
+
+**An event nobody serves ends the start**, as a service task does. VanillaBP 2.0 passed these events
+over. An application which serves such an event with a worker of its own started with 2.0 and does not
+start now. So the adapter writes a WARN in front of the message of the core. It says why the model was
+fine before, and it holds the line `implemented-externally=true` for each event.
+
+A connector at such an event is the second group. 2.0 did not look at the event, so an application
+needed no `allow-connectors` for it. Now the event is a task, and the start ends without that key. For a
+connector `allow-connectors` is the right setting. Under `use-prefix`, a line `implemented-externally`
+would leave the job type prefixed, and the connector runtime does not ask for a prefixed name. So the WARN
+about `allow-connectors` names these events and says that 2.0 did not read them, and the other WARN
+leaves them out.
+
+`Camunda8MessageEventTasksTest` holds what is read out of a model, and
+`Camunda8MessageEventsNobodyServesTest` that each event is sent to its own way out. `Camunda8MessageEventTasksIT` runs
+the methods against a cluster, `Camunda8MessageEventsServedElsewhereIT` holds the refusal, the line
+and a held version, and `Camunda8ThrowingEventsWithoutAJobCanaryIT` holds that the other events have
+no job. `Camunda8WorkflowLifecycleTest` runs both events on Quarkus.
+
 ### Elements another runtime serves
 
 An element carrying the attribute `zeebe:modelerTemplate` was configured from an ELEMENT
@@ -2259,8 +2517,7 @@ runtime which owns it:
   `zeebe:formDefinition externalReference` of the same element with it. The job type names a
   runtime somebody else deployed cluster-wide, and prefixing it would rename something this
   application does not own. That reaches wider than the wiring does: an ad-hoc subprocess with an
-  agent connector, a message throw event and an end event all carry a task definition, and none of
-  them is a task `tasksOf` collects;
+  agent connector carries a task definition as well, and it is no task `tasksOf` collects;
 - a Camunda-managed user task is deliberately NOT passed over, although VanillaBP 1 passed it over.
   A `zeebe:userTask` is served by the cluster's task list, and an element template on it presets an
   assignee or a form. Passing it over would cost its lifecycle listeners, its CREATED and CANCELED
@@ -2427,7 +2684,7 @@ instead of the frame.
 
 An ad-hoc subprocess holds activities without sequence flows between them and runs the ones somebody
 picked. Nothing was written here to support it, and that is the point: `Camunda8TaskWiring#tasksOf`
-reads service, send, business rule and script tasks, an `adHocSubProcess` is none of them, and
+reads service, send, business rule and script tasks and message events, an `adHocSubProcess` is none of them, and
 `owningProcessId` walks the parent chain up to the `bpmn:process`, straight through the element. So
 an activity inside it lands in the task specs like any other task, is validated as mandatory, gets a
 worker and is served through the ordinary path. There is deliberately no `@WorkflowTask` method for
@@ -3255,6 +3512,15 @@ its own runs a business case of its own: a task in it reports no iteration of it
 although the cluster still copies the values into the instance, so a `@TaskParam` naming one of
 the variables would find it.
 
+The cluster variable `loopCounter` travels into a called instance the same way, like every other
+variable of the scope (decision 30). Measured on 8.8, 8.9 and 8.10: a job on the fourth process
+level of a call chain carried `loopCounter`, although that process has no multi-instance element
+at all. The value is the count of the innermost multi-instance element of a caller. So a model
+which reads `loopCounter` in a called process, for example in a gateway condition or an output
+mapping, gets the caller's count, and no incident or warning says so. If you need the index in
+your own process, use `@MultiInstanceIndex`, or the variable `vanillabpMiIndex_<element id>` which
+VanillaBP writes at your own multi-instance element.
+
 An id given as an EXPRESSION is decided per instance, so there are no two models to link. The
 chain is handed down instead. Such a call activity gets one more input mapping while it is
 deployed, writing the caller's levels into the called instance:
@@ -3427,9 +3693,9 @@ separation `by-adapter` deploys into, and `ClusterLog.FILE` for the file a red b
 An extension of this adapter takes the artifact as a test dependency and meets the cluster the
 adapter is tested against.
 
-The module holds the cluster and nothing else. `PublishedPom` used to sit beside it and moved
-into `published-pom`, because Testcontainers is an honest dependency of a cluster and dead
-weight on the classpath of a module which only reads a file. No module ever wanted both.
+The module holds the cluster and nothing else. `PublishedPom`, which only reads a file, comes from
+the platform's `test-utils`, so a module which checks its published POM gets no Testcontainers on
+its classpath.
 
 The module `spring-boot` runs its classes against ONE cluster, and what a test leaves running
 there reaches the next one: the workers of the next application are served the jobs of a
@@ -3511,8 +3777,8 @@ not boot.
 An application tests its processes with Camunda Process Test and `@CamundaSpringProcessTest`. The
 module `spring-boot-process-test`, published as `io.vanillabp:camunda8-adapter-spring-boot-process-test`,
 lets the adapter run in such a test. The application adds it as a test dependency.
-[Decision 110](./DECISIONS.md#110-a-test-on-camunda-process-test-gets-its-cluster-per-test-method-through-an-artifact-of-its-own) says why this is an artifact of its own and what the adapter does
-differently in such a test. The user's side is the wiki page
+`DECISIONS.pending/camunda-process-test.md` says why this is an artifact of its own and what the
+adapter does differently in such a test. The user's side is the wiki page
 [Testing](https://github.com/vanillabp/camunda8-adapter/wiki/Testing).
 
 Camunda Process Test starts its cluster after the application context and deletes everything in it
@@ -3532,7 +3798,9 @@ minute for that cluster, not the ten minutes of `startup-wait`, unless the appli
 
 A test class with `@CamundaSpringProcessTest` whose classpath lacks the artifact ends its start in
 `Camunda8ClientAutoConfiguration`. It finds the marker bean of Camunda Process Test by the name of
-its type, so `camunda8-adapter-spring-boot` still does not depend on Camunda Process Test.
+its type, so `camunda8-adapter-spring-boot` still does not depend on Camunda Process Test. A test
+with `camunda.process-test.runtime-mode: remote` is let through: its cluster runs before the
+context, so the configured addresses reach it. The upgrade guide of 2.0 describes that setup.
 `Camunda8FollowsTheProcessTestClusterTest` holds this, and that a test class without the
 annotation keeps the adapter on its configured cluster.
 
@@ -3931,14 +4199,14 @@ as well. Nothing announced.
 
 ### Client certificates for the cluster connection
 
-The Camunda Java client can send one from 8.10.10 on, and the 8.10 line of the adapter passes it
-on, see [Mutual TLS](#mutual-tls). The clients of 8.8 and 8.9 cannot. Their `CamundaClientBuilder`
-has `caCertificatePath` and `overrideAuthority` and nothing else about TLS material. The keystore
-and truststore of `CredentialsProvider`'s OAuth builder apply to the token request against the
-identity provider, not to gRPC or REST against the gateway. So on those two lines a cluster which
-demands a client certificate is out of reach, and a key of the `mtls` block ends the start instead
-of doing nothing. This was read off the pinned clients 8.8.46 and 8.9.28. A builder of those lines
-which grows a keystore would disprove it.
+The Camunda Java client can send one from 8.9.29 and 8.10.10 on, and the 8.9 and 8.10 lines of
+the adapter pass it on, see [Mutual TLS](#mutual-tls). The client of 8.8 cannot. Its
+`CamundaClientBuilder` has `caCertificatePath` and `overrideAuthority` and nothing else about TLS
+material. The keystore and truststore of `CredentialsProvider`'s OAuth builder apply to the token
+request against the identity provider, not to gRPC or REST against the gateway. So on the 8.8 line
+a cluster which demands a client certificate is out of reach, and a key of the `mtls` block ends
+the start instead of doing nothing. This was read off the pinned client 8.8.47. A builder of that
+line which grows a keystore would disprove it.
 
 ### Message deduplication lasts for the message TTL
 
@@ -4179,13 +4447,12 @@ answer, one level lower:
   deflate responses, and adding one of those libraries to the application does not change
   that.
 
-Netty's version here is the Quarkus platform's, and that took a build to notice. This repository
-imports the Spring Boot BOM before the Quarkus one, so every module sees Spring Boot's newer
-Netty. That is right for the Spring Boot modules. It is wrong for a module reproducing what a
-Quarkus application sees, because Quarkus' Netty substitutions do not match it (`Could not find
-target method: Target_io_netty_handler_ssl_JdkSslClientContext`, before the analysis even
-starts). `quarkus/native-image-tests` pins `netty-bom` to `netty.version.quarkus` of the parent
-POM, which follows the Quarkus version and never leads it.
+Netty's version here is the Quarkus platform's, and that took a build to notice. Quarkus' Netty
+substitutions match only the Netty of its own BOM. With Spring Boot's newer Netty the image build
+stops with `Could not find target method: Target_io_netty_handler_ssl_JdkSslClientContext`,
+before the analysis even starts. The Quarkus modules import only the Quarkus BOM, through
+`quarkus/pom.xml`, so `quarkus/native-image-tests` sees the Netty a Quarkus application sees,
+without a pin of its own.
 
 Held by `quarkus/native-image-tests` (`Camunda8NativeImageIT#theNativeBinaryRunsAWorkflow`) and
 the `native-build` job of the publishing workflow: the module builds an image AND runs the
@@ -4204,9 +4471,9 @@ order): `spi-for-java`, then `adapter-platform-integration`. Then:
 mvn install
 ```
 
-That is the current GA line as `2.0.0-8.10-SNAPSHOT`, the same coordinates the registry has,
+That is the current GA line as `2.0.1-8.10-SNAPSHOT`, the same coordinates the registry has,
 and no property to remember. Another line is a profile, and its snapshot is a `-Drevision` as
-well, for example `-Pline-8.8 -Drevision=2.0.0-8.8-SNAPSHOT`. Without it, that build would carry
+well, for example `-Pline-8.8 -Drevision=2.0.1-8.8-SNAPSHOT`. Without it, that build would carry
 the version of the GA line. Another version is a `-Drevision` too, and `bin/api-identity.sh` compares the public
 API of the lines; see [Release lines](#release-lines).
 

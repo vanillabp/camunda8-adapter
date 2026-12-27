@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>io.vanillabp</groupId>
+    <artifactId>camunda8-adapter-spring-boot-parent</artifactId>
+    <version>${revision}</version>
+    <relativePath>../spring-boot-parent/pom.xml</relativePath>
+  </parent>
+
+  <artifactId>camunda8-adapter-shutdown-integration-test-parent</artifactId>
+  <packaging>pom</packaging>
+  <name>VanillaBP Camunda 8 adapter - Shutdown integration test</name>
+  <description>An application with three workflow modules, to measure what its shutdown costs.</description>
+
+  <!-- On Spring Boot a workflow module is a classpath root: the file
+       META-INF/workflow-module names it, and the workflow services in the same jar belong
+       to it. All tests of one Maven module share one classpath. So three workflow modules
+       need three Maven modules, and the test which boots them needs a fourth. The module
+       'spring-boot' must not depend on them: every one of its integration tests would then
+       boot three modules. -->
+  <modules>
+    <module>module-one</module>
+    <module>module-two</module>
+    <module>module-three</module>
+    <module>integration-test</module>
+  </modules>
+
+  <properties>
+    <!-- test-only modules: no artifact to publish, and no documentation either. What is
+         published is what a javadoc is written for -->
+    <maven.install.skip>true</maven.install.skip>
+    <maven.deploy.skip>true</maven.deploy.skip>
+    <central.publishing.excluded>${project.artifactId}</central.publishing.excluded>
+    <maven.javadoc.skip>true</maven.javadoc.skip>
+  </properties>
+</project>

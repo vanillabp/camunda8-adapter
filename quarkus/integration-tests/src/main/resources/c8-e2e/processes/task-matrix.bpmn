@@ -113,6 +113,58 @@
       <bpmn:incoming>AP_f2</bpmn:incoming>
     </bpmn:endEvent>
   </bpmn:process>
+  <!-- a message throw event and a message end event served by @WorkflowTask methods. An event
+       has no boundary event of its own, so the subprocess around both catches the error -->
+  <bpmn:process id="MessageEventsProcess" isExecutable="true">
+    <bpmn:startEvent id="MEP_start">
+      <bpmn:outgoing>MEP_f1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="MEP_f1" sourceRef="MEP_start" targetRef="MEP_sub" />
+    <bpmn:subProcess id="MEP_sub">
+      <bpmn:incoming>MEP_f1</bpmn:incoming>
+      <bpmn:outgoing>MEP_f2</bpmn:outgoing>
+      <bpmn:startEvent id="MEP_subStart">
+        <bpmn:outgoing>MEP_s1</bpmn:outgoing>
+      </bpmn:startEvent>
+      <bpmn:sequenceFlow id="MEP_s1" sourceRef="MEP_subStart" targetRef="MEP_throw" />
+      <bpmn:intermediateThrowEvent id="MEP_throw">
+        <bpmn:extensionElements>
+          <zeebe:taskDefinition type="askAtThrowEvent" />
+        </bpmn:extensionElements>
+        <bpmn:incoming>MEP_s1</bpmn:incoming>
+        <bpmn:outgoing>MEP_s2</bpmn:outgoing>
+        <bpmn:messageEventDefinition id="MEP_throwDef" />
+      </bpmn:intermediateThrowEvent>
+      <bpmn:sequenceFlow id="MEP_s2" sourceRef="MEP_throw" targetRef="MEP_subEnd" />
+      <bpmn:endEvent id="MEP_subEnd">
+        <bpmn:extensionElements>
+          <zeebe:taskDefinition type="confirmAtEndEvent" />
+        </bpmn:extensionElements>
+        <bpmn:incoming>MEP_s2</bpmn:incoming>
+        <bpmn:messageEventDefinition id="MEP_endDef" />
+      </bpmn:endEvent>
+    </bpmn:subProcess>
+    <bpmn:boundaryEvent id="MEP_boundary" attachedToRef="MEP_sub">
+      <bpmn:outgoing>MEP_fErr</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="MEP_errDef" errorRef="ErrPayment" />
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="MEP_fErr" sourceRef="MEP_boundary" targetRef="MEP_handle" />
+    <bpmn:serviceTask id="MEP_handle">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="cancelHandled" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>MEP_fErr</bpmn:incoming>
+      <bpmn:outgoing>MEP_f3</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="MEP_f2" sourceRef="MEP_sub" targetRef="MEP_end" />
+    <bpmn:sequenceFlow id="MEP_f3" sourceRef="MEP_handle" targetRef="MEP_endHandled" />
+    <bpmn:endEvent id="MEP_end">
+      <bpmn:incoming>MEP_f2</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="MEP_endHandled">
+      <bpmn:incoming>MEP_f3</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
   <bpmn:process id="AsyncCancelProcess" isExecutable="true">
     <bpmn:startEvent id="ACP_start">
       <bpmn:outgoing>ACP_f1</bpmn:outgoing>

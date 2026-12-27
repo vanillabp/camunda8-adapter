@@ -202,4 +202,24 @@ public class Camunda8FollowsTheProcessTestClusterTest {
 
   }
 
+  @Test
+  public void aTestOnARemoteClusterStartsWithoutThisArtifact() {
+
+    // the cluster runs before the context, so the configured addresses reach it
+    applicationOnItsConfiguredCluster()
+        .withPropertyValues("camunda.process-test.runtime-mode=remote")
+        .withBean(CamundaSpringProcessTestContext.class)
+        .withConfiguration(AutoConfigurations.of(Camunda8ClientAutoConfiguration.class))
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context
+              .getBean(Camunda8ClientFactoryRegistry.class)
+              .getFactory(ADAPTER_ID)
+              .getClient()
+              .getConfiguration()
+              .getRestAddress()).isEqualTo(URI.create("http://configured-cluster:8088"));
+        });
+
+  }
+
 }

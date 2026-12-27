@@ -1,7 +1,6 @@
 package io.vanillabp.camunda8.springboot.it;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.net.URI;
@@ -10,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,10 +17,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.response.ActivatedJob;
+import io.camunda.client.api.search.response.Incident;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -175,64 +177,72 @@ public class Camunda8IncidentMessageLengthCanaryIT extends TestOnTheSharedCluste
         .send()
         .join();
 
-    final var deadline = System.currentTimeMillis() + 120_000;
-    while (System.currentTimeMillis() < deadline) {
-      final var incidents = client
-          .newIncidentSearchRequest()
-          .filter(filter -> filter.processInstanceKey(instance))
-          .send()
-          .join()
-          .items();
-      if (!incidents.isEmpty()) {
-        final var kept = incidents.getFirst().getErrorMessage();
-        client.newCancelInstanceCommand(instance).send().join();
-        return kept == null
-            ? ""
-            : kept;
-      }
-      Thread.sleep(500);
-    }
-    return fail("no incident of instance "
-        + instance
-        + " within 120 seconds");
+    final var incident = new AtomicReference<Incident>();
+    Await.until(
+        () -> {
+          final var incidents = client
+              .newIncidentSearchRequest()
+              .filter(filter -> filter.processInstanceKey(instance))
+              .send()
+              .join()
+              .items();
+          if (incidents.isEmpty()) {
+            return false;
+          }
+          incident.set(incidents.getFirst());
+          return true;
+        },
+        Duration.ofSeconds(120),
+        Duration.ofMillis(500),
+        "an incident of instance "
+            + instance);
+    client.newCancelInstanceCommand(instance).send().join();
+    final var kept = incident.get().getErrorMessage();
+    return kept == null
+        ? ""
+        : kept;
 
   }
 
   private static ActivatedJob awaitTheJob(
       final CamundaClient client,
-      final long instance) throws InterruptedException {
+      final long instance) {
 
-    final var deadline = System.currentTimeMillis() + 120_000;
-    while (System.currentTimeMillis() < deadline) {
-      // the cluster never hands a leased job to an activation which does not ask for a lease.
-      // This suite configures 'job-lease: use'
-      final var jobs = Camunda8JobLease
-          .leaseTheActivation(
-              client
-                  .newActivateJobsCommand()
-                  .jobType(JOB_TYPE)
-                  .maxJobsToActivate(10)
-                  .timeout(Duration.ofMinutes(2)))
-          .send()
-          .join()
-          .getJobs();
-      for (final var job : jobs) {
-        if (job.getProcessInstanceKey() == instance) {
-          return job;
-        }
-        // a job of an instance a run before left behind is failed out of the way
-        Camunda8JobLease
-            .withToken(client.newFailCommand(job.getKey()).retries(0), Camunda8JobLease.tokenOf(job))
-            .send()
-            .join();
-      }
-      Thread.sleep(500);
-    }
-    return fail("no job of type '"
-        + JOB_TYPE
-        + "' for instance "
-        + instance
-        + " within 120 seconds");
+    final var found = new AtomicReference<ActivatedJob>();
+    Await.until(
+        () -> {
+          // the cluster never hands a leased job to an activation which does not ask for a
+          // lease. This suite configures 'job-lease: use'
+          final var jobs = Camunda8JobLease
+              .leaseTheActivation(
+                  client
+                      .newActivateJobsCommand()
+                      .jobType(JOB_TYPE)
+                      .maxJobsToActivate(10)
+                      .timeout(Duration.ofMinutes(2)))
+              .send()
+              .join()
+              .getJobs();
+          for (final var job : jobs) {
+            if (job.getProcessInstanceKey() == instance) {
+              found.set(job);
+              return true;
+            }
+            // a job of an instance a run before left behind is failed out of the way
+            Camunda8JobLease
+                .withToken(client.newFailCommand(job.getKey()).retries(0), Camunda8JobLease.tokenOf(job))
+                .send()
+                .join();
+          }
+          return false;
+        },
+        Duration.ofSeconds(120),
+        Duration.ofMillis(500),
+        "a job of type '"
+            + JOB_TYPE
+            + "' for instance "
+            + instance);
+    return found.get();
 
   }
 

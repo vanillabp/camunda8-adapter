@@ -96,6 +96,12 @@ public class C8E2eAggregate {
   private String twoLevelsDown;
 
   /**
+   * What the task of a process called by an expression was told, one entry per call.
+   */
+  @Column(length = 2000)
+  private String calledByAnExpression;
+
+  /**
    * Appends one result entry.
    *
    * @param result What the handler wants to record

@@ -15,8 +15,9 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import io.vanillabp.camunda8.test.ClusterUnderTest;
-import io.vanillabp.integration.test.utils.CapturedOutput;
+import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
 
 /**
  * A real cluster which refuses to be searched, and what an application configured against it
@@ -161,8 +162,7 @@ public class Camunda8UnsearchableClusterIT {
 
   @Test
   @DisplayName("An old BPMS which may warn boots degraded on such a cluster instead of blocking the start")
-  public void anAdapterWhichMayWarnBootsDegraded(
-      final CapturedOutput output) {
+  public void anAdapterWhichMayWarnBootsDegraded() {
 
     application = new SpringApplicationBuilder(ElectionTestApplication.class)
         .run(
@@ -192,20 +192,27 @@ public class Camunda8UnsearchableClusterIT {
             "--vanillabp.prioritized-adapters[1]=c8-plain");
 
     assertTrue(application.isActive(), "the application is up, which is the whole point of the policy");
-    final var logged = output.getOut() + output.getErr();
+    // each pair of words has to be in ONE finding. Two halves from two findings would let a
+    // message pass which says neither thing
+    final var findings = StartupFindingsReader.findingsOf(application.getBean(MigrationAdapterProperties.class));
     assertTrue(
-        logged.contains("needs a cluster which can be SEARCHED"),
-        () -> "and it was told why the old adapter is not serving anything: "
-            + logged);
+        findings
+            .stream()
+            .anyMatch(finding -> (finding.scope() != null) && finding.scope().contains("adapter 'c8-plain'") && finding
+                .message().contains("needs a cluster which can be SEARCHED") && finding.message()
+                    .contains("deployment-failure") && finding.message().contains("'warn'")),
+        () -> "and it was told why the old adapter is not serving anything, naming the policy which "
+            + "let it boot: "
+            + findings);
     assertTrue(
-        logged.contains("deployment-failure") && logged.contains("'warn'"),
-        () -> "naming the policy which let it boot: "
-            + logged);
-    assertTrue(
-        logged.contains("cannot ask their BPMS whether it holds a workflow"),
+        findings
+            .stream()
+            .anyMatch(finding -> (finding.scope() != null) && finding.scope()
+                .contains("workflow module 'election-app'") && finding.message()
+                    .contains("cannot ask their BPMS whether it holds a workflow")),
         () -> "and the core says what the degraded adapter costs the election, which is why "
             + "'canLocateWorkflows' still reads the probe: "
-            + logged);
+            + findings);
 
   }
 

@@ -32,6 +32,10 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 /**
  * The shutdown at the level where it happens: what {@code stopWorkflowProcessing} does with
  * the handlers which the closed workers still have inside the application.
+ * <p>
+ * A sentence which a test asks NOT to be in a message is asserted to be there by a test of
+ * this class as well. If the message is reworded, that positive assertion fails, instead of
+ * the negative one quietly checking nothing.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class Camunda8ShutdownDrainTest {
@@ -416,7 +420,7 @@ public class Camunda8ShutdownDrainTest {
     // absent, and both are only about the shutdown this test just ran
     final var logged = output.getAllOfThisTest();
     assertTrue(
-        logged.contains("did not stop workflow processing"),
+        logged.contains(Camunda8ClientFactory.THE_SHUTDOWN_DID_NOT_STOP_WORKFLOW_PROCESSING),
         "the missing hook is named rather than silently made up for: "
             + logged);
 
@@ -452,7 +456,7 @@ public class Camunda8ShutdownDrainTest {
     // long as that test happens to run later
     final var logged = output.getAllOfThisTest();
     assertFalse(
-        logged.contains("did not stop workflow processing"),
+        logged.contains(Camunda8ClientFactory.THE_SHUTDOWN_DID_NOT_STOP_WORKFLOW_PROCESSING),
         "the ordinary path says nothing about a missing hook: "
             + logged);
 

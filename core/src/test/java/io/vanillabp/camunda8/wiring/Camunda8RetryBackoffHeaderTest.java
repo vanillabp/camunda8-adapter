@@ -108,13 +108,15 @@ public class Camunda8RetryBackoffHeaderTest {
   }
 
   /**
-   * How often <code>what</code> stands in everything logged so far.
+   * How often <code>what</code> stands in what the running test logged. The tests ask for zero
+   * and for one, so a line of another test must not count. The view of the whole class would
+   * count it, and the result would depend on the order in which JUnit runs the tests.
    */
   private static int occurrences(
       final CapturedOutput output,
       final String what) {
 
-    return (output.getOut() + output.getErr()).split(Pattern.quote(what), -1).length - 1;
+    return output.getAllOfThisTest().split(Pattern.quote(what), -1).length - 1;
 
   }
 
@@ -222,7 +224,9 @@ public class Camunda8RetryBackoffHeaderTest {
     handler.handle(jobClient, job("CorrectedHeader", "8 seconds"));
     handler.handle(jobClient, job("CorrectedHeader", "seven seconds"));
 
-    final var logged = output.getOut() + output.getErr();
+    // only what this test logged. The assertion below asks for a value which is NOT there,
+    // and over the whole class it would also cover what every other test printed
+    final var logged = output.getAllOfThisTest();
     assertTrue(logged.contains("8 seconds") && logged.contains("seven seconds"), "both values are named: "
         + logged);
     assertFalse(

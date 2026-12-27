@@ -3,9 +3,9 @@ package io.vanillabp.camunda8.springboot.it;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,6 +19,7 @@ import io.camunda.client.api.response.ActivatedJob;
 import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
 import io.vanillabp.camunda8.client.Camunda8ClientFactory;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -180,31 +181,34 @@ public class Camunda8GrpcTransportIT {
    */
   private static ActivatedJob awaitTheJob(
       final CamundaClient client,
-      final String jobType) throws InterruptedException {
+      final String jobType) {
 
-    final var deadline = System.currentTimeMillis() + 120_000;
-    while (System.currentTimeMillis() < deadline) {
-      final var jobs = client
-          .newActivateJobsCommand()
-          .jobType(jobType)
-          .maxJobsToActivate(1)
-          .timeout(Duration.ofMinutes(2))
-          .send()
-          .join()
-          .getJobs();
-      if (!jobs.isEmpty()) {
-        final var job = jobs.getFirst();
-        assertNotNull(job.getKey());
-        return job;
-      }
-      Thread.sleep(1000);
-    }
-    return fail(
-        "no job of type '"
+    final var found = new AtomicReference<ActivatedJob>();
+    Await.until(
+        () -> {
+          final var jobs = client
+              .newActivateJobsCommand()
+              .jobType(jobType)
+              .maxJobsToActivate(1)
+              .timeout(Duration.ofMinutes(2))
+              .send()
+              .join()
+              .getJobs();
+          if (jobs.isEmpty()) {
+            return false;
+          }
+          found.set(jobs.getFirst());
+          return true;
+        },
+        Duration.ofSeconds(120),
+        Duration.ofSeconds(1),
+        "a job of type '"
             + jobType
-            + "' within 120 seconds over gRPC, so this transport hands out nothing on this "
-            + "cluster - which is what the 8.10 alphas did over REST, and it would now be true "
-            + "of gRPC as well");
+            + "' over gRPC. Without one, this transport hands out nothing on this cluster - which "
+            + "is what the 8.10 alphas did over REST, and it would now be true of gRPC as well");
+    final var job = found.get();
+    assertNotNull(job.getKey());
+    return job;
 
   }
 

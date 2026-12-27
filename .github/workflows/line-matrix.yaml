@@ -1,13 +1,17 @@
 name: Release lines
 # What a night of this matrix found is not left in the list of runs: a line which went red
 # gets a GitHub issue, opened by release-lines-issue.yaml, and a release waits for every
-# current line of this matrix. Both are decision 31 in the repository's DECISIONS.md.
+# current line of this matrix. See decisions 31 and 114 in the repository's DECISIONS.md.
 #
-# The preview line is built here like every other line, and it decides nothing: neither
-# 'lines-verified' below nor the pull request which called this. A cluster defect of an alpha
-# must not stop a fix for a released line, and that is decision 42 in the repository's
-# DECISIONS.md. A release waits for it all the same, because the gate of a release is the call
-# of this whole workflow, and a red line fails that call whichever line it is.
+# The preview line is built here only when this workflow runs on its own, at night or started
+# by hand. The checks of a pull request call this matrix without it: a cluster defect of an
+# alpha must not stop a pull request, not even as a red job beside green checks. See the
+# job 'discover' and the pending decision DECISIONS.pending/preview-line-only-at-night.md in
+# the repository. Where it is built, it decides nothing: its job may break without making
+# the run red, so a release, which asks for a green run of this whole workflow on its commit,
+# does not wait for it. A preview line is never released, see decision 115 in the repository's
+# DECISIONS.md. On a hotfix branch somebody starts this workflow by hand before the release.
+# It publishes nothing.
 #
 # This matrix is also the nightly build against the platform snapshot. It resolves the newest
 # platform snapshot every night and it reports a red line as an issue, so a second
@@ -16,18 +20,8 @@ name: Release lines
 # resolved, and the step 'Which platform snapshot this line built against' prints it: without
 # that, a red line does not tell a break of the platform from a break of this adapter.
 "on":
-  schedule:
-    # Early enough to be green or red before anybody starts working. GitHub queues a
-    # scheduled run rather than starting it at the given time, and the wait is long:
-    # asked for 03:00 UTC, the runs of the 10th and 11th of September 2026 started at
-    # 07:58 and 07:54, which is mid-morning in Berlin and right when somebody is
-    # pushing to this repository. So the time here is two hours earlier than the hour
-    # it should run at, and the minute is a crooked one because GitHub's queue is
-    # longest on the hour.
-    - cron: "23 0 * * *"
   workflow_dispatch:
-  # so the checks of a pull request can run the matrix, and so the release workflow can
-  # gate on it before it publishes anything
+  # so the checks of a pull request can run the matrix
   workflow_call:
     outputs:
       broken-ga-lines:
@@ -63,24 +57,49 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       lines: "${{ steps.list.outputs.lines }}"
+      # Which line is the preview line. It has to be known BEFORE the matrix starts, because
+      # GitHub reads 'continue-on-error' when it creates a job and not when the job ends.
+      preview: "${{ steps.list.outputs.preview }}"
     steps:
       - uses: actions/checkout@v7
+      # A called workflow carries the name of its caller. So 'Release lines' means that this
+      # workflow runs on its own, at night or started by hand, and anything else means the
+      # checks of a pull request called it. Those get the GA lines only.
       - id: list
         name: Collect the release lines
+        env:
+          ON_ITS_OWN: "${{ github.workflow == 'Release lines' }}"
         run: |
-          list=$(sed -n 's|.*<id>line-\([0-9][^<]*\)</id>.*|\1|p' pom.xml \
-            | jq -R -s -c 'split("\n")[:-1]')
+          set -euo pipefail
+          all=$(sed -n 's|.*<id>line-\([0-9][^<]*\)</id>.*|\1|p' pom.xml)
+          lines=()
+          preview=""
+          for line in ${all}; do
+            answer="$(bin/line-preview.sh "$line")"
+            if [ "${answer}" = "true" ]; then
+              preview="${line}"
+              if [ "${ON_ITS_OWN}" != "true" ]; then
+                echo "Line ${line} is the preview line. It is built at night, not for a pull request."
+                continue
+              fi
+            fi
+            lines+=("${line}")
+          done
+          list=$(printf '%s\n' "${lines[@]}" | jq -R -s -c 'split("\n")[:-1]')
           echo "lines=${list}" >> "$GITHUB_OUTPUT"
           echo "Building lines: ${list}"
+          echo "preview=${preview}" >> "$GITHUB_OUTPUT"
+          echo "Preview line: ${preview:-none}"
 
   # One build per line, against the cluster that line pins, with its own version string.
   # This is the primary test of the release lines, and the only thing that may appear as
   # a supported cluster version in the README: a cluster the CI does not run is not
   # tested.
   #
-  # A pull request runs this matrix too. It used to run the current GA line alone and
-  # leave the rest to the night, until a night found on 'main' what the pull request of the
-  # same commit had not. See decision 42 in the repository's DECISIONS.md.
+  # A pull request runs this matrix too, without the preview line. It used to run the
+  # current GA line alone and leave the rest to the night, until a night found on 'main' what
+  # the pull request of the same commit had not. See decision 42 in the repository's
+  # DECISIONS.md.
   #
   # The name of this job is read: release-lines-issue.yaml picks the jobs of a finished run
   # by the prefix 'line (', which is how GitHub spells a matrix job, and takes the line out
@@ -88,6 +107,16 @@ jobs:
   line:
     needs: discover
     runs-on: ubuntu-latest
+    # The preview line may break without making the run red, and no other line may. A release
+    # asks for a green run of this workflow, and a preview line is never released, so it has
+    # nothing to prove there. The Business Cockpit's Camunda 8 adapter does the same.
+    #
+    # With this the job of a broken preview line hands out a success: to 'needs', and also as
+    # its conclusion in the jobs API. The file each line writes about itself still says
+    # 'failure', because 'continue-on-error' does not change 'job.status' inside the job. So
+    # 'ga-lines' below still sees the break, and the two issue workflows read the steps of the
+    # job as well as its conclusion. Do not read 'needs.line.result' to decide anything.
+    continue-on-error: "${{ matrix.line == needs.discover.outputs.preview }}"
     strategy:
       fail-fast: false
       matrix:
@@ -100,10 +129,10 @@ jobs:
       # the 3.9 the snapshot and the release jobs use, and the lines test with the Maven they
       # are published with.
       - name: Use Maven 3.9
-        uses: ./.github/actions/use-maven
+        uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
       - uses: actions/setup-java@v6
         with:
-          java-version: 25.0.5+8
+          java-version: 25
           distribution: temurin
       # The Maven repository of the lines, as in the blueprints. 'cache: maven' of setup-java
       # keys on the POMs alone and has no fallback, so every change to a POM started all
@@ -123,7 +152,32 @@ jobs:
             maven-lines-${{ hashFiles('**/pom.xml') }}-
             maven-lines-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
-      - uses: ./.github/actions/forget-cached-snapshots
+      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # every file of the local repository newer than this mark was fetched by this job
+      - uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: mark
+      # Maven runs with --no-transfer-progress, so the log never says what it downloaded. A
+      # line which fetches everything from Maven Central looks the same as one which found it
+      # all in the cache, until Central starts to answer with 429. So the files in the Maven
+      # repository are counted here and again at the end of the job, and the summary of the
+      # job shows the difference. The artifacts of this repository are left out of both
+      # counts, because 'install' puts them there and nothing downloads them.
+      - name: Count the files of the Maven repository before the build
+        run: |
+          before=$(find ~/.m2/repository -type f -not -path '*/io/vanillabp/camunda8*' 2>/dev/null | wc -l)
+          echo "MAVEN_FILES_BEFORE=${before}" >> "$GITHUB_ENV"
+      # The version in front of the line comes from the default '<revision>' of the POM, so it
+      # moves with the pull request a release opens. See decision 111 in the repository's
+      # DECISIONS.md.
+      - name: The version main works on
+        run: |
+          version=$(sed -n 's|.*<revision>\([0-9][0-9.]*\)-[^<]*</revision>.*|\1|p' pom.xml)
+          if [ -z "$version" ]; then
+            echo "The POM names no <revision> of the form 2.0.1-8.10-SNAPSHOT." >&2
+            exit 1
+          fi
+          echo "VERSION_ON_MAIN=${version}" >> "$GITHUB_ENV"
       # The step which names the snapshot reads what is newer than this marker, so it names
       # only what Maven fetched tonight.
       - name: Mark the moment the build starts
@@ -134,9 +188,29 @@ jobs:
         # so the build proves the coordinates as well as the code. 'install' without
         # 'verify': install runs every phase verify has, and naming both compiled each
         # module twice for nothing.
-        run: mvn -s .github/maven/settings.xml ${VBP_SNAPSHOTS_PROFILE} --batch-mode --no-transfer-progress
-          -Pline-${{ matrix.line }} -Drevision=2.0.0-${{ matrix.line }}-SNAPSHOT
+        run: mvn -s .github/maven/settings.xml ${VBP_SNAPSHOTS_PROFILE} ${VBP_MEASUREMENTS_PROFILE}
+          --batch-mode --no-transfer-progress
+          -Pline-${{ matrix.line }} -Drevision=${VERSION_ON_MAIN}-${{ matrix.line }}-SNAPSHOT
           clean install
+        env:
+          # The tests marked as a measurement write numbers and hold no promise of their own
+          # (the annotation Measurement in the spring-boot tests). They cost minutes on every
+          # line, so the build leaves them out unless the profile 'measurements' lets them in.
+          # This workflow does that only where it runs as the nightly matrix, started on its
+          # own and not called by the checks of a pull request: a called workflow carries the
+          # name of its caller.
+          VBP_MEASUREMENTS_PROFILE: "${{ (github.event_name == 'workflow_dispatch' && github.workflow == 'Release lines') && '-Pmeasurements' || '' }}"
+      # What the measurements found. They write it into 'target', which is gone with the
+      # runner, so the nightly matrix keeps it as an artifact. Uploaded whatever the build
+      # did, because a red line is the moment somebody wants the numbers
+      - name: Upload what the measurements of line ${{ matrix.line }} found
+        if: always() && github.event_name == 'workflow_dispatch' && github.workflow == 'Release lines'
+        uses: actions/upload-artifact@v7
+        with:
+          name: measurements-${{ matrix.line }}
+          path: spring-boot/target/what-a-*.txt
+          retention-days: 90
+          if-no-files-found: warn
       # A nightly line going red used to leave nothing behind, so whoever read the matrix
       # in the morning saw which test failed and never why. The reports hold what the
       # test asserted, and the logs hold what the application and the cluster did while
@@ -170,7 +244,7 @@ jobs:
             || echo "Some containers were already going away, which is Ryuk doing the same work."
           exit 0
       # Which platform this line was built against. The step below says which cluster and
-      # which client it ran with, and this one says the other half. '2.0.0-SNAPSHOT' does not
+      # which client it ran with, and this one says the other half. A version like '2.0.1-SNAPSHOT' does not
       # say it: the platform publishes under that same string several times a day, and a
       # reader of a red line has to be able to tell a break of the platform from a break of
       # this adapter. It runs whatever the build did, because the red lines are the ones
@@ -257,6 +331,35 @@ jobs:
         run: |
           cat test-support/target/classes/camunda8-cluster.properties
           cat core/target/classes/META-INF/vanillabp/adapter-camunda8.properties
+      # The public API has to be the same on every line, the preview line included. The checks
+      # of a pull request compare the GA lines only, because they do not build the preview line.
+      # So the night compares the preview line with the current GA line, which is the line a
+      # build without a profile produces. It runs after the step above, because it builds both
+      # lines again and leaves other classes in 'target'. A difference makes this job red like
+      # a failed test, and the preview line does not decide the run either way.
+      - name: The public API of the preview line is the one of the current GA line
+        if: matrix.line == needs.discover.outputs.preview
+        run: |
+          set -euo pipefail
+          ga=$(sed -n 's|.*<camunda8\.line>\([^<]*\)</camunda8\.line>.*|\1|p' pom.xml | head -1)
+          bin/api-identity.sh "${ga}" "${{ matrix.line }}"
+      # This step runs after the build, because the build is the last step of this job which
+      # runs Maven.
+      - name: What this line downloaded into the Maven repository
+        if: always()
+        env:
+          LINE: "${{ matrix.line }}"
+        run: |
+          after=$(find ~/.m2/repository -type f -not -path '*/io/vanillabp/camunda8*' 2>/dev/null | wc -l)
+          before="${MAVEN_FILES_BEFORE:-0}"
+          {
+            echo "### Maven repository of line ${LINE}, without its own artifacts"
+            echo
+            echo "| from the cache | at the end | downloaded by this job |"
+            echo "| ---: | ---: | ---: |"
+            echo "| ${before} | ${after} | $((after - before)) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Line ${LINE} started with ${before} files in the Maven repository and ended with ${after}, not counting its own artifacts."
       # What this line did, written down for the job 'ga-lines' below. A matrix cannot
       # hand one result per line to another job: every job of it writes the same output
       # and the last one to finish overwrites the rest. So each line leaves a file named
@@ -278,28 +381,105 @@ jobs:
       # A called workflow sees the event and the branch of its caller, so a pull request and
       # a release do not get past this condition.
       - name: Keep our own snapshots out of the Maven cache
-        if: matrix.line == fromJSON(needs.discover.outputs.lines)[0] && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
-        uses: ./.github/actions/forget-cached-snapshots
+        if: matrix.line == fromJSON(needs.discover.outputs.lines)[0] && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.workflow == 'Release lines')) && github.ref == 'refs/heads/main'
+        uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
       # The key comes from the restore step, because the build has added copies of the POMs
       # under target, and hashFiles would read a different key here than at the start.
       - uses: actions/cache/save@v6
-        if: matrix.line == fromJSON(needs.discover.outputs.lines)[0] && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+        if: matrix.line == fromJSON(needs.discover.outputs.lines)[0] && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.workflow == 'Release lines')) && github.ref == 'refs/heads/main'
         with:
           path: ~/.m2/repository
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+      # also after a failed build: a 429 of Maven Central is the case to measure
+      - name: Count what Maven fetched past the cache
+        if: always()
+        uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: report
 
-  # One name that never changes, so branch protection and the release workflow have something to
-  # require while the matrix grows and shrinks with the lines.
+  # The one test which cannot run in a JVM: the adapter has to build into a native image and to
+  # start as one. A pull request and a push to main run it in deploy-to-github-packages.yaml, so a
+  # matrix which a pull request called leaves it out. A night and a run started by hand have it,
+  # because a release reads such a run as the proof that all tests passed. See decision 114 in
+  # the repository's DECISIONS.md.
   #
-  # It is decided by the GA lines. The preview line is built and its job is red where it broke,
-  # and a red one is in the summary of 'ga-lines' below and in an issue of its own, so nothing
-  # about it is hidden. It does not decide this name: an alpha is rewritten under us, and a
-  # defect of the cluster it pins must not stop somebody who needs a fix on a released line. See
-  # decision 42 in the repository's DECISIONS.md.
+  # Its name must not begin with 'line (', see the job 'line'.
+  native-build:
+    if: github.workflow == 'Release lines'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      # the Maven of the lines above
+      - name: Use Maven 3.9
+        uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
+      - uses: actions/setup-java@v6
+        with:
+          java-version: 25
+          distribution: temurin
+      # read only, the first line writes it
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-lines-${{ hashFiles('**/pom.xml') }}-${{ github.run_id }}
+          restore-keys: |
+            maven-lines-${{ hashFiles('**/pom.xml') }}-
+            maven-lines-
+      # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
+      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # every file of the local repository newer than this mark was fetched by this job
+      - uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: mark
+      # the deployment module of the extension is named explicitly: an extension's
+      # augmentation part is not a dependency of the application, so '-am' alone would
+      # leave it to be resolved from the registry - and the build steps under test live
+      # in exactly that module
+      - name: Build what the application needs
+        run: mvn -s .github/maven/settings.xml ${VBP_SNAPSHOTS_PROFILE} --batch-mode --no-transfer-progress -DskipTests
+          -pl quarkus/deployment,quarkus/native-image-tests -am install
+        env:
+          CI: false
+      # 'verify' and not 'package': the image is built in the package phase, and the
+      # integration test which starts the binary against a cluster runs after it
+      - name: Build the native image and run the binary
+        run: mvn -s .github/maven/settings.xml ${VBP_SNAPSHOTS_PROFILE} --batch-mode --no-transfer-progress
+          -pl quarkus/native-image-tests -Dnative verify
+        env:
+          CI: false
+      # what the binary printed is in this file, and for a failing boot it is the only
+      # place it can be read afterwards
+      - name: Upload the log of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-image-application-log
+          path: |
+            quarkus/native-image-tests/target/native-image-application.log
+            quarkus/native-image-tests/target/failsafe-reports/**
+          retention-days: 30
+          if-no-files-found: ignore
+      # also after a failed build: a 429 of Maven Central is the case to measure
+      - name: Count what Maven fetched past the cache
+        if: always()
+        uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: report
+
+  # One name that never changes, so branch protection has something to require while the matrix
+  # grows and shrinks with the lines.
   #
-  # A release waits for more than this name, the preview line included. Its gate is the call of
-  # this whole workflow, and a red line fails that call, which is decision 31 in the repository's
-  # DECISIONS.md.
+  # It is decided by the GA lines. At night the preview line is built and its job is red where
+  # it broke, and a red one is in the summary of 'ga-lines' below and in an issue of its own, so
+  # nothing about it is hidden. It does not decide this name: an alpha is rewritten under us,
+  # and a defect of the cluster it pins must not stop somebody who needs a fix on a released
+  # line. See decision 42 in the repository's DECISIONS.md.
+  #
+  # A release asks for a green run of this whole workflow, which is decision 114 in the
+  # repository's DECISIONS.md. A red GA line makes that run red, and a red preview line does
+  # not, see 'continue-on-error' of the job 'line'.
   #
   # It reads what 'ga-lines' counted rather than the result of the matrix, because the result of
   # the matrix cannot tell a red GA line from a red alpha. That reading answers the other half
@@ -381,8 +561,9 @@ jobs:
             echo "The lines marked yes decide \`lines-verified\` and the pull request which"
             echo "called this. A preview line is built against an alpha which is rewritten"
             echo "under us, so a defect of that alpha does not stop a fix for a released line."
-            echo "A red preview line gets an issue of its own, and a release still waits for"
-            echo "every line."
+            echo "It is built at night and not for a pull request. A red preview line gets an"
+            echo "issue of its own. It is never released, so a release does not wait for it"
+            echo "either."
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$counted" -eq 0 ]; then
             echo "No line was collected, so this run says nothing about any line." >&2

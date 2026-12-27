@@ -49,11 +49,6 @@ commit updates the log. The old entry STAYS, marked as superseded, and names the
 replaced it. The new decision takes the next free number. Numbers are never reused and never
 renumbered, because a citation in an older release still points at them. Never edit an entry until
 its old text is gone.
-This rule had one exception, once, before the 2.0 release. On 2026-10-12 three chains of entries
-were merged into their first entry, which now holds today's rule: 32, 33, 34, 41, 72 and 76 went
-into 27, 21 and 70 into 19, and 65, 66 and 78 into 64. The merged entries keep their number and
-heading and say where their text went. The note of 71 became part of its text and heading. From 2.0 on, the rule holds again without exception.
-
 The same rule holds for adding an entry. A decision earns a number when several places rely on it
 and a copy of the explanation in each of them would go stale. Anything smaller is a comment where
 it belongs. Anything larger is documentation.
@@ -124,8 +119,12 @@ A merge happens on GitHub, and nobody can change a `see decision 21` in a Java f
 The check:
 
 ```bash
-bin/check-decision-numbers.sh
+script=$(curl -fsSL https://raw.githubusercontent.com/vanillabp/maven-release-parent/main/.github/scripts/check-decision-numbers.sh) && bash -c "$script"
 ```
+
+All VanillaBP repositories share this script. It lives in
+[maven-release-parent](https://github.com/vanillabp/maven-release-parent#shared-build-files). The
+other check scripts run with the same command and their own name.
 
 The script reports and changes nothing. By hand it is:
 
@@ -153,14 +152,14 @@ nothing outside the branch has seen the number. So correcting it costs nothing o
 Every other running number is checked the same way. The story prompts are such a series. They are
 kept outside this repository, so they are checked where they are kept.
 
-After you renumber, run `bin/check-decision-citations.sh`. It says whether every citation of a
-decision still points at an entry, also where a citation is wrapped over two lines. The *Checks*
-workflow runs it on every pull request.
+After you renumber, run `check-decision-citations.sh`. It says whether every citation of a decision
+still points at an entry, also where a citation is wrapped over two lines. The *Checks* workflow
+runs it on every pull request.
 
-`bin/check-orphaned-javadoc.sh` finds a javadoc block which stands directly in front of a second
-one. Javadoc drops such a block without a word, so its text appears nowhere. Run the script when
-you wrote or moved a comment. If it reports a block, move the block back to the element it
-describes; do not delete it.
+`check-orphaned-javadoc.sh` finds a javadoc block which stands directly in front of a second one.
+Javadoc drops such a block without a word, so its text appears nowhere. Run the script when you
+wrote or moved a comment. If it reports a block, move the block back to the element it describes; do
+not delete it.
 
 ## What code may point at
 

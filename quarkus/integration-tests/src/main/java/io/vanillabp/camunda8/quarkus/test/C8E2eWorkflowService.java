@@ -41,18 +41,21 @@ import jakarta.inject.Inject;
         @BpmnProcess(bpmnProcessId = "FailProcess"), @BpmnProcess(bpmnProcessId = "RetryProcess"), @BpmnProcess(
             bpmnProcessId = "ModelledBackoffProcess"), @BpmnProcess(
                 bpmnProcessId = "AsyncProcess"), @BpmnProcess(bpmnProcessId = "AsyncCancelProcess"), @BpmnProcess(
-                    bpmnProcessId = "UserTaskProcess"), @BpmnProcess(
-                        bpmnProcessId = "SilentUserTaskProcess"), @BpmnProcess(
-                            bpmnProcessId = "MessageProcess"), @BpmnProcess(
-                                bpmnProcessId = "SyncProcess"), @BpmnProcess(
-                                    bpmnProcessId = "FetchProcess"), @BpmnProcess(
-                                        bpmnProcessId = "MultiInstanceProcess"), @BpmnProcess(
-                                            bpmnProcessId = "SignalCatchProcess"), @BpmnProcess(
-                                                bpmnProcessId = "VersionedProcess"), @BpmnProcess(
-                                                    bpmnProcessId = "ConnectorProcess"), @BpmnProcess(
-                                                        bpmnProcessId = "MiCallProcess"), @BpmnProcess(
-                                                            bpmnProcessId = "MiCalledProcess"), @BpmnProcess(
-                                                                bpmnProcessId = "MiGrandChildProcess")
+                    bpmnProcessId = "MessageEventsProcess"), @BpmnProcess(
+                        bpmnProcessId = "UserTaskProcess"), @BpmnProcess(
+                            bpmnProcessId = "SilentUserTaskProcess"), @BpmnProcess(
+                                bpmnProcessId = "MessageProcess"), @BpmnProcess(
+                                    bpmnProcessId = "SyncProcess"), @BpmnProcess(
+                                        bpmnProcessId = "FetchProcess"), @BpmnProcess(
+                                            bpmnProcessId = "MultiInstanceProcess"), @BpmnProcess(
+                                                bpmnProcessId = "SignalCatchProcess"), @BpmnProcess(
+                                                    bpmnProcessId = "VersionedProcess"), @BpmnProcess(
+                                                        bpmnProcessId = "ConnectorProcess"), @BpmnProcess(
+                                                            bpmnProcessId = "MiCallProcess"), @BpmnProcess(
+                                                                bpmnProcessId = "MiCalledProcess"), @BpmnProcess(
+                                                                    bpmnProcessId = "MiGrandChildProcess"), @BpmnProcess(
+                                                                        bpmnProcessId = "MiFeelCallProcess"), @BpmnProcess(
+                                                                            bpmnProcessId = "MiFeelCalledProcess")
     })
 public class C8E2eWorkflowService {
 
@@ -346,6 +349,26 @@ public class C8E2eWorkflowService {
 
   }
 
+  /** Serves the message throw event of {@code MessageEventsProcess}. */
+  @WorkflowTask
+  public void askAtThrowEvent(
+      final C8E2eAggregate aggregate,
+      @TaskId final String taskId) {
+
+    aggregate.setTaskId(taskId);
+    aggregate.appendResult("asked-at-event");
+
+  }
+
+  /** Serves the message end event of {@code MessageEventsProcess}. */
+  @WorkflowTask
+  public void confirmAtEndEvent(
+      final C8E2eAggregate aggregate) {
+
+    aggregate.appendResult("confirmed-at-event");
+
+  }
+
   @WorkflowTask
   public void cancelHandled(
       final C8E2eAggregate aggregate) {
@@ -609,6 +632,24 @@ public class C8E2eWorkflowService {
     aggregate
         .setTwoLevelsDown(
             append(aggregate.getTwoLevelsDown(), "%s#%d/%d".formatted(group, groupIndex, groupTotal)));
+
+  }
+
+  /**
+   * The task of a process which a call activity names by an expression. It names no level of
+   * its own. Every iteration it runs in belongs to the caller, and the caller handed them down
+   * in a variable, because the deployment could not link the two models. The resolver is
+   * named here and injected nowhere, see {@link MiFeelChainResolver}.
+   */
+  @WorkflowTask
+  public void collectWhatTheCallerHandedDown(
+      final C8E2eAggregate aggregate,
+      @TaskParam("whichCase") final String whichCase,
+      @MultiInstanceElement(resolverBean = MiFeelChainResolver.class) final String chain) {
+
+    aggregate
+        .setCalledByAnExpression(
+            append(aggregate.getCalledByAnExpression(), "%s=%s".formatted(whichCase, chain)));
 
   }
 

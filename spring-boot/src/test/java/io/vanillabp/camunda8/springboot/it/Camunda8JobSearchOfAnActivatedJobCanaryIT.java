@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,7 @@ import io.camunda.client.api.search.enums.JobState;
 import io.camunda.client.api.search.response.Job;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -149,24 +151,28 @@ public class Camunda8JobSearchOfAnActivatedJobCanaryIT extends TestOnTheSharedCl
 
   private static Job awaitTheJob(
       final CamundaClient client,
-      final long instance) throws InterruptedException {
+      final long instance) {
 
-    final var deadline = System.currentTimeMillis() + 60_000;
-    while (System.currentTimeMillis() < deadline) {
-      final var jobs = client
-          .newJobSearchRequest()
-          .filter(filter -> filter.processInstanceKey(instance))
-          .send()
-          .join()
-          .items();
-      if (!jobs.isEmpty()) {
-        return jobs.getFirst();
-      }
-      Thread.sleep(500);
-    }
-    throw new AssertionError("the job search did not list the job of instance "
-        + instance
-        + " within 60 seconds");
+    final var found = new AtomicReference<Job>();
+    Await.until(
+        () -> {
+          final var jobs = client
+              .newJobSearchRequest()
+              .filter(filter -> filter.processInstanceKey(instance))
+              .send()
+              .join()
+              .items();
+          if (jobs.isEmpty()) {
+            return false;
+          }
+          found.set(jobs.getFirst());
+          return true;
+        },
+        Duration.ofSeconds(60),
+        Duration.ofMillis(500),
+        "the job search to list the job of instance "
+            + instance);
+    return found.get();
 
   }
 

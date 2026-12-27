@@ -24,6 +24,10 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * <p>
  * The waits of these tests are short, otherwise the run would take as long as the default
  * does.
+ * <p>
+ * What a test asks NOT to be in the output is asserted to be there by a test of this class
+ * as well. If the line is reworded, that positive assertion fails, instead of the negative
+ * one quietly checking nothing.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class Camunda8ClusterWaitTest {
@@ -59,8 +63,8 @@ public class Camunda8ClusterWaitTest {
     assertEquals(2, attempts.get(), "the first attempt found nothing, the second did");
     final var logged = output.getOut() + output.getErr();
     assertTrue(
-        logged.contains("waiting for cluster http://localhost:8080 for PT10S"),
-        "the line before the wait names the address and the deadline: "
+        logged.contains("Camunda8[c8]: waiting for cluster http://localhost:8080 for PT10S"),
+        "the line before the wait names the adapter id, the address and the deadline: "
             + logged);
     assertTrue(
         logged.contains("still waiting for cluster"),
@@ -146,8 +150,8 @@ public class Camunda8ClusterWaitTest {
 
     final var attempts = new AtomicInteger();
 
-    // an adapter id of its own, because the captured output of a class carries what the
-    // tests before this one logged as well
+    // an adapter id of its own, and the view of this test only. The captured output of a
+    // class carries what every other test of it logged as well, in an order JUnit decides
     Camunda8ClusterWait
         .untilTheClusterAnswers(
             "c8-without-a-wait",
@@ -158,7 +162,7 @@ public class Camunda8ClusterWaitTest {
 
     assertEquals(0, attempts.get(), "not even the one request the normal case costs");
     assertFalse(
-        (output.getOut() + output.getErr()).contains("c8-without-a-wait"),
+        output.getAllOfThisTest().contains("c8-without-a-wait"),
         "and nothing is said about a wait which does not happen");
 
   }

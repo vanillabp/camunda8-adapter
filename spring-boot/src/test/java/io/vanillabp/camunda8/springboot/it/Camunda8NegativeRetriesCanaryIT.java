@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,7 @@ import io.camunda.client.api.response.ActivatedJob;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -310,24 +312,28 @@ public class Camunda8NegativeRetriesCanaryIT extends TestOnTheSharedCluster {
 
   private static long awaitIncident(
       final CamundaClient client,
-      final long instance) throws InterruptedException {
+      final long instance) {
 
-    final var deadline = System.currentTimeMillis() + 120_000;
-    while (System.currentTimeMillis() < deadline) {
-      final var incidents = client
-          .newIncidentSearchRequest()
-          .filter(filter -> filter.processInstanceKey(instance))
-          .send()
-          .join()
-          .items();
-      if (!incidents.isEmpty()) {
-        return incidents.getFirst().getIncidentKey();
-      }
-      Thread.sleep(500);
-    }
-    throw new AssertionError("no incident of instance "
-        + instance
-        + " within 120 seconds");
+    final var incidentKey = new AtomicLong();
+    Await.until(
+        () -> {
+          final var incidents = client
+              .newIncidentSearchRequest()
+              .filter(filter -> filter.processInstanceKey(instance))
+              .send()
+              .join()
+              .items();
+          if (incidents.isEmpty()) {
+            return false;
+          }
+          incidentKey.set(incidents.getFirst().getIncidentKey());
+          return true;
+        },
+        Duration.ofSeconds(120),
+        Duration.ofMillis(500),
+        "an incident of instance "
+            + instance);
+    return incidentKey.get();
 
   }
 

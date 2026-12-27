@@ -11,9 +11,10 @@
  *    version parts, while our compatibility value is the string "8.10" and contains a
  *    dot. This has to be accepted.
  *
- * Run it from the repository root, with the renovate package installed:
+ * Run it from the repository root, with the Renovate version installed which
+ * .github/workflows/checks.yaml names:
  *
- *   npm install --no-save renovate
+ *   npm install --no-save renovate@<that version>
  *   node renovate/verify-line-gating.js
  */
 
@@ -21,7 +22,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { get } = require('renovate/dist/modules/versioning/index.js');
+// an internal file of Renovate, loaded so that a move inside Renovate says what it is
+const { internal } = require('./renovate-internals.js');
+
+const { get } = internal('dist/modules/versioning/index.js', ['get']);
 
 const presetFile = path.join(__dirname, 'camunda8-lines.json');
 const preset = JSON.parse(fs.readFileSync(presetFile, 'utf8'));

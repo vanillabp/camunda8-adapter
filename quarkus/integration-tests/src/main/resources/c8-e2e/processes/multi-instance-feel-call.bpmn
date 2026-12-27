@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_multi_instance_feel_call" targetNamespace="http://bpmn.io/schema/bpmn">
+  <!--
+    The caller of the test about a called process named by an expression, as the Spring Boot
+    tests have it, but with the first of their three cases only. A multi-instance subprocess
+    holds a call activity which is multi-instance itself, and which names the process it calls
+    by '=whichProcess' rather than statically, so no deployment can resolve it.
+
+    The two cases with a value of the application in 'vanillabpMiParents' are left out here.
+    What they show depends on the cluster and not on the runtime, and the Spring Boot tests
+    cover them. Sequential on purpose, so the assertion is an exact string.
+  -->
+  <bpmn:process id="MiFeelCallProcess" isExecutable="true">
+    <bpmn:startEvent id="MIF_Start">
+      <bpmn:outgoing>MIF_ToClean</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="MIF_ToClean" sourceRef="MIF_Start" targetRef="MIF_Clean" />
+    <bpmn:subProcess id="MIF_Clean">
+      <bpmn:incoming>MIF_ToClean</bpmn:incoming>
+      <bpmn:outgoing>MIF_ToEnd</bpmn:outgoing>
+      <bpmn:multiInstanceLoopCharacteristics isSequential="true">
+        <bpmn:extensionElements>
+          <zeebe:loopCharacteristics inputCollection="=[&#34;c1&#34;,&#34;c2&#34;]" inputElement="group" />
+        </bpmn:extensionElements>
+      </bpmn:multiInstanceLoopCharacteristics>
+      <bpmn:startEvent id="MIF_CleanStart">
+        <bpmn:outgoing>MIF_CleanToCall</bpmn:outgoing>
+      </bpmn:startEvent>
+      <bpmn:sequenceFlow id="MIF_CleanToCall" sourceRef="MIF_CleanStart" targetRef="MIF_CallClean" />
+      <bpmn:callActivity id="MIF_CallClean">
+        <bpmn:extensionElements>
+          <zeebe:calledElement processId="=whichProcess" />
+          <zeebe:ioMapping>
+            <zeebe:input source="=&#34;clean&#34;" target="whichCase" />
+          </zeebe:ioMapping>
+        </bpmn:extensionElements>
+        <bpmn:incoming>MIF_CleanToCall</bpmn:incoming>
+        <bpmn:outgoing>MIF_CleanToEnd</bpmn:outgoing>
+        <bpmn:multiInstanceLoopCharacteristics isSequential="true">
+          <bpmn:extensionElements>
+            <zeebe:loopCharacteristics inputCollection="=[&#34;p1&#34;,&#34;p2&#34;]" inputElement="position" />
+          </bpmn:extensionElements>
+        </bpmn:multiInstanceLoopCharacteristics>
+      </bpmn:callActivity>
+      <bpmn:sequenceFlow id="MIF_CleanToEnd" sourceRef="MIF_CallClean" targetRef="MIF_CleanEnd" />
+      <bpmn:endEvent id="MIF_CleanEnd">
+        <bpmn:incoming>MIF_CleanToEnd</bpmn:incoming>
+      </bpmn:endEvent>
+    </bpmn:subProcess>
+    <bpmn:sequenceFlow id="MIF_ToEnd" sourceRef="MIF_Clean" targetRef="MIF_End" />
+    <bpmn:endEvent id="MIF_End">
+      <bpmn:incoming>MIF_ToEnd</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+</bpmn:definitions>

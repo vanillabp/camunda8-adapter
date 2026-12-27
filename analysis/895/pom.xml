@@ -6,9 +6,9 @@
        bin/run.sh, and it needs a cluster whose secondary storage can be taken away -->
   <parent>
     <groupId>io.vanillabp</groupId>
-    <artifactId>camunda8-adapter-parent</artifactId>
+    <artifactId>camunda8-adapter-spring-boot-parent</artifactId>
     <version>${revision}</version>
-    <relativePath>../../pom.xml</relativePath>
+    <relativePath>../../spring-boot-parent/pom.xml</relativePath>
   </parent>
 
   <artifactId>camunda8-adapter-analysis-895</artifactId>

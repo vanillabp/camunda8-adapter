@@ -1,0 +1,11 @@
+vanillabp:
+  workflow-modules:
+    shutdown-one:
+      adapters:
+        c8:
+          resources-location: classpath*:shutdown-one
+      workflows:
+        ShutdownOneProcess:
+          allow-full-sync-with-bpms: true
+          declared-aggregate-values:
+            - '*'

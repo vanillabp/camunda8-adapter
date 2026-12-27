@@ -9,6 +9,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +25,7 @@ import io.camunda.client.api.response.ActivatedJob;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
 import io.vanillabp.integration.adapter.spi.NameClashAvoidanceSupport;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -240,17 +242,22 @@ public class Camunda8ShutdownDrainIT extends TestOnTheSharedCluster {
   private ActivatedJob awaitJob(
       final CamundaClient client,
       final String jobType,
-      final Duration timeout) throws InterruptedException {
+      final Duration timeout) {
 
-    final var deadline = System.currentTimeMillis() + timeout.toMillis();
-    while (System.currentTimeMillis() < deadline) {
-      final var jobs = activate(client, jobType);
-      if (!jobs.isEmpty()) {
-        return jobs.getFirst();
-      }
-      TimeUnit.MILLISECONDS.sleep(500);
-    }
-    throw new AssertionError("the job of type '%s' was not handed out within %s".formatted(jobType, timeout));
+    final var found = new AtomicReference<ActivatedJob>();
+    Await.until(
+        () -> {
+          final var jobs = activate(client, jobType);
+          if (jobs.isEmpty()) {
+            return false;
+          }
+          found.set(jobs.getFirst());
+          return true;
+        },
+        timeout,
+        Duration.ofMillis(500),
+        "the job of type '%s' to be handed out".formatted(jobType));
+    return found.get();
 
   }
 

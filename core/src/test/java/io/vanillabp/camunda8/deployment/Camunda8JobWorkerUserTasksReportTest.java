@@ -1,5 +1,6 @@
 package io.vanillabp.camunda8.deployment;
 
+import static io.vanillabp.integration.adapter.migration.workflowtask.WorkflowTaskRegistry.MATCHING_NO_TASK;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -57,6 +58,13 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * these runs cannot have. That the message says so instead of a number is asserted as well.
  * So is that no boot waits for the cluster before the count: the boot which ends does not wait,
  * and a process nobody claims is not counted at all.
+ * <p>
+ * A sentence which a test asks NOT to be in a message is asserted to be there by a test of
+ * this class as well, or it is read from a constant of the code which writes it. If the
+ * message is reworded, that positive assertion fails, or the constant changes with it, instead
+ * of the negative one quietly checking nothing. The platform's message about a method which
+ * matches no task is read from its constant. The core is a test double here, so no test of
+ * this class can make it write that message.
  */
 @ExtendWith(SuppressOutputExtension.class)
 @SuppressOutputExtension.SuppressBackgroundOutput
@@ -81,7 +89,7 @@ public class Camunda8JobWorkerUserTasksReportTest {
   /**
    * What is said about the shape a search of the models finds.
    */
-  private static final String THE_SHAPE_A_SEARCH_FINDS = "a search of your models for 'formKey' finds such elements";
+  private static final String THE_SHAPE_A_SEARCH_FINDS = Camunda8DeploymentService.A_SEARCH_FOR_THE_FORM_KEY_FINDS_THEM;
 
   /**
    * The way out which gets the process running, named by the refusal only.
@@ -502,7 +510,7 @@ public class Camunda8JobWorkerUserTasksReportTest {
         () -> "a method names the job type, so that is the reference to set: "
             + refused);
     assertFalse(
-        refused.contains("matching no task"),
+        refused.contains(MATCHING_NO_TASK),
         () -> "the task IS in the model, so the message does not ask to add it: "
             + refused);
 

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:zeebe="http://camunda.org/schema/zeebe/1.0"
+                  id="Definitions_OwnAggregateCaller"
+                  targetNamespace="http://bpmn.io/schema/bpmn">
+  <!-- calls a process which is the bpmnProcess of another workflow service, with an
+       aggregate of its own. The call activity passes no variable in either direction. Both
+       aggregates name their id attribute 'id'. Handed down, the caller's id makes the start of
+       the called process fail, because no aggregate of the called class carries it. Handed
+       back up, the id of the called workflow replaces the caller's, and the next task of the
+       caller fails because no caller aggregate carries it. After the call the instance waits at a task of its own. So the end of the
+       called process and the end of this one are two moments a test can tell apart -->
+  <bpmn:process id="OwnAggregateCallerProcess" isExecutable="true">
+    <bpmn:startEvent id="OwnAggregateCallerStart">
+      <bpmn:outgoing>Flow_ToTheCall</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sequenceFlow id="Flow_ToTheCall" sourceRef="OwnAggregateCallerStart" targetRef="Activity_CallTheOtherWorkflow" />
+    <bpmn:callActivity id="Activity_CallTheOtherWorkflow">
+      <bpmn:extensionElements>
+        <zeebe:calledElement processId="OwnAggregateCalledProcess" propagateAllParentVariables="false" propagateAllChildVariables="false" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToTheCall</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToTheOwnTask</bpmn:outgoing>
+    </bpmn:callActivity>
+    <bpmn:sequenceFlow id="Flow_ToTheOwnTask" sourceRef="Activity_CallTheOtherWorkflow" targetRef="Activity_AwaitInTheCaller" />
+    <bpmn:serviceTask id="Activity_AwaitInTheCaller">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="awaitInTheCaller" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToTheOwnTask</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToTheCallerEnd</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="Flow_ToTheCallerEnd" sourceRef="Activity_AwaitInTheCaller" targetRef="OwnAggregateCallerEnd" />
+    <bpmn:endEvent id="OwnAggregateCallerEnd">
+      <bpmn:incoming>Flow_ToTheCallerEnd</bpmn:incoming>
+    </bpmn:endEvent>
+  </bpmn:process>
+</bpmn:definitions>

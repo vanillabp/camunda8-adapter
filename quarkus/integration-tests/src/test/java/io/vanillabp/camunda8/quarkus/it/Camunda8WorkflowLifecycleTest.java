@@ -9,9 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +29,7 @@ import io.quarkus.test.QuarkusProdModeTest;
 import io.restassured.RestAssured;
 import io.restassured.specification.RequestSpecification;
 import io.vanillabp.camunda8.test.ClusterUnderTest;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.OneFreePortPerJvm;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -92,6 +96,11 @@ public class Camunda8WorkflowLifecycleTest {
   private static final long PROGRESS_INTERVAL_MS = 15_000;
 
   /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(250);
+
+  /**
    * What the query API needs on top. An exporter fills it. So everything read through it
    * arrives after the cluster already acted.
    */
@@ -130,6 +139,8 @@ public class Camunda8WorkflowLifecycleTest {
           .addAsResource("c8-e2e/processes/connector-process.bpmn")
           .addAsResource("c8-e2e/processes/multi-instance-call.bpmn")
           .addAsResource("c8-e2e/processes/multi-instance-called.bpmn")
+          .addAsResource("c8-e2e/processes/multi-instance-feel-call.bpmn")
+          .addAsResource("c8-e2e/processes/multi-instance-feel-called.bpmn")
           // the test deploys it WHILE the application runs. So it must travel with the
           // application, but must not sit in the workflow module's resources location
           .addAsResource("c8-e2e/versioned/versioned-process-v2.bpmn")
@@ -149,7 +160,7 @@ public class Camunda8WorkflowLifecycleTest {
               "http://%s:%d".formatted(CAMUNDA.getHost(), CAMUNDA.getMappedPort(26500)),
               // the application runs in a forked JVM. So a failure inside it can be read
               // afterwards only in its own log
-              "quarkus.log.file.enable",
+              "quarkus.log.file.enabled",
               "true",
               "quarkus.log.file.path",
               Path
@@ -229,55 +240,51 @@ public class Camunda8WorkflowLifecycleTest {
 
   }
 
-  private static void await(
-      final Supplier<Boolean> condition,
-      final long timeoutMillis,
-      final String description) throws InterruptedException {
-
-    await(condition, timeoutMillis, description, () -> null);
-
-  }
-
   /**
-   * Waits for a condition. If it never becomes true, it says what it saw while waiting.
+   * Waits for a condition, says every {@link #PROGRESS_INTERVAL_MS} what it is still missing,
+   * and, if the condition never becomes true, says what it saw at the end. It asks the
+   * condition every {@link #ASK_EVERY}, the interval its wait loop had before.
    * <p>
    * A timeout in a runner is hard to read if its message only holds its own description. The
    * run is gone, and "the notification never came" leaves every explanation open. So a caller
    * whose wait can fail on a machine nobody watches hands over a second supplier. That
-   * supplier is asked once, at the deadline.
+   * supplier is asked at every progress line and at the deadline. {@link Await} does the
+   * waiting; this method only adds the progress lines.
    *
    * @param condition What is waited for
-   * @param timeoutMillis How long to wait
+   * @param timeout How long to wait
    * @param description What is waited for, as the message says it
-   * @param whatWasSeen The state at the deadline, or <code>null</code> to report none
+   * @param whatWasSeen The state while waiting, or <code>null</code> to report none
    */
-  private static void await(
-      final Supplier<Boolean> condition,
-      final long timeoutMillis,
+  private static void awaitWithProgress(
+      final BooleanSupplier condition,
+      final Duration timeout,
       final String description,
-      final Supplier<String> whatWasSeen) throws InterruptedException {
+      final Supplier<String> whatWasSeen) {
 
     final var startedAt = System.currentTimeMillis();
-    final var deadline = startedAt + timeoutMillis;
-    var nextProgressAt = startedAt + PROGRESS_INTERVAL_MS;
-    while (!Boolean.TRUE.equals(condition.get())) {
-      final var now = System.currentTimeMillis();
-      if (now > deadline) {
-        throw new AssertionError("timed out waiting for: "
-            + description
-            + " after "
-            + secondsSince(startedAt)
-            + whatWasSeenOrWhyNot(whatWasSeen));
-      }
-      if (now >= nextProgressAt) {
-        LOG.info("still waiting for: {} after {}{}",
-            description,
-            secondsSince(startedAt),
-            whatWasSeenOrWhyNot(whatWasSeen));
-        nextProgressAt = now + PROGRESS_INTERVAL_MS;
-      }
-      Thread.sleep(250);
-    }
+    final var nextProgressAt = new AtomicLong(startedAt + PROGRESS_INTERVAL_MS);
+    Await.until(
+        () -> {
+          if (condition.getAsBoolean()) {
+            return true;
+          }
+          final var now = System.currentTimeMillis();
+          if (now >= nextProgressAt.get()) {
+            LOG.info("still waiting for: {} after {}{}",
+                description,
+                secondsSince(startedAt),
+                whatWasSeenOrWhyNot(whatWasSeen));
+            nextProgressAt.set(now + PROGRESS_INTERVAL_MS);
+          }
+          return false;
+        },
+        timeout,
+        ASK_EVERY,
+        description,
+        whatWasSeen == null
+            ? null
+            : () -> whatWasSeenSafely(whatWasSeen));
 
   }
 
@@ -293,35 +300,40 @@ public class Camunda8WorkflowLifecycleTest {
 
   }
 
-  private static void await(
-      final Supplier<Boolean> condition,
-      final String description) throws InterruptedException {
-
-    await(condition, TIMEOUT_MS, description);
-
-  }
-
   /**
-   * What the timeout appends to its message, or nothing.
+   * What a progress line appends to its message, or nothing.
    * <p>
    * Reading the state can run into the same trouble as the wait. A diagnosis which fails must
    * not replace the timeout it was written to explain. An assertion is caught along with the
    * exceptions, because a REST client raises one for an unexpected status.
    *
-   * @param whatWasSeen The state at the deadline
+   * @param whatWasSeen The state at the moment, or <code>null</code>
    * @return The sentence to append
    */
   private static String whatWasSeenOrWhyNot(
       final Supplier<String> whatWasSeen) {
 
+    if (whatWasSeen == null) {
+      return "";
+    }
+    return ", having seen "
+        + whatWasSeenSafely(whatWasSeen);
+
+  }
+
+  /**
+   * What the supplier says about the state, or why it could not say it.
+   *
+   * @param whatWasSeen The state at the moment
+   * @return The state in words, without a prefix, for the message of the timeout
+   */
+  private static String whatWasSeenSafely(
+      final Supplier<String> whatWasSeen) {
+
     try {
-      final var seen = whatWasSeen.get();
-      return seen == null
-          ? ""
-          : ", having seen "
-              + seen;
+      return String.valueOf(whatWasSeen.get());
     } catch (final Exception | AssertionError e) {
-      return ", and what it saw could not be read either: "
+      return "nothing, because it could not be read: "
           + e;
     }
 
@@ -537,8 +549,10 @@ public class Camunda8WorkflowLifecycleTest {
   private static String awaitParkedTask(
       final String aggregateId) throws InterruptedException {
 
-    await(() -> taskIdOf(aggregateId) != null, "the handler to park the task of aggregate "
-        + aggregateId);
+    awaitWithProgress(() -> taskIdOf(aggregateId) != null, Duration.ofMillis(TIMEOUT_MS),
+        "the handler to park the task of aggregate "
+            + aggregateId,
+        null);
     return taskIdOf(aggregateId);
 
   }
@@ -553,12 +567,13 @@ public class Camunda8WorkflowLifecycleTest {
   private static String awaitKnownToTheQueryApi(
       final String aggregateId) throws InterruptedException {
 
-    await(
+    awaitWithProgress(
         () -> !text("introspect/cluster/instance-key/"
             + aggregateId).isEmpty(),
-        QUERY_TIMEOUT_MS,
+        Duration.ofMillis(QUERY_TIMEOUT_MS),
         "the query API to know the workflow of aggregate "
-            + aggregateId);
+            + aggregateId,
+        null);
     return text("introspect/cluster/instance-key/"
         + aggregateId);
 
@@ -573,10 +588,11 @@ public class Camunda8WorkflowLifecycleTest {
     assertEquals(MODULE, text("introspect/workflow-module"));
 
     // what the cluster holds is read through the query API. An exporter fills it
-    await(
+    awaitWithProgress(
         () -> strings("introspect/cluster/definitions").size() >= 6,
-        QUERY_TIMEOUT_MS,
-        "the query API to know the deployed process definitions");
+        Duration.ofMillis(QUERY_TIMEOUT_MS),
+        "the query API to know the deployed process definitions",
+        null);
     final var definitions = strings("introspect/cluster/definitions");
     assertTrue(
         definitions
@@ -640,12 +656,14 @@ public class Camunda8WorkflowLifecycleTest {
 
     final var aggregateId = startPrimaryWorkflow();
 
-    await(
+    awaitWithProgress(
         () -> {
           final var results = resultsOf(aggregateId);
           return (results != null) && results.contains("handled");
         },
-        "TaskProcess to converge through the error boundary");
+        Duration.ofMillis(TIMEOUT_MS),
+        "TaskProcess to converge through the error boundary",
+        null);
 
     // the change of the throwing handler is committed, although it threw. A TaskException
     // is a BPMN error, not a rollback
@@ -684,9 +702,11 @@ public class Camunda8WorkflowLifecycleTest {
     // the job type which the modeller wrote. Yet this workflow module runs with name-clash
     // avoidance 'use-prefix', and every job type of its own carries the module and the
     // process
-    await(
+    awaitWithProgress(
         () -> !text("introspect/cluster/element-waiting-for-job-type/io.camunda:http-json:1").isEmpty(),
-        "the cluster to hold a job of the connector's unprefixed job type");
+        Duration.ofMillis(TIMEOUT_MS),
+        "the cluster to hold a job of the connector's unprefixed job type",
+        null);
     assertEquals(
         "Activity_Connector",
         text("introspect/cluster/element-waiting-for-job-type/io.camunda:http-json:1"),
@@ -710,7 +730,8 @@ public class Camunda8WorkflowLifecycleTest {
 
     final var aggregateId = aggregateIdOf(startProcess("FailProcess"));
 
-    await(() -> invocations("alwaysFails", aggregateId) >= 1, "the failing job to be delivered");
+    awaitWithProgress(() -> invocations("alwaysFails", aggregateId) >= 1, Duration.ofMillis(TIMEOUT_MS),
+        "the failing job to be delivered", null);
     // FailProcess is configured with 'retry-backoff: PT5S'. Without it, the cluster hands
     // out the job again within milliseconds. That used to use up all three retries before
     // the cause of the failure had any chance to pass
@@ -720,7 +741,8 @@ public class Camunda8WorkflowLifecycleTest {
         invocations("alwaysFails", aggregateId),
         "the job must not be redelivered while the backoff is still running");
 
-    await(() -> invocations("alwaysFails", aggregateId) >= 2, "the failing job to be redelivered");
+    awaitWithProgress(() -> invocations("alwaysFails", aggregateId) >= 2, Duration.ofMillis(TIMEOUT_MS),
+        "the failing job to be redelivered", null);
     final var gap = Long.parseLong(text("introspect/delivery-gap/alwaysFails/"
         + aggregateId));
     assertTrue(gap >= 4000, "expected at least the configured five seconds between two deliveries but saw "
@@ -740,8 +762,10 @@ public class Camunda8WorkflowLifecycleTest {
     // an application which comes from version 1 has models with their own backoff. Keeping
     // that value must not cost it a new process version
 
-    await(() -> invocations("modelledBackoffFails", aggregateId) >= 1, "the failing job to be delivered");
-    await(() -> invocations("modelledBackoffFails", aggregateId) >= 2, "the failing job to be handed out again");
+    awaitWithProgress(() -> invocations("modelledBackoffFails", aggregateId) >= 1, Duration.ofMillis(TIMEOUT_MS),
+        "the failing job to be delivered", null);
+    awaitWithProgress(() -> invocations("modelledBackoffFails", aggregateId) >= 2, Duration.ofMillis(TIMEOUT_MS),
+        "the failing job to be handed out again", null);
 
     // the element models PT12S, while its workflow configures PT1S. So the time between two
     // deliveries shows which of the two the cluster was given. The long value is the
@@ -761,12 +785,14 @@ public class Camunda8WorkflowLifecycleTest {
 
     final var aggregateId = aggregateIdOf(startProcess("RetryProcess"));
 
-    await(
+    awaitWithProgress(
         () -> {
           final var results = resultsOf(aggregateId);
           return (results != null) && results.contains("retried");
         },
-        "RetryProcess to converge after a redelivery");
+        Duration.ofMillis(TIMEOUT_MS),
+        "RetryProcess to converge after a redelivery",
+        null);
 
     assertTrue(invocations("retryTask", aggregateId) >= 2, "expected a second delivery but saw "
         + invocations("retryTask", aggregateId));
@@ -792,10 +818,11 @@ public class Camunda8WorkflowLifecycleTest {
 
     assertEquals(Map.of(), post("introspect/tasks/%s/complete/%s".formatted(taskId, aggregateId)));
 
-    await(
+    awaitWithProgress(
         () -> "COMPLETED".equals(instanceState(instanceKeyOf(started))),
-        QUERY_TIMEOUT_MS,
-        "AsyncProcess to end after the commit");
+        Duration.ofMillis(QUERY_TIMEOUT_MS),
+        "AsyncProcess to end after the commit",
+        null);
 
   }
 
@@ -846,13 +873,51 @@ public class Camunda8WorkflowLifecycleTest {
 
     post("introspect/tasks/%s/cancel/%s/PAYMENT_FAILED".formatted(taskId, aggregateId));
 
-    await(
+    awaitWithProgress(
         () -> {
           final var results = resultsOf(aggregateId);
           return (results != null) && results.contains("cancel-handled");
         },
-        "AsyncCancelProcess to end through the error boundary");
+        Duration.ofMillis(TIMEOUT_MS),
+        "AsyncCancelProcess to end through the error boundary",
+        null);
     assertEquals("await-cancel|cancel-handled", resultsOf(aggregateId));
+
+  }
+
+  @Test
+  @DisplayName("A message throw event waits for completeTask, and a message end event runs its method")
+  public void messageEventsRunTheirMethods() throws Exception {
+
+    final var started = startProcess("MessageEventsProcess");
+    final var aggregateId = aggregateIdOf(started);
+    final var taskId = awaitParkedTask(aggregateId);
+
+    post("introspect/tasks/%s/complete/%s".formatted(taskId, aggregateId));
+
+    awaitWithProgress(
+        () -> "COMPLETED".equals(instanceState(instanceKeyOf(started))),
+        Duration.ofMillis(QUERY_TIMEOUT_MS),
+        "MessageEventsProcess to end through both events",
+        null);
+    assertEquals("asked-at-event|confirmed-at-event", resultsOf(aggregateId));
+
+  }
+
+  @Test
+  @DisplayName("cancelTask at a message throw event reaches the error boundary event around it")
+  public void cancelTaskAtAMessageEventRoutesTheBpmnError() throws Exception {
+
+    final var aggregateId = aggregateIdOf(startProcess("MessageEventsProcess"));
+    final var taskId = awaitParkedTask(aggregateId);
+
+    post("introspect/tasks/%s/cancel/%s/PAYMENT_FAILED".formatted(taskId, aggregateId));
+
+    awaitWithProgress(
+        () -> "asked-at-event|cancel-handled".equals(resultsOf(aggregateId)),
+        Duration.ofMillis(TIMEOUT_MS),
+        "MessageEventsProcess to end through the error boundary",
+        null);
 
   }
 
@@ -862,18 +927,22 @@ public class Camunda8WorkflowLifecycleTest {
 
     final var aggregateId = aggregateIdOf(startProcess("MultiInstanceProcess"));
 
-    await(
+    awaitWithProgress(
         () -> "a#0/2,b#1/2".equals(object("introspect/aggregates/"
             + aggregateId).get("flat")),
-        "the flat multi-instance task to report every iteration");
+        Duration.ofMillis(TIMEOUT_MS),
+        "the flat multi-instance task to report every iteration",
+        null);
 
-    await(
+    awaitWithProgress(
         () -> {
           final var nested = object("introspect/aggregates/"
               + aggregateId).get("nested");
           return (nested != null) && (nested.toString().split(",").length == 6);
         },
-        "the nested multi-instance task to report all six iterations");
+        Duration.ofMillis(TIMEOUT_MS),
+        "the nested multi-instance task to report all six iterations",
+        null);
 
     // Camunda 8 hides the OUTER iteration from a nested task. The adapter makes the group
     // readable again in which the iteration ran
@@ -890,13 +959,15 @@ public class Camunda8WorkflowLifecycleTest {
 
     final var aggregateId = aggregateIdOf(startProcess("MiCallProcess"));
 
-    await(
+    awaitWithProgress(
         () -> {
           final var reported = object("introspect/aggregates/"
               + aggregateId).get("twoLevelsDown");
           return (reported != null) && (reported.toString().split(",").length == 2);
         },
-        "both groups to have run through the called process and the one it calls");
+        Duration.ofMillis(TIMEOUT_MS),
+        "both groups to have run through the called process and the one it calls",
+        null);
 
     final var aggregate = object("introspect/aggregates/"
         + aggregateId);
@@ -924,6 +995,45 @@ public class Camunda8WorkflowLifecycleTest {
 
   }
 
+  @Test
+  @DisplayName("A process called by an expression learns the iterations of its caller")
+  public void theIterationCrossesACallActivityNamedByAnExpression() throws Exception {
+
+    // the call activity names its process by '=whichProcess', so the deployment cannot link
+    // the two models, and the caller hands its levels down in a variable instead. The task
+    // reads them through a resolver which nothing injects, which is where Quarkus once
+    // behaved differently from Spring Boot
+    final Map<String, Object> started = api()
+        .queryParam("whichProcess", "MiFeelCalledProcess")
+        .post("introspect/processes/MiFeelCallProcess")
+        .then()
+        .statusCode(200)
+        .extract()
+        .as(Map.class);
+    final var aggregateId = aggregateIdOf(started);
+
+    awaitWithProgress(
+        () -> {
+          final var reported = object("introspect/aggregates/"
+              + aggregateId).get("calledByAnExpression");
+          return (reported != null) && (reported.toString().split(",").length == 4);
+        },
+        Duration.ofMillis(TIMEOUT_MS),
+        "all four calls of the subprocess to have run",
+        null);
+
+    assertEquals(
+        "clean=MIF_Clean:c1#0/2>MIF_CallClean:p1#0/2,"
+            + "clean=MIF_Clean:c1#0/2>MIF_CallClean:p2#1/2,"
+            + "clean=MIF_Clean:c2#1/2>MIF_CallClean:p1#0/2,"
+            + "clean=MIF_Clean:c2#1/2>MIF_CallClean:p2#1/2",
+        object("introspect/aggregates/"
+            + aggregateId).get("calledByAnExpression"),
+        "both levels belong to a model the called process never sees, and the deployment could "
+            + "not say which process the call reaches");
+
+  }
+
   // --- user tasks ---
   @Test
   @DisplayName("A user task notifies on creation and completeUserTask resumes the workflow")
@@ -936,12 +1046,12 @@ public class Camunda8WorkflowLifecycleTest {
     // contains, not equals, as in the Spring Boot suite. A repeated notification appends a
     // second event. An exact comparison could then never become true again. That would turn
     // an accepted repetition into a timeout whose message is about something else entirely
-    await(
+    awaitWithProgress(
         () -> {
           final var results = resultsOf(aggregateId);
           return (results != null) && results.contains("usertask-created");
         },
-        TIMEOUT_MS,
+        Duration.ofMillis(TIMEOUT_MS),
         "the user task's CREATED notification",
         () -> userTaskNotificationState(aggregateId, instanceKey));
     final var taskId = taskIdOf(aggregateId);
@@ -949,10 +1059,11 @@ public class Camunda8WorkflowLifecycleTest {
 
     post("introspect/user-tasks/%s/complete/%s".formatted(taskId, aggregateId));
 
-    await(
+    awaitWithProgress(
         () -> "COMPLETED".equals(instanceState(instanceKey)),
-        QUERY_TIMEOUT_MS,
-        "UserTaskProcess to end after the commit");
+        Duration.ofMillis(QUERY_TIMEOUT_MS),
+        "UserTaskProcess to end after the commit",
+        null);
     assertEquals(
         List.of("usertask-created"),
         reportedEventsWithoutRepetitions(aggregateId),
@@ -968,23 +1079,25 @@ public class Camunda8WorkflowLifecycleTest {
     final var aggregateId = aggregateIdOf(started);
     final var instanceKey = instanceKeyOf(started);
 
-    await(
+    awaitWithProgress(
         () -> {
           final var results = resultsOf(aggregateId);
           return (results != null) && results.contains("usertask-created");
         },
-        TIMEOUT_MS,
+        Duration.ofMillis(TIMEOUT_MS),
         "the user task's CREATED notification",
         () -> userTaskNotificationState(aggregateId, instanceKey));
 
     postWithoutResponse("introspect/cluster/instances/%s/cancel".formatted(instanceKey));
 
-    await(
+    awaitWithProgress(
         () -> {
           final var results = resultsOf(aggregateId);
           return (results != null) && results.contains("usertask-canceled");
         },
-        "the canceling listener to deliver CANCELED");
+        Duration.ofMillis(TIMEOUT_MS),
+        "the canceling listener to deliver CANCELED",
+        null);
 
   }
 
@@ -995,11 +1108,12 @@ public class Camunda8WorkflowLifecycleTest {
     final var started = startProcess("SilentUserTaskProcess");
     final var aggregateId = aggregateIdOf(started);
 
-    await(
+    awaitWithProgress(
         () -> !strings("introspect/cluster/user-tasks/"
             + instanceKeyOf(started)).isEmpty(),
-        QUERY_TIMEOUT_MS,
-        "the user task nobody is notified about to show up");
+        Duration.ofMillis(QUERY_TIMEOUT_MS),
+        "the user task nobody is notified about to show up",
+        null);
     assertNull(resultsOf(aggregateId), "a task without a handler notifies nobody");
 
   }
@@ -1025,9 +1139,11 @@ public class Camunda8WorkflowLifecycleTest {
     post("introspect/messages/C8PaymentReceived/correlate/"
         + aggregateId);
 
-    await(
+    awaitWithProgress(
         () -> "message-arrived".equals(resultsOf(aggregateId)),
-        "MessageProcess to continue after the correlation");
+        Duration.ofMillis(TIMEOUT_MS),
+        "MessageProcess to continue after the correlation",
+        null);
 
   }
 
@@ -1045,7 +1161,8 @@ public class Camunda8WorkflowLifecycleTest {
     assertEquals(0, invocations("c8MessageArrived", aggregateId), "the workflow has to keep waiting");
 
     post("introspect/messages/C8PaymentReceived/correlate/%s/%s".formatted(aggregateId, aggregateId));
-    await(() -> "message-arrived".equals(resultsOf(aggregateId)), "the matching correlation to resume the workflow");
+    awaitWithProgress(() -> "message-arrived".equals(resultsOf(aggregateId)), Duration.ofMillis(TIMEOUT_MS),
+        "the matching correlation to resume the workflow", null);
 
   }
 
@@ -1057,9 +1174,11 @@ public class Camunda8WorkflowLifecycleTest {
         .get("id")
         .toString();
 
-    await(
+    awaitWithProgress(
         () -> "order-placed".equals(text("introspect/message-start/aggregates/%s/results".formatted(aggregateId))),
-        "MessageStartProcess to run through");
+        Duration.ofMillis(TIMEOUT_MS),
+        "MessageStartProcess to run through",
+        null);
 
   }
 
@@ -1109,7 +1228,8 @@ public class Camunda8WorkflowLifecycleTest {
 
     postWithoutResponse("introspect/signals/OrderReceived");
 
-    await(() -> "signal-received".equals(resultsOf(aggregateId)), "the broadcast to continue the waiting workflow");
+    awaitWithProgress(() -> "signal-received".equals(resultsOf(aggregateId)), Duration.ofMillis(TIMEOUT_MS),
+        "the broadcast to continue the waiting workflow", null);
 
   }
 
@@ -1123,20 +1243,23 @@ public class Camunda8WorkflowLifecycleTest {
         .get("id")
         .toString();
 
-    await(
+    awaitWithProgress(
         () -> object("introspect/push-aggregates/"
             + aggregateId).get("taskIds") != null,
-        "the workflow to park at its asynchronous task");
+        Duration.ofMillis(TIMEOUT_MS),
+        "the workflow to park at its asynchronous task",
+        null);
     final var processInstanceKey = awaitKnownToTheQueryApi(aggregateId);
 
     postWithoutResponse("introspect/push/%s/global/pushed-globally".formatted(aggregateId));
 
-    await(
+    awaitWithProgress(
         () -> notesOf(processInstanceKey)
             .stream()
             .anyMatch(note -> note.contains("pushed-globally")),
-        QUERY_TIMEOUT_MS,
-        "the pushed value to arrive at the cluster");
+        Duration.ofMillis(QUERY_TIMEOUT_MS),
+        "the pushed value to arrive at the cluster",
+        null);
 
     final var notes = notesOf(processInstanceKey);
     assertEquals(1, notes.size(), "a global push updates the existing variable instead of adding a scope");
@@ -1158,35 +1281,39 @@ public class Camunda8WorkflowLifecycleTest {
     final var aggregateId = aggregateIdOf(started);
     final var processInstanceKey = instanceKeyOf(started);
 
-    await(
+    awaitWithProgress(
         () -> {
           final var taskIds = object("introspect/push-aggregates/"
               + aggregateId).get("taskIds");
           return (taskIds != null) && (taskIds.toString().split(",").length == 2);
         },
-        "both iterations of the multi-instance subprocess to park");
+        Duration.ofMillis(TIMEOUT_MS),
+        "both iterations of the multi-instance subprocess to park",
+        null);
     final var taskId = object("introspect/push-aggregates/"
         + aggregateId)
         .get("taskIds")
         .toString()
         .split(",")[0];
     // the job has to be known to the query API before its scope can be looked up
-    await(
+    awaitWithProgress(
         () -> !text("introspect/cluster/element-instance-of-job/"
             + taskId).isEmpty(),
-        QUERY_TIMEOUT_MS,
-        "the query API to know the parked job");
+        Duration.ofMillis(QUERY_TIMEOUT_MS),
+        "the query API to know the parked job",
+        null);
     final var elementInstanceKey = text("introspect/cluster/element-instance-of-job/"
         + taskId);
 
     postWithoutResponse("introspect/push/%s/task/%s/pushed-locally".formatted(aggregateId, taskId));
 
-    await(
+    awaitWithProgress(
         () -> notesOf(processInstanceKey)
             .stream()
             .anyMatch(note -> note.contains("pushed-locally")),
-        QUERY_TIMEOUT_MS,
-        "the pushed value to arrive at the cluster");
+        Duration.ofMillis(QUERY_TIMEOUT_MS),
+        "the pushed value to arrive at the cluster",
+        null);
 
     final var pushed = notesOf(processInstanceKey)
         .stream()
@@ -1235,21 +1362,25 @@ public class Camunda8WorkflowLifecycleTest {
     // the application deployed version 1 while booting. A version made of numbers is
     // compared to what the job carries. So nothing is asked of the cluster
     final var first = aggregateIdOf(startProcess("VersionedProcess"));
-    await(() -> "firstVersion".equals(resultsOf(first)), "the method naming version 1 to serve the task");
+    awaitWithProgress(() -> "firstVersion".equals(resultsOf(first)), Duration.ofMillis(TIMEOUT_MS),
+        "the method naming version 1 to serve the task", null);
 
     postWithoutResponse("introspect/cluster/deploy-version-two");
     // an exporter fills the query API, so the tag arrives there a moment later. And a job
     // of a version which no method serves would use up its retries
-    await(
+    awaitWithProgress(
         () -> Boolean.parseBoolean(text("introspect/cluster/tagged-version-known")),
-        QUERY_TIMEOUT_MS,
-        "the query API to know the tagged version");
+        Duration.ofMillis(QUERY_TIMEOUT_MS),
+        "the query API to know the tagged version",
+        null);
 
     final var second = aggregateIdOf(startProcess("VersionedProcess"));
-    await(
+    awaitWithProgress(
         () -> "taggedVersion".equals(resultsOf(second)),
+        Duration.ofMillis(TIMEOUT_MS),
         "the method naming the version tag of version 2 to serve the task - the version this "
-            + "application never deployed itself");
+            + "application never deployed itself",
+        null);
 
   }
 
@@ -1260,14 +1391,17 @@ public class Camunda8WorkflowLifecycleTest {
   public void theClusterStartsAWorkflowOnItsOwn() throws Exception {
 
     // the timer fires one second after the deployment
-    await(() -> !strings("introspect/timer-aggregates").isEmpty(), "the timer to fire and the aggregate to be created");
+    awaitWithProgress(() -> !strings("introspect/timer-aggregates").isEmpty(), Duration.ofMillis(TIMEOUT_MS),
+        "the timer to fire and the aggregate to be created", null);
 
-    await(
+    awaitWithProgress(
         () -> strings("introspect/timer-aggregates")
             .stream()
             .anyMatch(reported -> reported.contains("|recordTimerStart|") && reported.contains("|COMPLETED")),
+        Duration.ofMillis(TIMEOUT_MS),
         "the task following the timer start event to run and the end to be reported, but got: "
-            + strings("introspect/timer-aggregates"));
+            + strings("introspect/timer-aggregates"),
+        null);
 
   }
 
@@ -1279,12 +1413,14 @@ public class Camunda8WorkflowLifecycleTest {
 
     final var aggregateId = aggregateIdOf(startProcess("SyncProcess"));
 
-    await(
+    awaitWithProgress(
         () -> {
           final var results = resultsOf(aggregateId);
           return (results != null) && (results.contains("sync-approved") || results.contains("sync-rejected"));
         },
-        "SyncProcess to pass the FEEL gateway");
+        Duration.ofMillis(TIMEOUT_MS),
+        "SyncProcess to pass the FEEL gateway",
+        null);
 
     // the gateway's condition '=approved = true' branched on the value which the
     // @WorkflowTask method produced. Without the push it would have taken the default
@@ -1312,11 +1448,14 @@ public class Camunda8WorkflowLifecycleTest {
         .toString();
 
     // the FIRST task configures nothing, and the declared name reaches its worker
-    await(() -> invocations("fetchAllTask", aggregateId) >= 1, "the first task to be delivered");
+    awaitWithProgress(() -> invocations("fetchAllTask", aggregateId) >= 1, Duration.ofMillis(TIMEOUT_MS),
+        "the first task to be delivered", null);
     // the SECOND task configures nothing either, and its worker asks for 'bigPayload' too.
     // The core read the name from the method while wiring
-    await(() -> invocations("fetchDerivedTask", aggregateId) >= 1, "the task fetching the derived list");
-    await(() -> "fetch-all|fetch-derived".equals(resultsOf(aggregateId)), "both tasks to have committed");
+    awaitWithProgress(() -> invocations("fetchDerivedTask", aggregateId) >= 1, Duration.ofMillis(TIMEOUT_MS),
+        "the task fetching the derived list", null);
+    awaitWithProgress(() -> "fetch-all|fetch-derived".equals(resultsOf(aggregateId)), Duration.ofMillis(TIMEOUT_MS),
+        "both tasks to have committed", null);
 
     final var observed = object("introspect/observed-variables");
     assertEquals(String.valueOf(payloadSize), observed.get("bigPayloadLength"));
@@ -1334,7 +1473,7 @@ public class Camunda8WorkflowLifecycleTest {
   public void theViewerServesTheDeployedModelAndItsHistory() throws Exception {
 
     final var aggregateId = startPrimaryWorkflow();
-    await(() -> resultsOf(aggregateId) != null, "TaskProcess to run");
+    awaitWithProgress(() -> resultsOf(aggregateId) != null, Duration.ofMillis(TIMEOUT_MS), "TaskProcess to run", null);
     awaitKnownToTheQueryApi(aggregateId);
 
     final var definitions = definitionsOf(aggregateId);
@@ -1363,14 +1502,15 @@ public class Camunda8WorkflowLifecycleTest {
 
     // the history is read by a search, and the exporter fills it. So the elements arrive a
     // moment after the workflow
-    await(
+    awaitWithProgress(
         () -> {
           final var history = object("introspect/viewer/history/"
               + aggregateId);
           return history.get("elements") != null;
         },
-        QUERY_TIMEOUT_MS,
-        "the query API to serve the element history");
+        Duration.ofMillis(QUERY_TIMEOUT_MS),
+        "the query API to serve the element history",
+        null);
     final var history = object("introspect/viewer/history/"
         + aggregateId);
     assertNotNull(history.get("processDefinitionId"));

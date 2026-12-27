@@ -51,6 +51,8 @@ import lombok.extern.slf4j.Slf4j;
  * <li>The clients of completely configured adapters are built eagerly.</li>
  * <li>A key of version 1 which this version does not read ends the boot
  * ({@link Camunda8VersionOneKeys}).</li>
+ * <li>A key which holds a time and is not written as an ISO-8601 duration ends the boot
+ * ({@link Camunda8TimesWrittenAsIsoDurations}).</li>
  * <li>An <code>allow-connectors</code> or <code>allow-listeners</code> at task level ends the boot,
  * because nothing reads it there.</li>
  * </ul>
@@ -72,6 +74,21 @@ public class Camunda8ClientAutoConfiguration {
   }
 
   /**
+   * Reads the keys of this adapter which hold a time as text while the overlay is bound. It is
+   * static, so Spring Boot can use it before this configuration class exists.
+   *
+   * @param environment Where the values of the keys are found
+   * @return The advisor, which the registry asks for what it found
+   */
+  @Bean
+  public static Camunda8TimesWrittenAsIsoDurations camunda8TimesWrittenAsIsoDurations(
+      final Environment environment) {
+
+    return new Camunda8TimesWrittenAsIsoDurations(environment);
+
+  }
+
+  /**
    * Builds the one registry of this application, with a client factory per configured adapter id
    * of type <code>camunda8</code>. The ids come from the platform's own properties, and the
    * adapter's overlay is read per id.
@@ -81,6 +98,8 @@ public class Camunda8ClientAutoConfiguration {
    * @param overlay The adapter's own view of the same tree
    * @param environment Where the keys of version 1 are looked for, which this version does
    *          not read and which therefore end the boot
+   * @param timesWrittenAsIsoDurations What the binding of the overlay found about the keys
+   *          which hold a time
    * @param testRuntime There in a test whose cluster a test runtime hands over, and empty
    *          everywhere else
    * @param beans Where a test on Camunda Process Test is recognised which lacks the support of
@@ -92,6 +111,7 @@ public class Camunda8ClientAutoConfiguration {
       final VanillaBpConfigurationProperties coreProperties,
       final VanillaBpCamunda8Properties overlay,
       final Environment environment,
+      final ObjectProvider<Camunda8TimesWrittenAsIsoDurations> timesWrittenAsIsoDurations,
       final ObjectProvider<Camunda8ClusterOfATestRuntime> testRuntime,
       final ListableBeanFactory beans) {
 
@@ -107,10 +127,13 @@ public class Camunda8ClientAutoConfiguration {
     // a key of version 1 which this version does not read would change nothing in silence.
     // It is refused first, because a later message may be about the very value it meant to set
     Camunda8VersionOneKeys.refuseKeysOfVersionOne(adapterIds, propertyNames(environment));
+    // a time which is no ISO-8601 duration was not bound, and the overlay holds the default
+    // instead. So it is reported before anything reads the overlay
+    timesWrittenAsIsoDurations.ifAvailable(Camunda8TimesWrittenAsIsoDurations::check);
     // a test on Camunda Process Test without the support would wait for a cluster which
     // starts only after the context, for the whole startup-wait
     if (!followsATestRuntime && !adapterIds.isEmpty()) {
-      refuseCamundaProcessTestWithoutItsSupport(adapterIds, beans);
+      refuseCamundaProcessTestWithoutItsSupport(adapterIds, beans, environment);
     }
 
     final Map<String, Camunda8AdapterConfiguration> configurations = new HashMap<>();
@@ -162,24 +185,39 @@ public class Camunda8ClientAutoConfiguration {
   static final String PROCESS_TEST_ARTIFACT = "io.vanillabp:camunda8-adapter-spring-boot-process-test";
 
   /**
+   * The key which says where the cluster of Camunda Process Test comes from. With the value
+   * {@code remote} the test names a cluster which runs already.
+   */
+  static final String PROCESS_TEST_RUNTIME_MODE = "camunda.process-test.runtime-mode";
+
+  /**
    * Ends the start of a test on Camunda Process Test whose classpath lacks the artifact which
    * lets this adapter follow the cluster of that test. Without it the adapter would build its
    * client against the configured cluster, and it would wait for it until {@code startup-wait}
    * runs out, ten minutes by default, because Camunda Process Test starts its cluster only
    * after the context.
+   * <p>
+   * A test with the runtime mode {@code remote} is let through. Its cluster runs before the
+   * context starts, so the configured addresses can name it. The upgrade guide of version 2.0
+   * told applications to set up their tests that way, and such a test keeps running.
    *
    * @param adapterIds The configured adapter ids of type {@code camunda8}
    * @param beans The beans of the context
+   * @param environment Where the runtime mode of Camunda Process Test is read
    */
   static void refuseCamundaProcessTestWithoutItsSupport(
       final List<String> adapterIds,
-      final ListableBeanFactory beans) {
+      final ListableBeanFactory beans,
+      final Environment environment) {
 
     if (!ClassUtils.isPresent(CAMUNDA_PROCESS_TEST_MARKER, null)) {
       return;
     }
     final var marker = ClassUtils.resolveClassName(CAMUNDA_PROCESS_TEST_MARKER, null);
     if (beans.getBeanNamesForType(marker, false, false).length == 0) {
+      return;
+    }
+    if ("remote".equalsIgnoreCase(environment.getProperty(PROCESS_TEST_RUNTIME_MODE))) {
       return;
     }
     throw new IllegalStateException(

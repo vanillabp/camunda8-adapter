@@ -1,9 +1,10 @@
-name: Release
+name: Release 🚀
 # Publishes to Maven Central through the profiles 'release' and 'central-portal' of
-# io.vanillabp:release-parent, once per live release line and all from the SAME commit, so a
-# fix exists on every line the moment it is committed. The version is not written into the
-# POM: it is '${revision}', given per line as '<version>-<line>', for example '2.0.0-8.8',
-# '2.0.0-8.9' and '2.0.0-8.10'. See README.md, section "Release lines".
+# io.vanillabp:release-parent, once per live GA line and all from the SAME commit, so a fix
+# exists on every line the moment it is committed. A preview line is never released, see the
+# job 'discover'. The version is not written into the POM: it is '${revision}', given per line
+# as '<version>-<line>', for example '2.0.0-8.8', '2.0.0-8.9' and '2.0.0-8.10'. See README.md,
+# section "Release lines".
 #
 # The workflow is the one of the Business Cockpit's Camunda 8 adapter, which releases its
 # lines the same way. Somebody dispatches it by hand with the version. With the input 'train'
@@ -11,10 +12,9 @@ name: Release
 # and release-train.yaml in vanillabp/maven-release-parent uploads the bundles of all
 # repositories of the train as one deployment. A dry run of that workflow is the rehearsal.
 #
-# The order of jobs is decision 31 in the repository's DECISIONS.md. The first job runs the
-# whole line matrix against the commit which is released, every job which builds or signs or
-# publishes comes after it, and no input skips it. A line which is red stops the release
-# before anything is published, and the job 'ga-lines-verified' names that line.
+# The release runs no tests. Its first job checks the inputs and asks GitHub whether the line
+# matrix was green on this commit, every other job comes after it, and no input skips it. The commit can be on any branch,
+# a hotfix branch for example. See decision 114 in the repository's DECISIONS.md.
 "on":
   workflow_dispatch:
     inputs:
@@ -35,98 +35,60 @@ concurrency:
 permissions:
   contents: read
 env:
-  # release-versions.sh of maven-release-parent at a fixed commit, so a later change of the
-  # script cannot break the release of an older commit. A new version of the script comes
-  # with a pull request which moves this commit.
-  RELEASE_VERSIONS_SH: "https://raw.githubusercontent.com/vanillabp/maven-release-parent/e6c840c50e2ed95412710828df00fa194924edf6/.github/scripts/release-versions.sh"
+  # release-versions.sh from main of maven-release-parent, so a fix of the script reaches every
+  # repository at once.
+  RELEASE_VERSIONS_SH: "https://raw.githubusercontent.com/vanillabp/maven-release-parent/main/.github/scripts/release-versions.sh"
+  # The inputs reach the scripts below as environment variables only. GitHub puts an
+  # expression into a script before the shell reads it, so an input with shell syntax in it
+  # would run as code.
+  VERSION: "${{ inputs.release_version }}"
+  TRAIN: "${{ inputs.train }}"
 jobs:
-  # Decision 31: the gate. The matrix builds and tests every line against its own cluster,
-  # the preview line included, against the snapshots it resolves at this moment.
-  lines:
-    # the matrix reads the snapshots of the other VanillaBP repositories from GitHub
-    # Packages, see line-matrix.yaml. A called workflow gets no more than its caller allows
+  # The first job. A release needs a green run of the line matrix on its commit, which tests every
+  # line against its own cluster. A red preview line does not make that run red, see the job
+  # 'discover'. The build of main is not enough: it tests the current GA line and only
+  # compiles the others. Nothing else on the commit may be red or running. Every other job
+  # needs this one, so a refused commit skips them all.
+  # Before that, the job checks the inputs.
+  commit-is-green:
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: read
-    uses: ./.github/workflows/line-matrix.yaml
-    secrets: inherit
-
-  # Builds nothing, so it does not have to wait for the gate. A version which is no version
-  # should fail in a minute, not after forty.
-  version:
-    runs-on: ubuntu-latest
+      actions: read
+      checks: read
+      statuses: read
     steps:
-      - name: The version this release publishes
-        env:
-          VERSION: "${{ inputs.release_version }}"
+      # Before everything else, because the inputs become the names of a branch, a tag and an
+      # artifact. The version has to be three numbers: every line appends its own suffix, and
+      # the next snapshot is calculated from it.
+      - name: Check the inputs
         run: |
-          # A line is appended to the version, so the input must not carry one itself.
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "'${VERSION}' is no version of the form 2.0.0. Every line appends its own." >&2
+          if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::The version to release has to be three numbers with dots between them, for example 2.0.0. Every line appends its own suffix."
             exit 1
           fi
-          echo "Version ${VERSION}"
+          if [ -n "$TRAIN" ] && ! [[ "$TRAIN" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+            echo "::error::The name of the release train may have letters, digits, dots, underscores and hyphens only, for example P2.0.1_BC1.0.0."
+            exit 1
+          fi
       - uses: actions/checkout@v7
-      # A version on Maven Central never changes. Below that line nobody can use the version
-      # of any line yet, so the job 'tag' may move the tag when a release of the same version
-      # runs again.
-      - name: Refuse a version which Maven Central has already
+      - name: Refuse a commit which has not passed all tests
         env:
-          VERSION: "${{ inputs.release_version }}"
+          GH_TOKEN: "${{ github.token }}"
         run: |
           curl -fsSL -o "$RUNNER_TEMP/release-versions.sh" "$RELEASE_VERSIONS_SH"
-          lines=$(sed -n 's|.*<id>line-\([0-9][^<]*\)</id>.*|\1|p' pom.xml)
-          bash "$RUNNER_TEMP/release-versions.sh" unpublished $(for line in $lines; do echo "$VERSION-$line"; done)
+          bash "$RUNNER_TEMP/release-versions.sh" commit-is-green line-matrix.yaml
 
-  # The gate itself. It runs whatever the matrix did, and it says which lines were red, so
-  # nobody has to open the matrix to find out. The answer of the matrix about the GA lines
-  # is its output 'broken-ga-lines', and an empty one means the matrix never got far enough
-  # to say.
+  # The live lines are not maintained here: they are the line-* profiles of the parent POM.
+  # So the release cannot fall behind the build.
   #
-  # Decision 31 asks for more than the GA lines: a release waits for every current line, a
-  # preview line included. So this job is red as well when the matrix as a whole is not
-  # green. The Business Cockpit's Camunda 8 adapter asks the GA lines alone. Story 2081 is
-  # where this adapter decides how a preview line is treated, and there is no preview line
-  # today, so both readings wait for the same lines now.
-  ga-lines-verified:
-    if: always()
-    needs: lines
-    runs-on: ubuntu-latest
-    steps:
-      - name: Every line is green
-        env:
-          BROKEN: "${{ needs.lines.outputs.broken-ga-lines }}"
-          RESULT: "${{ needs.lines.result }}"
-        run: |
-          echo "The matrix says ${RESULT}, and the GA lines which did not build are: ${BROKEN:-unknown}"
-          case "$BROKEN" in
-            none) ;;
-            "")
-              echo "The matrix did not get far enough to say which lines built, so nothing" >&2
-              echo "here says this release is safe. Read the jobs of the matrix above." >&2
-              exit 1 ;;
-            *)
-              echo "::error title=Release stopped::GA lines which did not build: ${BROKEN}"
-              echo "A release publishes to Maven Central and cannot be taken back, so it" >&2
-              echo "waits until they are green." >&2
-              exit 1 ;;
-          esac
-          if [ "$RESULT" != "success" ]; then
-            echo "::error title=Release stopped::Every GA line built, but the matrix is ${RESULT}."
-            echo "A release waits for every current line, the preview line included" >&2
-            echo "(decision 31). Read the jobs 'lines / line (...)' above." >&2
-            exit 1
-          fi
-          echo "Every line built and tested green, so this release may go out."
-
-  # The live lines are not maintained here: they are the line-* profiles of the parent POM,
-  # read the same way as in line-matrix.yaml. So the release cannot fall behind the build.
-  #
-  # Every line is released, a preview line included, as in the Business Cockpit's Camunda 8
-  # adapter. Story 2081 says a preview line is never released. When it is built, the list
-  # below leaves out every line for which 'bin/line-preview.sh <line>' prints 'true'.
+  # A preview line is never released, also not in a release train. It gets only its
+  # snapshot, like every line. bin/release-lines.sh leaves it out and says so in the log, and
+  # no input puts it back. Its job in the matrix may break without making the run red, so a
+  # red preview line does not stop the release of the GA lines either. See decision 115 in the
+  # repository's DECISIONS.md.
   discover:
-    needs: [version, ga-lines-verified]
+    needs: commit-is-green
     runs-on: ubuntu-latest
     outputs:
       lines: "${{ steps.list.outputs.lines }}"
@@ -135,10 +97,25 @@ jobs:
       - id: list
         name: Collect the release lines
         run: |
-          list=$(sed -n 's|.*<id>line-\([0-9][^<]*\)</id>.*|\1|p' pom.xml \
-            | jq -R -s -c 'split("\n")[:-1]')
+          list=$(bin/release-lines.sh)
           echo "lines=${list}" >> "$GITHUB_OUTPUT"
           echo "Releasing lines: ${list}"
+
+  version:
+    needs: discover
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # A version on Maven Central never changes. Below that line nobody can use the version
+      # of any line yet, so the job 'tag' may move the tag when a release of the same version
+      # runs again. Only the lines which this release publishes are asked.
+      - name: Refuse a version which Maven Central has already
+        env:
+          LINES: "${{ needs.discover.outputs.lines }}"
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/release-versions.sh" "$RELEASE_VERSIONS_SH"
+          lines=$(echo "$LINES" | jq -r '.[]')
+          bash "$RUNNER_TEMP/release-versions.sh" unpublished $(for line in $lines; do echo "$VERSION-$line"; done)
 
   # One line after the other, and the first one that cannot publish stops the rest. A
   # version on Maven Central cannot be published a second time, so a line which fails after
@@ -146,7 +123,7 @@ jobs:
   # once keeps that hole as small as it can be. In a train nothing goes out here, and each
   # line is one slot of the train.
   line:
-    needs: discover
+    needs: [discover, version]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -163,11 +140,11 @@ jobs:
       # ships 3.10 now, so the release brings its own 3.9. Remove this step once a plugin
       # version stages a clean bundle under Maven 3.10.
       - name: Use Maven 3.9
-        uses: ./.github/actions/use-maven
+        uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
       - uses: actions/setup-java@v6
         with:
           # the JDK the matrix tested with
-          java-version: 25.0.5+8
+          java-version: 25
           distribution: temurin
           server-id: vanillabp-central
           server-username-env-var: MAVEN_USERNAME
@@ -184,7 +161,11 @@ jobs:
             maven-lines-${{ hashFiles('**/pom.xml') }}-
             maven-lines-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
-      - uses: ./.github/actions/forget-cached-snapshots
+      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # every file of the local repository newer than this mark was fetched by this job
+      - uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: mark
       # A release train builds the bundle of each release and keeps it as an Actions
       # artifact. The bundles of the train which are already there go into the local Maven
       # repository, so this build finds the versions which are not on Maven Central yet, the
@@ -192,7 +173,6 @@ jobs:
       - name: Read the bundles of the release train
         if: inputs.train != ''
         env:
-          TRAIN: "${{ inputs.train }}"
           LINE: "${{ matrix.line }}"
           # reads the Actions artifacts of the other repositories, which GITHUB_TOKEN cannot
           GH_TOKEN: "${{ secrets.VANILLABP_USER_TOKEN }}"
@@ -208,8 +188,6 @@ jobs:
       # decides the Camunda version only, so every line gets the same versions. The job 'tag'
       # puts them into the commit it tags.
       - name: Use the released versions of VanillaBP
-        env:
-          TRAIN: "${{ inputs.train }}"
         run: |
           curl -fsSL -o "$RUNNER_TEMP/release-versions.sh" "$RELEASE_VERSIONS_SH"
           bash "$RUNNER_TEMP/release-versions.sh" raise "$TRAIN"
@@ -231,18 +209,19 @@ jobs:
           overwrite: true
       # 'clean', because classes compiled against one Camunda client are binary compatible
       # with no other one, so a stale target/ from the previous line fails at runtime rather
-      # than at compile time. The tests ran in the gate, against this commit. Failsafe does
-      # not read '-DskipTests', hence '-DskipITs' as well.
+      # than at compile time. The tests ran in the line matrix, against this commit. Failsafe
+      # does not read '-DskipTests', hence '-DskipITs' as well.
       - name: "Release line ${{ matrix.line }}"
         # The publish of a snapshot builds the same modules without tests in a few minutes.
         # This one also signs and builds the javadoc jars. The lines release one at a time,
         # so a line which hangs holds every line after it.
         timeout-minutes: 60
         run: mvn --batch-mode --no-transfer-progress -DskipTests -DskipITs
-          -Pline-${{ matrix.line }},release,central-portal
-          -Drevision=${{ inputs.release_version }}-${{ matrix.line }}
+          "-Pline-$LINE,release,central-portal"
+          "-Drevision=$VERSION-$LINE"
           $TRAIN_ARGS clean deploy
         env:
+          LINE: "${{ matrix.line }}"
           # builds the bundle and does not upload it
           TRAIN_ARGS: "${{ inputs.train != '' && '-Dcentral.skip.upload=true' || '' }}"
           # maven-gpg-plugin 3.2 reads the passphrase from this variable
@@ -254,7 +233,7 @@ jobs:
       # before a train carries it.
       - name: "What line ${{ matrix.line }} published"
         env:
-          VERSION: "${{ inputs.release_version }}-${{ matrix.line }}"
+          LINE: "${{ matrix.line }}"
         run: |
           set -euo pipefail
           bundle=target/central-publishing/central-bundle.zip
@@ -265,14 +244,12 @@ jobs:
               exit 1
             fi
           fi
-          echo "Line ${{ matrix.line }} as ${VERSION}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Line $LINE as $VERSION-$LINE" >> "$GITHUB_STEP_SUMMARY"
       - name: Pack the bundle for the release train
         if: inputs.train != ''
         env:
-          TRAIN: "${{ inputs.train }}"
           LINE: "${{ matrix.line }}"
-          VERSION: "${{ inputs.release_version }}-${{ matrix.line }}"
-        run: bash "$RUNNER_TEMP/release-train.sh" pack "$TRAIN" "$LINE" "$VERSION"
+        run: bash "$RUNNER_TEMP/release-train.sh" pack "$TRAIN" "$LINE" "$VERSION-$LINE"
       - name: Keep the bundle for the release train
         if: inputs.train != ''
         uses: actions/upload-artifact@v7
@@ -284,12 +261,20 @@ jobs:
           retention-days: 30
           if-no-files-found: error
           overwrite: true
+      # also after a failed build: a 429 of Maven Central is the case to measure
+      - name: Count what Maven fetched past the cache
+        if: always()
+        uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: report
 
   tag:
     needs: line
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # the pull request with the next snapshot, see the last steps
+      pull-requests: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -304,7 +289,8 @@ jobs:
           git config user.name github-actions
           git config user.email github-actions@github.com
           # The lines were built with the released versions of VanillaBP, so the tag points at
-          # a commit which has them. That commit is on no branch, and main keeps its SNAPSHOTs.
+          # a commit which has them. The pull request of the last steps brings it onto the
+          # branch the release was started on.
           if [ -s "$RUNNER_TEMP/release-versions/raised.patch" ]; then
             git apply "$RUNNER_TEMP/release-versions/raised.patch"
             { echo "Prepare release v$VERSION"; echo; cat "$RUNNER_TEMP/release-versions/raised-versions.txt"; } \
@@ -320,13 +306,44 @@ jobs:
             git tag -a "$VERSION" -m "Release $VERSION, all lines"
             git push origin "$VERSION"
           fi
-        env:
-          TRAIN: "${{ inputs.train }}"
-          VERSION: "${{ inputs.release_version }}"
       - name: Create the GitHub release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           tag_name: "${{ inputs.release_version }}"
           name: "v${{ inputs.release_version }}"
           generate_release_notes: true
           draft: true
+      # Decision 111: main moves on to the next patch, through a pull request like in every
+      # other repository of a release train. A hotfix branch moves on the same way, because the
+      # pull request goes to the branch the release was started on. It starts at the tagged
+      # commit, so that branch takes the released versions of VanillaBP with it. Only the version
+      # in front of the line changes: '<revision>' keeps the GA line it names.
+      - name: Set the next snapshot
+        run: |
+          IFS='.' read -r major minor patch <<< "$VERSION"
+          next="${major}.${minor}.$((patch + 1))"
+          sed -i "s|<revision>[0-9][0-9.]*-\([^<]*\)</revision>|<revision>${next}-\1</revision>|" pom.xml
+          if git diff --quiet pom.xml; then
+            echo "The POM names no <revision> of the form 2.0.1-8.10-SNAPSHOT." >&2
+            exit 1
+          fi
+          git commit -a -m "Set next version ${next}"
+          if git ls-remote --exit-code --heads origin "release/$VERSION" > /dev/null; then
+            echo "::warning::Branch release/$VERSION exists already. This release replaces it with this build."
+            git push --force origin "HEAD:release/$VERSION"
+          else
+            git push origin "HEAD:release/$VERSION"
+          fi
+      - name: Open the pull request with the next snapshot
+        env:
+          GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        run: |
+          if [ -n "$(gh pr list --head "release/$VERSION" --base "$GITHUB_REF_NAME" --state open --json number --jq '.[].number')" ]; then
+            echo "::warning::The pull request of release/$VERSION is open already. This release reuses it."
+            exit 0
+          fi
+          gh pr create \
+            --title "Merge release/$VERSION into $GITHUB_REF_NAME" \
+            --body "Automated PR to merge release branch: the released versions of VanillaBP and the next snapshot." \
+            --base "$GITHUB_REF_NAME" \
+            --head "release/$VERSION"

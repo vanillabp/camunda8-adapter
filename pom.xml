@@ -52,16 +52,14 @@
 
   <modules>
     <module>core</module>
-    <module>published-pom</module>
     <module>test-support</module>
+    <module>spring-boot-parent</module>
     <module>spring-boot</module>
     <module>spring-boot-process-test</module>
     <module>election-integration-test</module>
+    <module>shutdown-integration-test</module>
     <module>smoke-test</module>
-    <module>quarkus/runtime</module>
-    <module>quarkus/deployment</module>
-    <module>quarkus/integration-tests</module>
-    <module>quarkus/native-image-tests</module>
+    <module>quarkus</module>
     <module>test-coverage-report</module>
   </modules>
 
@@ -78,7 +76,16 @@
          profile 'central-portal', which does not read it, so such a module also names itself
          in 'central.publishing.excluded', see the plugin below. -->
     <maven.deploy.skip>false</maven.deploy.skip>
-    <central.publishing.excluded>none</central.publishing.excluded>
+    <!-- The module whose artifactId this property holds stays off Maven Central. A module
+         which is not published sets it to '${project.artifactId}' in its own properties.
+         This parent writes its own artifactId here, so the parent POM stays off Maven
+         Central too. Nothing needs it there: each published POM is flattened and names no
+         parent, see flatten-maven-plugin below. Every file on Central comes with a signature
+         and two checksums, and Sonatype limits how many files the namespace may publish in
+         a month. A module inherits this name, which is not its own name, so the module is
+         still published. The name is written out because '${project.artifactId}' would not
+         work here: each module would resolve it to its own name and leave itself out. -->
+    <central.publishing.excluded>camunda8-adapter-parent</central.publishing.excluded>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     <version.java>21</version.java>
     <jacoco.version>0.8.16</jacoco.version>
@@ -101,55 +108,56 @@
          the distance between a passing build and the rule is readable without opening
          the report -->
     <coverage.rule>90</coverage.rule>
-    <lombok.version>1.18.48</lombok.version>
-    <spi-for-java.version>2.0.0-SNAPSHOT</spi-for-java.version>
-    <adapter-platform.version>2.0.0-SNAPSHOT</adapter-platform.version>
-    <springboot.version>4.1.3</springboot.version>
-    <quarkus.version>3.40.1.2</quarkus.version>
-    <!-- The Netty version the Quarkus platform manages, which is the one a Quarkus
-         application runs the adapter on. It is named here because this repository imports
-         the Spring Boot BOM first, so every module otherwise sees Spring Boot's newer
-         Netty - see quarkus/native-image-tests, which has to see what an application
-         sees. Raise it with the Quarkus version, never past it: Quarkus ships GraalVM
-         substitutions written against exactly this Netty, and a newer minor ends the
-         native build with "Could not find target method" while every JVM test stays
-         green. Renovate is turned off for io.netty for that reason. -->
-    <netty.version.quarkus>4.1.137.Final</netty.version.quarkus>
+    <spi-for-java.version>2.0.0</spi-for-java.version>
+    <!-- The Spring Boot BOM which spring-boot-parent/pom.xml imports for the Spring Boot
+         modules, which core/pom.xml imports behind its own pins, and which
+         test-coverage-report/spring-boot/pom.xml imports for its report. It stands here, and
+         not in spring-boot-parent/pom.xml, because these POMs use it and neither core nor the
+         report inherits from that parent. One value means the tests of core always run with the Spring Boot the
+         Spring Boot modules use. See decision 112 in the repository's DECISIONS.md. -->
+    <spring-boot.version>4.2.1</spring-boot.version>
+    <adapter-platform.version>2.0.2-SNAPSHOT</adapter-platform.version>
     <!-- The version of every artifact, resolved into the published POMs by the
          flatten plugin. It names the line, because every line publishes a snapshot of its
-         own. A plain 'mvn install' builds 2.0.0-8.10-SNAPSHOT of the current GA line, the
+         own. A plain 'mvn install' builds 2.0.1-8.10-SNAPSHOT of the current GA line, the
          same coordinates the registry has. Another line names its version as well, e.g.
-         '-Pline-8.8 -Drevision=2.0.0-8.8-SNAPSHOT', and so does a release, e.g.
+         '-Pline-8.8 -Drevision=2.0.1-8.8-SNAPSHOT', and so does a release, e.g.
          '-Pline-8.8 -Drevision=2.1.0-8.8'. See the README, section "Release lines".
-         The value cannot be '2.0.0-${camunda8.line}-SNAPSHOT': Maven accepts it, but the
+         The value cannot be '2.0.1-${camunda8.line}-SNAPSHOT': Maven accepts it, but the
          Quarkus build stops on any placeholder inside 'revision'. See decision 80 in the
-         repository's DECISIONS.md. -->
-    <revision>2.0.0-8.10-SNAPSHOT</revision>
+         repository's DECISIONS.md. The snapshots of the other lines take the version in
+         front of the line from here, and a release raises it with a pull request. See
+         decision 111 in the repository's DECISIONS.md. -->
+    <revision>2.0.2-8.10-SNAPSHOT</revision>
     <!-- The release line this build produces: the Camunda client it is compiled against
          and, because a client is only promised against clusters of its own version and
          newer, the lowest cluster version the artifacts accept. Every line is built from
          THIS source tree, so a fix exists on every line the moment it is committed.
          The properties below are what Renovate maintains, one per line, and what the
          line-* profiles select. Their values are the pins the CI matrix runs. Every pull
-         request builds every line, so a moved pin buys nothing extra; the job 'pin-change'
-         in .github/workflows/checks.yaml only says in the log that one moved. -->
+         request builds every GA line, so a moved pin buys nothing extra; the job 'pin-change'
+         in .github/workflows/checks.yaml only says in the log that one moved. The pin of the
+         preview line is built in the nightly matrix only.
+         Neither the Spring Boot BOM nor the Quarkus BOM manages the Camunda client. It is the
+         BPMS client of each release line, so its pins stand here, where the modules of both
+         platforms see them. They can go only if a platform BOM starts to manage the client. -->
     <camunda8.line>8.10</camunda8.line>
     <camunda8.version>${camunda8.version.line-8.10}</camunda8.version>
-    <camunda8.version.line-8.8>8.8.47</camunda8.version.line-8.8>
-    <camunda8.version.line-8.9>8.9.28</camunda8.version.line-8.9>
-    <camunda8.version.line-8.10>8.10.10</camunda8.version.line-8.10>
+    <camunda8.version.line-8.8>8.8.50</camunda8.version.line-8.8>
+    <camunda8.version.line-8.9>8.9.31</camunda8.version.line-8.9>
+    <camunda8.version.line-8.10>8.10.13</camunda8.version.line-8.10>
+    <camunda8.version.line-8.11>8.11.0-alpha2</camunda8.version.line-8.11>
     <!-- the Spring integration of Camunda Process Test which the module
          spring-boot-process-test is compiled and tested against, in the version of the line's
          client. From 8.9 on the artifact 'camunda-process-test-spring' is the one for Spring
          Boot 4. On 8.8 that artifact is built for Spring Boot 3, and Camunda publishes the one
          for Spring Boot 4 under its own name, so the profile line-8.8 names that one -->
     <camunda8.process-test.artifact>camunda-process-test-spring</camunda8.process-test.artifact>
-    <!-- optional: the adapter's own meters are published where the application brings
-         Micrometer (see MicrometerCamunda8Metrics). Pinned to the OLDER of both
-         platforms, like the platform integration does it (Quarkus 3.37.1 manages 1.16.6,
-         Spring Boot 4.1.0 manages 1.17.0) -->
-    <micrometer.version>1.17.2</micrometer.version>
     <protobuf.version>4.36.2</protobuf.version>
+    <!-- the JUnit tags Failsafe leaves out. A test marked 'measurement' writes numbers and
+         holds no promise of its own, so only the nightly matrix runs it, with the profile
+         'measurements' below. See the annotation Measurement in the spring-boot tests -->
+    <it.excludedGroups>measurement</it.excludedGroups>
     <!-- the cluster the integration tests run against follows the pinned client: the
          client a build was compiled against IS the minimum cluster version of that
          build, so testing anything newer would prove nothing about it -->
@@ -161,22 +169,25 @@
          the storage a line's cluster can do is what its tests may use. It is filtered into
          'camunda8-cluster.properties' next to the image, see ClusterUnderTest -->
     <camunda8.cluster.secondary-storage>rdbms</camunda8.cluster.secondary-storage>
-    <testcontainers.version>2.0.5</testcontainers.version>
   </properties>
 
   <dependencyManagement>
     <dependencies>
       <!-- Protobuf refuses a runtime older than the generated code linked against it, and
-           the Camunda client brings generated code. The Spring Boot BOM manages
-           protobuf-java itself and would win here, because an imported BOM beats a
-           transitive version, so this entry stands BEFORE that import. The number Spring
-           Boot manages moves with Spring Boot, so it is not repeated here: read it as
-           'protobuf-java.version' in the spring-boot-dependencies POM of the
-           springboot.version pinned above. Quarkus manages one of its own the same way.
-           This number carries the gencode version of the NEWEST pinned client. A runtime
-           may be newer than the gencode, never older, so ONE number serves every line and a
-           number per line would buy nothing: it would only lower what the tests of the older
-           lines run against.
+           the Camunda client brings generated code. Both platform BOMs manage protobuf-java,
+           each at a number which moves with its platform: read it as 'protobuf-java.version'
+           in the spring-boot-dependencies POM of 'spring-boot.version' above, and in the
+           quarkus-bom of 'quarkus.version' in
+           quarkus/pom.xml. Either number may be older than the client needs. So this entry
+           beats both BOMs on purpose: an entry of the root POM wins over every BOM which a
+           module imports below it. It is the one third-party version which this root POM
+           keeps although a BOM manages it.
+           This number is the protobuf-java version which the POM of the NEWEST pinned client
+           declares. That is not always the gencode, the version its generated classes check
+           for, but it is never older than the gencode of any pinned client. A runtime may be
+           newer than the gencode, never older, so ONE number serves every line and a number
+           per line would buy nothing: it would only lower what the tests of the older lines
+           run against.
            It is the classpath of THIS build and nothing else. No application reads it: the
            published POMs carry no parent and no dependencyManagement, so an application
            resolves protobuf from its own platform BOM, or from the client when nothing
@@ -188,30 +199,13 @@
            down here and CHECKED against the client of the line being built, by
            Camunda8ProtobufPinTest, which reads the client's own POM and names both numbers
            and this line when they disagree. It moves when a client pin moves and at no
-           other time, which is why Renovate is turned off for com.google.protobuf. -->
+           other time, which is why Renovate is turned off for com.google.protobuf.
+           Remove the pin when both BOMs manage at least the protobuf-java version which the
+           POM of the newest pinned client declares. -->
       <dependency>
         <groupId>com.google.protobuf</groupId>
         <artifactId>protobuf-java</artifactId>
         <version>${protobuf.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>io.micrometer</groupId>
-        <artifactId>micrometer-core</artifactId>
-        <version>${micrometer.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.springframework.boot</groupId>
-        <artifactId>spring-boot-dependencies</artifactId>
-        <version>${springboot.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
-      <dependency>
-        <groupId>io.quarkus</groupId>
-        <artifactId>quarkus-bom</artifactId>
-        <version>${quarkus.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
       </dependency>
       <dependency>
         <groupId>io.vanillabp</groupId>
@@ -221,6 +215,21 @@
       <dependency>
         <groupId>io.vanillabp</groupId>
         <artifactId>vanillabp-adapter-spi</artifactId>
+        <version>${adapter-platform.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.vanillabp</groupId>
+        <artifactId>vanillabp-extension-spi</artifactId>
+        <version>${adapter-platform.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.vanillabp</groupId>
+        <artifactId>vanillabp-integration-spi</artifactId>
+        <version>${adapter-platform.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.vanillabp.adapter</groupId>
+        <artifactId>migration-adapter</artifactId>
         <version>${adapter-platform.version}</version>
       </dependency>
       <dependency>
@@ -248,36 +257,22 @@
         <artifactId>camunda-client-java</artifactId>
         <version>${camunda8.version}</version>
       </dependency>
+      <!-- two more artifacts of the Camunda client, released with it under the same version. The
+           client brings them along; the modules which use them directly declare them -->
       <dependency>
-        <groupId>io.vanillabp</groupId>
-        <artifactId>camunda8-adapter-published-pom</artifactId>
-        <version>${revision}</version>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-bpmn-model</artifactId>
+        <version>${camunda8.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-gateway-protocol-impl</artifactId>
+        <version>${camunda8.version}</version>
       </dependency>
       <dependency>
         <groupId>io.vanillabp</groupId>
         <artifactId>camunda8-adapter-test-support</artifactId>
         <version>${revision}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.testcontainers</groupId>
-        <artifactId>testcontainers</artifactId>
-        <version>${testcontainers.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.testcontainers</groupId>
-        <artifactId>testcontainers-junit-jupiter</artifactId>
-        <version>${testcontainers.version}</version>
-      </dependency>
-      <!-- 'provided' here and again at every declaration below: Lombok translates the
-           source and has no work left once the class file exists, so no application using
-           our artifacts may find it on its runtime classpath. Writing 'optional' here did
-           not do that. Maven copies a managed version, scope and exclusions into a
-           dependency, but not the optional flag, so the POMs we publish said nothing. -->
-      <dependency>
-        <groupId>org.projectlombok</groupId>
-        <artifactId>lombok</artifactId>
-        <version>${lombok.version}</version>
-        <scope>provided</scope>
       </dependency>
     </dependencies>
   </dependencyManagement>
@@ -298,6 +293,10 @@
                'central.publishing.excluded' to its own artifactId. -->
           <groupId>org.sonatype.central</groupId>
           <artifactId>central-publishing-maven-plugin</artifactId>
+          <!-- the version here as well, not only in the release profile: without it every
+               other build asks Maven Central for the plugin's metadata to find a version,
+               and a refusal there (HTTP 429) ends the build -->
+          <version>0.12.0</version>
           <configuration>
             <excludeArtifacts>
               <excludeArtifact>${central.publishing.excluded}</excludeArtifact>
@@ -320,6 +319,7 @@
           <version>3.6.1</version>
           <configuration>
             <argLine>@{jacoco.agent}</argLine>
+            <excludedGroups>${it.excludedGroups}</excludedGroups>
           </configuration>
           <executions>
             <execution>
@@ -345,11 +345,16 @@
                    build. -->
               <arg>-Xdoclint:all,-missing</arg>
             </compilerArgs>
+            <!-- a path without a version takes it from the module's dependencyManagement. So
+                 Lombok comes from the Spring Boot BOM in the Spring Boot modules, and from a
+                 pin in the modules which no BOM gives a Lombok version. The processor which
+                 runs is then the same Lombok as the jar on the compile path. Every module which
+                 compiles needs that version, also one which does not use Lombok. -->
+            <annotationProcessorPathsUseDepMgmt>true</annotationProcessorPathsUseDepMgmt>
             <annotationProcessorPaths>
               <path>
                 <groupId>org.projectlombok</groupId>
                 <artifactId>lombok</artifactId>
-                <version>${lombok.version}</version>
               </path>
             </annotationProcessorPaths>
           </configuration>
@@ -437,10 +442,13 @@
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>flatten-maven-plugin</artifactId>
-        <version>1.9.0</version>
+        <version>1.10.1</version>
         <configuration>
           <updatePomFile>true</updatePomFile>
           <flattenMode>oss</flattenMode>
+          <!-- Flatten 1.10.0 moved .flattened-pom.xml to target/. The published-POM tests of this
+               repository and of the platform read it from the module directory, as before. -->
+          <outputDirectory>${project.basedir}</outputDirectory>
           <pomElements>
             <!-- Where we deploy is nothing a user of the artifact can act on. The source POM
                  names no distributionManagement today, because the profile 'central-portal'
@@ -473,7 +481,7 @@
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>build-helper-maven-plugin</artifactId>
-        <version>3.8.0</version>
+        <version>3.9.0</version>
         <executions>
           <execution>
             <id>per-line-sources</id>
@@ -530,7 +538,7 @@
       <plugin>
         <groupId>com.diffplug.spotless</groupId>
         <artifactId>spotless-maven-plugin</artifactId>
-        <version>3.11.0</version>
+        <version>3.12.0</version>
         <configuration>
           <pom>
             <includes>
@@ -616,6 +624,14 @@
   </build>
 
   <profiles>
+    <!-- lets the measurements in, which Failsafe leaves out otherwise (see
+         'it.excludedGroups'). The nightly matrix activates it -->
+    <profile>
+      <id>measurements</id>
+      <properties>
+        <it.excludedGroups/>
+      </properties>
+    </profile>
     <!-- One profile per release line. It selects the client pin, and with it the cluster
          the integration tests run against, and it names the line for the runtime message
          and for the delta source directory. The properties above are the current GA line,
@@ -649,13 +665,26 @@
     </profile>
     <profile>
       <!-- current GA: everything lands here, and it is what a plain build produces. It was
-           the preview line until Camunda released 8.10.0 on 2026-09-29. No profile carries
-           'camunda8.line.preview' now, and the next one to carry it is the line of the first
-           8.11 pre-release -->
+           the preview line until Camunda released 8.10.0 on 2026-09-29 -->
       <id>line-8.10</id>
       <properties>
         <camunda8.line>8.10</camunda8.line>
         <camunda8.version>${camunda8.version.line-8.10}</camunda8.version>
+      </properties>
+    </profile>
+    <profile>
+      <!-- preview: built against a pre-release of the next minor. It is built and tested in
+           the nightly matrix only, never in the checks of a pull request, and it is published
+           as a snapshot and never released. When Camunda releases 8.11.0, the pin moves to
+           that release and 'camunda8.line.preview' goes away. See the README, section
+           "Release lines" -->
+      <id>line-8.11</id>
+      <properties>
+        <camunda8.line>8.11</camunda8.line>
+        <camunda8.version>${camunda8.version.line-8.11}</camunda8.version>
+        <!-- read by bin/line-preview.sh, and through it by the line matrix, the publish of
+             the snapshots, the release and the client-api-changes workflow -->
+        <camunda8.line.preview>true</camunda8.line.preview>
       </properties>
     </profile>
     <!-- publishes a snapshot to two places in one build. GitHub Packages is what the builds of

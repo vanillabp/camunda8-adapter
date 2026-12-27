@@ -9,8 +9,9 @@ import lombok.Getter;
 import lombok.Setter;
 
 /**
- * JPA workflow aggregate of the test which cancels a running instance. It records what the
- * application was told: the task it waits at, and how the workflow ended.
+ * JPA workflow aggregate of the test which cancels a running instance. It says where the
+ * instance waits, and it records what the application was told: the task it waits at, and how
+ * the workflow ended.
  */
 @Entity
 @Table(name = "C8_CANCELED_AGGREGATE")
@@ -26,6 +27,18 @@ public class CanceledDockerAggregate {
    * The job key of the asynchronous task which the instance waits at. Its handler writes it.
    */
   private String openTaskId;
+
+  /**
+   * Whether the instance waits at the Camunda user task instead of the service task. It
+   * travels to the cluster as a shared value, and the gateway of the model reads it.
+   */
+  private boolean userTaskWanted;
+
+  /**
+   * The key of the Camunda user task which the instance waits at. The user task method
+   * writes it when the task is created.
+   */
+  private String userTaskId;
 
   /**
    * Set by the <code>&#64;WorkflowEnded</code> method. So the test reads the kind which the

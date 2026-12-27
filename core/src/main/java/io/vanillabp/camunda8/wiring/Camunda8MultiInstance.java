@@ -868,6 +868,10 @@ public final class Camunda8MultiInstance {
     keys.add(ELEMENT_KEY
         + ": "
         + quoted(level.elementId()));
+    // 'loopCounter' only where this call activity is itself the multi-instance element. The
+    // cluster copies 'loopCounter' into a called instance like any other variable. So outside
+    // its own multi-instance element, it holds the count of some caller's round, and nothing
+    // fails. An enclosing level reads the variable which its own mapping wrote instead
     keys
         .add(
             INDEX_KEY

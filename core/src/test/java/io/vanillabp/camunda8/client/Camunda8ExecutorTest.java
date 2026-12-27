@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -16,6 +17,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -92,7 +94,7 @@ public class Camunda8ExecutorTest {
           everySlotTaken.await(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK, TimeUnit.MILLISECONDS),
           "the bound is used");
       assertEquals(0, executor.getFreeSlots(), "no slot is free while the handlers block");
-      assertTrue(waitingReaches(executor, jobs - bound), "the jobs which found no slot are counted");
+      awaitWaiting(executor, jobs - bound);
       release.countDown();
       assertTrue(
           finished.await(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK, TimeUnit.MILLISECONDS),
@@ -209,6 +211,12 @@ public class Camunda8ExecutorTest {
    * carries {@link Camunda8Executor#LOOK_FOR_A_SLOT_AGAIN_MILLIS}. So a pending attempt which
    * is further ahead than that first millisecond is one the poll armed. A cancel has to reach
    * that state.
+   * <p>
+   * This is a loop of its own on purpose, and not {@code Await.until} of test-utils. That
+   * method looks every 100 ms, and the poll arms its next attempt every
+   * {@link Camunda8Executor#LOOK_FOR_A_SLOT_AGAIN_MILLIS}, which is 100 ms as well. The two
+   * cycles stay in step, so every look can fall into the moment an attempt is due, and the
+   * wait never sees an armed one. A look every 5 ms cannot keep in step with the poll.
    *
    * @param poll The scheduled poll which found every slot busy
    */
@@ -231,20 +239,18 @@ public class Camunda8ExecutorTest {
    *
    * @param executor The executor under test
    * @param expected How many are waiting once every submitted job arrived
-   * @return Whether the number was reached before the wait gave up
    */
-  private static boolean waitingReaches(
+  private static void awaitWaiting(
       final Camunda8Executor executor,
-      final int expected) throws InterruptedException {
+      final int expected) {
 
-    final var deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK);
-    while (System.nanoTime() < deadline) {
-      if (executor.getWaiting() == expected) {
-        return true;
-      }
-      Thread.sleep(10);
-    }
-    return executor.getWaiting() == expected;
+    Await.until(
+        () -> executor.getWaiting() == expected,
+        Duration.ofMillis(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK),
+        "the jobs which found no slot to be counted",
+        () -> executor.getWaiting()
+            + " are counted as waiting, not "
+            + expected);
 
   }
 

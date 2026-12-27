@@ -9,7 +9,7 @@ name: Build and publish snapshots
 # published in the registry, and whoever pushed last decided what the other repositories
 # compiled against.
 #
-# A push to main publishes one snapshot per release line, 2.0.0-<line>-SNAPSHOT, in the
+# A push to main publishes one snapshot per release line, <version>-<line>-SNAPSHOT, in the
 # job 'snapshot'. So a project can try any line before it is released, not only the current
 # GA line. The job 'publish' still builds and
 # tests the current GA line on that push, because the coverage report on GitHub Pages comes
@@ -70,10 +70,10 @@ jobs:
       # of the Quarkus tests, so this job would go red for a reason in no code. It brings the
       # 3.9 the jobs 'snapshot' and the release use (line-matrix.yaml does the same).
       - name: Use Maven 3.9
-        uses: ./.github/actions/use-maven
+        uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
       - uses: actions/setup-java@v6
         with:
-          java-version: 25.0.5+8
+          java-version: 25
           distribution: temurin
       # The Maven repository of the newest run on main. 'cache: maven' of setup-java keys on
       # the POMs alone, and GitHub never writes a key again once it exists. So whatever the
@@ -90,7 +90,11 @@ jobs:
             maven-${{ hashFiles('**/pom.xml') }}-
             maven-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
-      - uses: ./.github/actions/forget-cached-snapshots
+      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # every file of the local repository newer than this mark was fetched by this job
+      - uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: mark
       # 'install' and not 'install verify': install already runs every phase verify
       # has, so naming both made Maven walk two lifecycles per module. The tests
       # skipped their second run, the compiler did not, and every javac warning was
@@ -160,7 +164,7 @@ jobs:
       # cache holds third-party artifacts and our releases.
       - name: Keep our own snapshots out of the Maven cache
         if: github.ref == 'refs/heads/main'
-        uses: ./.github/actions/forget-cached-snapshots
+        uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
       # The key comes from the restore step: the build can write POMs under target, and
       # hashFiles would then give a different key here.
       - uses: actions/cache/save@v6
@@ -168,26 +172,47 @@ jobs:
         with:
           path: ~/.m2/repository
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+      # also after a failed build: a 429 of Maven Central is the case to measure
+      - name: Count what Maven fetched past the cache
+        if: always()
+        uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: report
   # The release lines are the line-* profiles of the parent POM, read the same way as in
-  # line-matrix.yaml. So a new line publishes snapshots as soon as its profile exists.
+  # line-matrix.yaml. So a new line publishes snapshots as soon as its profile exists. The
+  # preview line publishes its snapshot like every other line.
   discover:
     if: "${{ github.event_name == 'push' }}"
     runs-on: ubuntu-latest
     outputs:
       lines: "${{ steps.list.outputs.lines }}"
+      # read before the matrix starts, for 'continue-on-error' of the job 'snapshot'
+      preview: "${{ steps.list.outputs.preview }}"
     steps:
       - uses: actions/checkout@v7
       - id: list
         name: Collect the release lines
         run: |
+          set -euo pipefail
           list=$(sed -n 's|.*<id>line-\([0-9][^<]*\)</id>.*|\1|p' pom.xml \
             | jq -R -s -c 'split("\n")[:-1]')
           echo "lines=${list}" >> "$GITHUB_OUTPUT"
           echo "Publishing lines: ${list}"
-  # One snapshot per line, 2.0.0-<line>-SNAPSHOT, built against the client pin of that
-  # line. It skips the tests: the pull request ran every line through the matrix of
-  # checks.yaml, and the nightly matrix runs them again. What this job proves is that
-  # every line still compiles against its own pin.
+          preview=""
+          for line in $(echo "${list}" | jq -r '.[]'); do
+            answer="$(bin/line-preview.sh "$line")"
+            [ "${answer}" != "true" ] || preview="${line}"
+          done
+          echo "preview=${preview}" >> "$GITHUB_OUTPUT"
+          echo "Preview line: ${preview:-none}"
+  # One snapshot per line, <version>-<line>-SNAPSHOT, built against the client pin of that
+  # line. It skips the tests: the pull request ran every GA line through the matrix of
+  # checks.yaml, and the nightly matrix runs every line again, the preview line included.
+  # What this job proves is that every line still compiles against its own pin.
+  #
+  # The preview line may fail here without making the run red. A release asks that nothing
+  # on its commit is red, and a preview line is never released, so an alpha which no longer
+  # compiles must not stop the release of the GA lines. The night reports such a break.
   #
   # 'maven.test.skip' and not 'skipTests': Failsafe 3.6.0 no longer reads '-DskipTests',
   # so its integration tests would still start clusters. 'maven.test.skip' also skips the
@@ -198,6 +223,7 @@ jobs:
     if: "${{ github.event_name == 'push' && vars.VANILLABP_PUBLISH == 'true' }}"
     needs: discover
     runs-on: ubuntu-latest
+    continue-on-error: "${{ matrix.line == needs.discover.outputs.preview }}"
     permissions:
       contents: read
       # writes the snapshots to GitHub Packages of this repository and reads those of the
@@ -217,10 +243,10 @@ jobs:
       # goes out with. Remove this step once a plugin version stages a clean bundle under
       # Maven 3.10.
       - name: Use Maven 3.9
-        uses: ./.github/actions/use-maven
+        uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
       - uses: actions/setup-java@v6
         with:
-          java-version: 25.0.5+8
+          java-version: 25
           distribution: temurin
       # Read only, from the repository the line matrix wrote (line-matrix.yaml says why).
       # Without it a POM change made every line here fetch everything from Central.
@@ -232,14 +258,29 @@ jobs:
             maven-lines-${{ hashFiles('**/pom.xml') }}-
             maven-lines-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
-      - uses: ./.github/actions/forget-cached-snapshots
+      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # every file of the local repository newer than this mark was fetched by this job
+      - uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: mark
+      # The version in front of the line comes from the default '<revision>' of the POM, so it
+      # moves with the pull request a release opens. See decision 111 in the repository's
+      # DECISIONS.md.
+      - name: The version main works on
+        run: |
+          version=$(sed -n 's|.*<revision>\([0-9][0-9.]*\)-[^<]*</revision>.*|\1|p' pom.xml)
+          if [ -z "$version" ]; then
+            echo "The POM names no <revision> of the form 2.0.1-8.10-SNAPSHOT." >&2
+            exit 1
+          fi
+          echo "VERSION_ON_MAIN=${version}" >> "$GITHUB_ENV"
       # The profile 'publish-snapshots' sends the snapshot to GitHub Packages of this
       # repository and to the snapshot repository of Maven Central. spi-for-java and the
       # platform come from the place .github/maven/settings.xml names.
       - name: "Publish the snapshot of line ${{ matrix.line }}"
         timeout-minutes: 30
         run: mvn -s .github/maven/settings.xml ${VBP_SNAPSHOTS_PROFILE} --batch-mode --no-transfer-progress
-          -Pline-${{ matrix.line }},publish-snapshots -Drevision=2.0.0-${{ matrix.line }}-SNAPSHOT
+          -Pline-${{ matrix.line }},publish-snapshots -Drevision=${VERSION_ON_MAIN}-${{ matrix.line }}-SNAPSHOT
           -Dmaven.test.skip=true -DskipITs
           clean deploy
         env:
@@ -247,6 +288,12 @@ jobs:
           MAVEN_PASSWORD: "${{ secrets.MAVEN_CENTRAL_PORTAL_TOKEN_PW }}"
           GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
           CI: false
+      # also after a failed build: a 429 of Maven Central is the case to measure
+      - name: Count what Maven fetched past the cache
+        if: always()
+        uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: report
   native-build:
     # The one test which cannot run in a JVM: the adapter has to build into a native
     # image AND start as one. Both halves are needed - the image built long before it
@@ -266,10 +313,10 @@ jobs:
       # of the Quarkus tests, so this job would go red for a reason in no code. It brings the
       # 3.9 the jobs 'snapshot' and the release use (line-matrix.yaml does the same).
       - name: Use Maven 3.9
-        uses: ./.github/actions/use-maven
+        uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
       - uses: actions/setup-java@v6
         with:
-          java-version: 25.0.5+8
+          java-version: 25
           distribution: temurin
       # The Maven repository of the newest run on main, read only. In this workflow only the
       # job 'publish' writes it, see there.
@@ -281,7 +328,11 @@ jobs:
             maven-${{ hashFiles('**/pom.xml') }}-
             maven-
       # the cache above can hold old snapshots of our own, so they go and Maven fetches the newest
-      - uses: ./.github/actions/forget-cached-snapshots
+      - uses: vanillabp/maven-release-parent/.github/actions/forget-cached-snapshots@main
+      # every file of the local repository newer than this mark was fetched by this job
+      - uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: mark
       # the deployment module of the extension is named explicitly: an extension's
       # augmentation part is not a dependency of the application, so '-am' alone would
       # leave it to be resolved from the registry - and the build steps under test live
@@ -310,6 +361,12 @@ jobs:
             quarkus/native-image-tests/target/failsafe-reports/**
           retention-days: 30
           if-no-files-found: ignore
+      # also after a failed build: a 429 of Maven Central is the case to measure
+      - name: Count what Maven fetched past the cache
+        if: always()
+        uses: vanillabp/maven-release-parent/.github/actions/count-fetched-artifacts@main
+        with:
+          step: report
   deploy-coverage-report:
     if: "${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch }}"
     environment:

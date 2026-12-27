@@ -1,5 +1,7 @@
 package io.vanillabp.camunda8.springboot.legacyusertask;
 
+import static io.vanillabp.integration.adapter.migration.processservice.DeliveryRecords.OPEN_TASKS_WITHOUT_A_RECORD;
+import static io.vanillabp.integration.adapter.migration.workflowtask.WorkflowTaskRegistry.MATCHING_NO_TASK;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -12,8 +14,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.MethodOrderer;
@@ -27,10 +32,15 @@ import org.springframework.context.ConfigurableApplicationContext;
 
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.enums.ProcessInstanceState;
+import io.vanillabp.camunda8.deployment.Camunda8DeploymentService;
 import io.vanillabp.camunda8.springboot.TestOnTheSharedCluster;
 import io.vanillabp.camunda8.wiring.Camunda8TaskWiring;
+import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
+import io.vanillabp.integration.test.utils.Await;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader;
+import io.vanillabp.integration.test.utils.startup.StartupFindingsReader.StartupFinding;
 
 /**
  * What an application is told about a user task which an older Camunda Modeler drew. Such a
@@ -56,11 +66,23 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * instance modification which cancels the token in the user task and adds a new one. That
  * modification ends the migrated user task (state {@code CANCELED}) without its
  * {@code canceling} listeners, so VanillaBP does not hear of that end either.
+ * <p>
+ * A sentence which a test asks NOT to be in a message should be asserted positively in this
+ * class as well, or be read from a constant of the main code. Otherwise a reworded message
+ * leaves the negative assertion checking nothing. The sentence about a search for the formKey
+ * is such a constant. So are the platform's sentence about a method which matches no task and
+ * its finding about open tasks without a record. No boot of this class makes the platform
+ * write those two, so they are read from the platform's constants.
  */
 @ExtendWith(SuppressOutputExtension.class)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @TestOnTheSharedCluster.ItsTestsAreOneScenario
 public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
+
+  /**
+   * How often a wait of this class asks again. It is the interval its own wait loop had.
+   */
+  private static final Duration ASK_EVERY = Duration.ofMillis(500);
 
   /**
    * The process under the id by which the CLUSTER knows it. This module runs with
@@ -105,13 +127,10 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
       workflowOnTheOldShape = instance.getProcessInstanceKey();
       record("the earlier deployment: version %d, workflow %d".formatted(version, instance.getProcessInstanceKey()));
 
-      final var deadline = System.currentTimeMillis() + THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN;
-      while (jobsOfTheOldShape(client) == 0) {
-        if (System.currentTimeMillis() > deadline) {
-          throw new AssertionError("the job of the old shape never reached the search");
-        }
-        Thread.sleep(500);
-      }
+      Await.until(
+          () -> jobsOfTheOldShape(client) > 0,
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), ASK_EVERY,
+          "the job of the old shape to reach the search");
 
       // the same tag with a job type of its own, under a process id of its own: which job type
       // does the cluster create?
@@ -192,7 +211,7 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
         () -> "the workflow which stands at the old version is counted: "
             + refused);
     assertFalse(
-        refused.contains("formKey"),
+        refused.contains(Camunda8DeploymentService.A_SEARCH_FOR_THE_FORM_KEY_FINDS_THEM),
         () -> "the element carries no formKey, so nothing is said about a search for one: "
             + refused);
 
@@ -225,7 +244,9 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
 
     final var before = output.getAll().length();
     final var application = assertDoesNotThrow(() -> boot("current"));
+    final List<StartupFinding> findings;
     try {
+      findings = StartupFindingsReader.findingsOf(application.getBean(MigrationAdapterProperties.class));
       // whatever the running application says about the standing workflow
       Thread.sleep(10_000);
     } finally {
@@ -233,39 +254,40 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
     }
     final var said = output.getAll().substring(before);
     record(reporter, "(b) older version with the old tag, current version re-modelled", said);
-    final var box = said.substring(said.indexOf("VanillaBP 2.0 looked at this application"));
-    final var theBox = box.substring(0, box.indexOf("\n-----"));
-    assertTrue(
-        theBox.contains("Version 1 of this BPMN process, which the cluster still holds, has user task(s) "
+    final var warning = theFindingAboutTheHeldVersion(findings,
+        "Version 1 of this BPMN process, which the cluster still holds, has user task(s) "
             + "without 'zeebe:userTask': 'manualMatching'. A job worker serves such a user task, and "
-            + "VanillaBP does not. 1 workflow(s) still run on version 1"),
-        () -> "the version and its user task are named in the block of the start: "
-            + theBox);
+            + "VanillaBP does not. 1 workflow(s) still run on version 1");
     assertTrue(
-        theBox.contains("Migrate those process instances in Camunda Operate to a newer version of this "
+        warning.contains("Migrate those process instances in Camunda Operate to a newer version of this "
             + "process which already uses Camunda user tasks ('zeebe:userTask'), such as version"),
         () -> "and the way out: "
-            + theBox);
+            + warning);
     assertTrue(
-        theBox.contains("cancel the token in the user task and add a new one at the same user task after "
+        warning.contains("cancel the token in the user task and add a new one at the same user task after "
             + "the migration, in Operate with \"Modify instance\""),
         () -> "and the second step, which the migration below proves to be needed: "
-            + theBox);
+            + warning);
     assertTrue(
-        theBox.contains("without running its 'creating' listeners, so neither VanillaBP nor the Business "
+        warning.contains("without running its 'creating' listeners, so neither VanillaBP nor the Business "
             + "Cockpit hears of it."),
         () -> "the warning names everything which misses the migrated user task: "
-            + theBox);
+            + warning);
     assertTrue(
-        theBox.contains("but a workflow on version 1 which reaches a user task without 'zeebe:userTask' is "
-            + "not served at all"),
+        findings
+            .stream()
+            .anyMatch(finding -> isAboutTheProcess(finding) && finding.message()
+                .contains("but a workflow on version 1 which reaches a user task without "
+                    + "'zeebe:userTask' is not served at all")),
         () -> "the finding about older versions no longer says only that they keep being served: "
-            + theBox);
-    assertFalse(
-        theBox.contains("open task(s) of this BPMN process which VanillaBP has no record of"),
+            + findings);
+    assertTrue(
+        findings
+            .stream()
+            .noneMatch(finding -> finding.message().contains(OPEN_TASKS_WITHOUT_A_RECORD)),
         () -> "the job of the old user task is never delivered here, so it is no task whose delivery "
             + "could run a method twice: "
-            + theBox);
+            + findings);
     assertTrue(
         said.contains("wired 0 task(s) and 1 user task(s) of BPMN process 'LegacyUserTaskProcess'"),
         () -> "the wiring counts the user task: "
@@ -299,7 +321,7 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
         () -> "the fix with the task definition of the method: "
             + refused);
     assertFalse(
-        refused.contains("matching no task"),
+        refused.contains(MATCHING_NO_TASK),
         () -> "and not that the method matches no task: "
             + refused);
 
@@ -319,25 +341,31 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
     try (var client = testClient()) {
       // the version this boot deployed: the newest one which carries the listeners VanillaBP
       // writes into a Camunda user task
-      io.camunda.client.api.search.response.ProcessDefinition found = null;
-      final var targetDeadline = System.currentTimeMillis() + THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN;
-      while ((found == null) && (System.currentTimeMillis() < targetDeadline)) {
-        Thread.sleep(500);
-        for (final var definition : client
-            .newProcessDefinitionSearchRequest()
-            .filter(filter -> filter.processDefinitionId(THE_PROCESS_AS_THE_CLUSTER_KNOWS_IT))
-            .sort(sort -> sort.version().desc())
-            .send()
-            .join()
-            .items()) {
-          final var xml = client.newProcessDefinitionGetXmlRequest(definition.getProcessDefinitionKey()).send().join();
-          if (xml.contains("zeebe:userTask") && xml.contains("io.vanillabp.userTask:")) {
-            found = definition;
-            break;
-          }
-        }
-      }
-      final var target = java.util.Objects.requireNonNull(found, "the boot deployed no Camunda user task");
+      final var found = new AtomicReference<io.camunda.client.api.search.response.ProcessDefinition>();
+      Await.until(
+          () -> {
+            for (final var definition : client
+                .newProcessDefinitionSearchRequest()
+                .filter(filter -> filter.processDefinitionId(THE_PROCESS_AS_THE_CLUSTER_KNOWS_IT))
+                .sort(sort -> sort.version().desc())
+                .send()
+                .join()
+                .items()) {
+              final var xml = client
+                  .newProcessDefinitionGetXmlRequest(definition.getProcessDefinitionKey())
+                  .send()
+                  .join();
+              if (xml.contains("zeebe:userTask") && xml.contains("io.vanillabp.userTask:")) {
+                found.set(definition);
+                return true;
+              }
+            }
+            return false;
+          },
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN),
+          Duration.ofMillis(500),
+          "the search to show a version deployed by the boot which carries a Camunda user task");
+      final var target = found.get();
       lines.add("target: version %d, key %d".formatted(target.getVersion(), target.getProcessDefinitionKey()));
       final var deliveredBefore = LegacyUserTaskWorkflowService.DELIVERED_TASK_IDS.size();
       try {
@@ -481,57 +509,93 @@ public class Camunda8LegacyUserTaskIT extends TestOnTheSharedCluster {
           .formatted(heldVersion, instance.getProcessInstanceKey()));
       // the warning counts the ACTIVE process instances of the held version through the
       // search, so the workflow has to be in that index before the application starts. The
-      // job index is a different one, and it can be ahead of the index of process instances
+      // job index is a different one, and it can be ahead of the index of process instances.
+      // The process definitions have an index of their own as well. A version which is not in
+      // it yet is no held version for the application, so nothing is counted for it
       final var definitionKey = deployed.getProcesses().getFirst().getProcessDefinitionKey();
-      final var deadline = System.currentTimeMillis() + THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN;
-      while ((client
-          .newProcessInstanceSearchRequest()
-          .filter(filter -> filter
-              .processInstanceKey(instance.getProcessInstanceKey())
-              .processDefinitionKey(definitionKey)
-              .state(ProcessInstanceState.ACTIVE))
-          .send()
-          .join()
-          .items()
-          .isEmpty()) || client
-              .newJobSearchRequest()
-              .filter(filter -> filter.processInstanceKey(instance.getProcessInstanceKey()))
+      Await.until(
+          () -> !client
+              .newProcessInstanceSearchRequest()
+              .filter(filter -> filter
+                  .processInstanceKey(instance.getProcessInstanceKey())
+                  .processDefinitionKey(definitionKey)
+                  .state(ProcessInstanceState.ACTIVE))
               .send()
               .join()
               .items()
-              .isEmpty()) {
-        if (System.currentTimeMillis() > deadline) {
-          throw new AssertionError("the workflow on the old shape with a job type, or its job, never reached the "
-              + "search");
-        }
-        Thread.sleep(500);
-      }
+              .isEmpty() && !client
+                  .newJobSearchRequest()
+                  .filter(filter -> filter.processInstanceKey(instance.getProcessInstanceKey()))
+                  .send()
+                  .join()
+                  .items()
+                  .isEmpty() && !client
+                      .newProcessDefinitionSearchRequest()
+                      .filter(filter -> filter.processDefinitionKey(definitionKey))
+                      .send()
+                      .join()
+                      .items()
+                      .isEmpty(),
+          Duration.ofMillis(THE_EXPORT_PIPELINE_CATCHES_UP_WITHIN), ASK_EVERY,
+          "the old shape with a job type, the workflow on it, and its job, to reach the search");
     }
 
     final var before = output.getAll().length();
     final var application = assertDoesNotThrow(() -> boot("current"));
-    application.close();
+    final List<StartupFinding> findings;
+    try {
+      findings = StartupFindingsReader.findingsOf(application.getBean(MigrationAdapterProperties.class));
+    } finally {
+      application.close();
+    }
     final var said = output.getAll().substring(before);
     record(reporter, "(b') older version with the old tag and a job type, current version re-modelled", said);
-    final var box = said.substring(said.indexOf("VanillaBP 2.0 looked at this application"));
-    final var theBox = box.substring(0, box.indexOf("\n-----"));
-    assertTrue(
-        theBox.contains("Version %d of this BPMN process, which the cluster still holds, has user task(s) "
+    final var warning = theFindingAboutTheHeldVersion(findings,
+        "Version %d of this BPMN process, which the cluster still holds, has user task(s) "
             .formatted(heldVersion)
             + "without 'zeebe:userTask': 'manualMatching'. A job worker serves such a user task, and "
-            + "VanillaBP does not. 1 workflow(s) still run on version %d".formatted(heldVersion)),
-        () -> "a job type of its own does not keep the held version out of the warning: "
-            + theBox);
+            + "VanillaBP does not. 1 workflow(s) still run on version %d".formatted(heldVersion));
     assertTrue(
-        theBox.contains("Migrate those process instances in Camunda Operate to a newer version of this "
+        warning.contains("Migrate those process instances in Camunda Operate to a newer version of this "
             + "process which already uses Camunda user tasks ('zeebe:userTask'), such as version"),
         () -> "and the way out: "
-            + theBox);
+            + warning);
     assertTrue(
-        theBox.contains("cancel the token in the user task and add a new one at the same user task after "
+        warning.contains("cancel the token in the user task and add a new one at the same user task after "
             + "the migration, in Operate with \"Modify instance\""),
         () -> "and the second step: "
-            + theBox);
+            + warning);
+
+  }
+
+  /**
+   * Whether a startup finding is about the BPMN process of this test.
+   */
+  private static boolean isAboutTheProcess(
+      final StartupFinding finding) {
+
+    return (finding.scope() != null) && finding.scope().contains("LegacyUserTaskProcess");
+
+  }
+
+  /**
+   * The message of the ONE finding about this test's process which starts with the given
+   * words. Every later assertion reads this message. So a sentence from another finding
+   * cannot stand in for a sentence of this one. The test fails here if there is no such
+   * finding.
+   */
+  private static String theFindingAboutTheHeldVersion(
+      final List<StartupFinding> findings,
+      final String firstWords) {
+
+    return findings
+        .stream()
+        .filter(finding -> isAboutTheProcess(finding) && finding.message().contains(firstWords))
+        .map(StartupFinding::message)
+        .findFirst()
+        .orElseThrow(() -> new AssertionError(
+            "the version and its user task are named in one finding of the start: "
+                + findings));
 
   }
 

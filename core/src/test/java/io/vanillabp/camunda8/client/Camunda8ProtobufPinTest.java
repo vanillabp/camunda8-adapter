@@ -14,8 +14,8 @@ import io.vanillabp.camunda8.Camunda8ReleaseLine;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
- * The protobuf runtime this build puts on the classpath is at least the gencode version the
- * Camunda client of this release line was generated against.
+ * The protobuf runtime this build puts on the classpath is at least the protobuf-java version
+ * which the POM of the Camunda client of this release line declares.
  * <p>
  * The client ships generated protocol classes. Protobuf refuses a runtime which is older than
  * the gencode linked against it. That refusal arrives as an
@@ -26,8 +26,11 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * change.
  * <p>
  * What the client asks for is READ, not remembered. The build copies the Camunda client's
- * own POM next to this test. The version it declares for <code>protobuf-java</code>
- * is the gencode version. What ends up on the classpath is read from the runtime itself, by
+ * own POM next to this test and reads the version it declares for <code>protobuf-java</code>.
+ * That version is not always the gencode, the version the generated classes check for. But it
+ * is never older than the gencode, so a runtime which reaches it also passes the check of
+ * every generated class. It is the safe upper bound, and it is simple to read. What ends up
+ * on the classpath is read from the runtime itself, by
  * reflection. Otherwise the compiler would inline the constants of the jar this test was
  * compiled against, and the check would compare a number with itself.
  * <p>
@@ -41,36 +44,37 @@ public class Camunda8ProtobufPinTest {
   private static final Path CLIENT_POM = Path.of("target", "camunda-client", "camunda-client-java.pom");
 
   @Test
-  @DisplayName("the pinned protobuf runtime is not older than the client's gencode")
+  @DisplayName("the pinned protobuf runtime is not older than the version the client's POM declares")
   public void theRuntimeIsNotOlderThanTheClientsGencode() throws Exception {
 
-    final var gencode = protobufTheClientWasGeneratedAgainst();
+    final var declared = protobufTheClientDeclares();
     final var runtime = protobufOnTheClasspath();
 
-    if ((gencode.major() == runtime.major()) && (gencode.compareTo(runtime) <= 0)) {
+    if ((declared.major() == runtime.major()) && (declared.compareTo(runtime) <= 0)) {
       return;
     }
     throw new AssertionError(
-        ("The Camunda client %s of release line %s brings protobuf gencode %s, but this build puts "
-            + "protobuf runtime %s on the classpath. Protobuf refuses a runtime which is older than "
-            + "its gencode, or of another major version, and it does so as an "
-            + "ExceptionInInitializerError on the first command which uses the protocol. Set "
-            + "<protobuf.version> in the parent pom.xml to %s (the value has to be at least the "
-            + "gencode version of every client pinned there, and a newer runtime serves an older "
+        ("The POM of Camunda client %s of release line %s declares protobuf-java %s, but this build "
+            + "puts protobuf runtime %s on the classpath. Protobuf refuses a runtime which is older "
+            + "than the gencode of a generated class, or of another major version, and it does so as "
+            + "an ExceptionInInitializerError on the first command which uses the protocol. The "
+            + "declared version is never older than that gencode. Set <protobuf.version> in the "
+            + "parent pom.xml to %s (the value has to be at least the protobuf-java version which "
+            + "the POM of every client pinned there declares, and a newer runtime serves an older "
             + "gencode).")
             .formatted(
                 Camunda8ReleaseLine.clientVersion(),
                 Camunda8ReleaseLine.id(),
-                gencode,
+                declared,
                 runtime,
-                gencode));
+                declared));
 
   }
 
   /**
    * The protobuf version the client of this line declares, read from the client's own POM.
    */
-  private Version protobufTheClientWasGeneratedAgainst() throws Exception {
+  private Version protobufTheClientDeclares() throws Exception {
 
     if (!Files.isRegularFile(CLIENT_POM)) {
       throw new AssertionError(

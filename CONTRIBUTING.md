@@ -39,7 +39,8 @@ mvn spotless:apply
 mvn install
 ```
 
-That builds the current GA (general availability) line as `2.0.0-8.10-SNAPSHOT`. Almost every change is
+That builds the current GA (general availability) line, with the version which `<revision>` of
+`pom.xml` names. Almost every change is
 written against this line. Write `install`, not `install verify`. `install` already runs every phase
 of `verify`. Naming both runs two lifecycles per module and reports every compiler warning twice.
 
@@ -67,8 +68,8 @@ A missing comment breaks the build. Everything this repository publishes has a c
 plugin fails on a warning so that it stays that way. Write the sentence instead of switching the
 check off, and write the sentence a reader needs. This is the API an application is built against,
 and `@return the value` is the same gap, only longer. The modules which publish nothing do not run
-the goal at all. These are `smoke-test`, `election-integration-test` and the two Quarkus test
-modules.
+the goal at all. These are `smoke-test`, `election-integration-test`, the modules of
+`shutdown-integration-test` and the two Quarkus test modules.
 
 The javadoc plugin cannot see what Lombok generates. The plugin reads the source, and Lombok writes
 bytecode. So a published comment names a property in words. It does not link a getter which is not
@@ -77,16 +78,21 @@ Otherwise the documentation shows a constructor without parameters, which does n
 
 Two javadoc blocks in a row are a gap which neither tool sees. Javadoc keeps the last block before
 an element and silently drops the earlier ones. A comment somebody wrote and kept up to date then
-appears nowhere. `bin/check-orphaned-javadoc.sh` finds this case. A block it reports describes
-something, usually the element next to it. Move it back there instead of deleting it.
+appears nowhere.
+[`check-orphaned-javadoc.sh`](https://github.com/vanillabp/maven-release-parent#shared-build-files)
+finds this case. A block it reports describes something, usually the element next to it. Move it
+back there instead of deleting it.
 
 Because of the per-line source trees, this check runs per line. Each line has its own
 `Camunda8BusinessId`, `Camunda8JobLease` and `Camunda8CancelListeners`. A build sees only the tree
-of the line it selects, so a comment written on one line says nothing about the other two. Build all
-three before you call the javadoc clean:
+of the line it selects, so a comment written on one line says nothing about the others. Build every
+line before you call the javadoc clean. The loop below takes the lines from the `line-*` profiles in
+`pom.xml`, which define them:
 
 ```bash
-for line in 8.8 8.9 8.10; do mvn -B -Pline-$line clean package -Dmaven.test.skip=true -DskipITs; done
+for line in $(sed -n 's|.*<id>line-\(.*\)</id>.*|\1|p' pom.xml); do
+  mvn -B -Pline-$line clean package -Dmaven.test.skip=true -DskipITs
+done
 ```
 
 The integration tests start a Camunda 8 cluster in Docker through Testcontainers. They are the
@@ -116,7 +122,8 @@ Every push to `main` of those two repositories publishes a snapshot there. The p
 `io.vanillabp:release-parent` names that repository. Reading it needs no login and no token.
 
 The snapshots of this adapter go to the same repository, one per release line, under the groupId
-`io.vanillabp`: `2.0.0-8.8-SNAPSHOT`, `2.0.0-8.9-SNAPSHOT` and `2.0.0-8.10-SNAPSHOT`. Every push
+`io.vanillabp`. Each one carries its line in the version, `<version>-<line>-SNAPSHOT`, for example
+`2.0.2-8.10-SNAPSHOT`. The lines are the `line-*` profiles of `pom.xml`. Every push
 to `main` publishes them. The old snapshots in the GitHub Packages registries
 `https://maven.pkg.github.com/camunda-community-hub/vanillabp-camunda8-adapter` and
 `https://maven.pkg.github.com/vanillabp/camunda8-adapter` carry the old groupId
@@ -141,6 +148,38 @@ Writing `<optional>true</optional>` in a `dependencyManagement` does not help. M
 managed version, scope and exclusions into a dependency, but not the optional flag. So the POM we
 publish says nothing at all about that dependency. Lombok reached the runtime classpath of
 every application that way, here and in the platform.
+
+## Declaring dependencies
+
+A module declares every library its code uses. It does not count on another dependency to bring
+the library along. That works until the other dependency drops it. Then a module nobody touched
+breaks, at `testCompile` or in the javadoc gate, because javadoc reads the annotations of every
+class it resolves.
+
+`mvn dependency:analyze` lists two kinds of findings, and they need different answers.
+
+- **Used undeclared dependencies.** Declare each one in the module which uses it, with the scope
+  it needs: `test` when only the tests use it. The version comes from the platform BOM, or from
+  the place [decision 112](./DECISIONS.md) names for it. The core leaves a few libraries of the
+  Camunda client undeclared on purpose: their version differs per release line and belongs to the
+  client. Its POM says which ones and why.
+- **Unused declared dependencies.** Read them, do not obey them. The plugin reads bytecode. So it
+  calls a dependency unused when it is needed only at run time, by javadoc, by an annotation
+  processor or by a Quarkus extension. Remove a dependency only when you know why it is there and
+  why that reason is gone. A dependency kept against the plugin gets a comment which says why.
+
+Whoever removes a dependency runs the compiler AND the javadoc gate, on every release line,
+because the javadoc gate finds what the compiler does not. The loop takes the lines from the
+`line-*` profiles in `pom.xml`:
+
+```bash
+for line in $(sed -n 's|.*<id>line-\(.*\)</id>.*|\1|p' pom.xml); do
+  mvn -B -Pline-$line clean package -Dmaven.test.skip=true -DskipITs
+done
+```
+
+The build does not bind `dependency:analyze-only` with `failOnWarning`. It would fail on every
+dependency of the second kind until each one was excluded by name.
 
 ## How we write
 
@@ -188,22 +227,30 @@ may have taken the decision number you used. Once a pull request is merged, a `s
 Java file can no longer be corrected on GitHub:
 
 ```bash
-bin/check-decision-numbers.sh
+script=$(curl -fsSL https://raw.githubusercontent.com/vanillabp/maven-release-parent/main/.github/scripts/check-decision-numbers.sh) && bash -c "$script"
 ```
 
-After you have corrected a number, `bin/check-decision-citations.sh` says whether every citation of
-a decision still points at an entry of `DECISIONS.md`. The *Checks* workflow runs it on every pull
-request.
+All VanillaBP repositories share this script. It lives in
+[maven-release-parent](https://github.com/vanillabp/maven-release-parent#shared-build-files). The
+other check scripts run with the same command and their own name.
+
+After you have corrected a number,
+[`check-decision-citations.sh`](https://github.com/vanillabp/maven-release-parent#shared-build-files)
+says whether every citation of a decision still points at an entry of `DECISIONS.md`. The *Checks*
+workflow runs it on every pull request.
 
 Two workflows run on a pull request. *Build and publish snapshots* builds and tests the current GA
 line. From a branch it publishes nothing. *Checks* runs everything which needs no cluster, the API
-identity of the lines included. It also calls the matrix, which builds every release line against
+identity of the GA lines included. It also calls the matrix, which builds every GA line against
 that line's cluster. The matrix takes about forty minutes. So watch it while it runs, and start on a
-red line at once. A red preview line does not block your pull request. The job summary of the
-matrix says which lines decided the result. Before the matrix runs `orphaned-javadoc-check`. It runs
-`bin/check-orphaned-javadoc.sh` and answers in seconds, because a comment which javadoc drops is not
-worth forty minutes of waiting. A red check is a finding about your change. Read the log and fix
-what it says. Do not push again just to see whether it goes away.
+red line at once. The preview line is not built on a pull request. The nightly run of the matrix
+builds it and opens an issue when it breaks. A change which only that line's source tree sees,
+`src/main/java-line-8.11` for example, is therefore tested only at night, or when you start the
+workflow *Release lines* by hand on your branch. Before the matrix runs `orphaned-javadoc-check`. It runs
+[`check-orphaned-javadoc.sh`](https://github.com/vanillabp/maven-release-parent#shared-build-files)
+and answers in seconds, because a comment which javadoc drops is not worth forty minutes of waiting.
+A red check is a finding about your change. Read the log and fix what it says. Do not push again
+just to see whether it goes away.
 
 If this is somebody's first pull request in the repository, a maintainer approves the first run of
 the workflows. A pull request from a fork builds and tests like any other, because the

@@ -25,6 +25,13 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * <p>
  * Besides the handlers, the shutdown waits for a second thing: the workers which report
  * themselves closed. The line the drain writes can only say what this adapter knows.
+ * <p>
+ * A sentence which a test asks NOT to be in a message is asserted to be there by a test of
+ * this class as well. If the message is reworded, that positive assertion fails, instead of
+ * the negative one quietly checking nothing.
+ * The words about a handler which is cut off come from {@link Camunda8Drain#A_HANDLER_IS_CUT_OFF}.
+ * Tests elsewhere ask that a shutdown did NOT write them, and this class proves that the
+ * warning does contain them.
  */
 @ExtendWith(SuppressOutputExtension.class)
 public class Camunda8DrainTest {
@@ -183,6 +190,12 @@ public class Camunda8DrainTest {
     drain.reportCutOff(Duration.ofSeconds(20));
 
     final var logged = output.getOut() + output.getErr();
+    // other tests ask that a shutdown did NOT cut a handler off, by these words
+    assertTrue(logged.contains("for it and "
+        + Camunda8Drain.A_HANDLER_IS_CUT_OFF
+        + ". The job keeps its retries"),
+        "the warning says what happens to the handler: "
+            + logged);
     assertTrue(logged.contains("4711") && logged.contains("4712"), "every job is named: "
         + logged);
     assertTrue(logged.contains("someTask") && logged.contains("anotherTask"), "with its task: "
@@ -214,7 +227,9 @@ public class Camunda8DrainTest {
     final var outcome = drain.awaitQuiet(Duration.ofSeconds(20), 3, () -> true);
     drain.report(Duration.ofSeconds(20), outcome);
 
-    final var logged = output.getOut() + output.getErr();
+    // only what this test logged. The last assertion asks for a line which is NOT there,
+    // and over the whole class it would also cover what every other test printed
+    final var logged = output.getAllOfThisTest();
     assertTrue(logged.contains("3 workers closed"), "the count is this adapter's own action: "
         + logged);
     assertTrue(

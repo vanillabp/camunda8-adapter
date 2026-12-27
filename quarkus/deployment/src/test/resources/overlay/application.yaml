@@ -19,6 +19,7 @@ vanillabp:
       stream-timeout: PT30M
       max-message-size: 8388608
       keep-alive: PT30S
+      connect-timeout: PT2S
       max-http-connections: 64
       override-authority: gateway.internal
       tenant-id: one-tenant-for-all

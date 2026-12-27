@@ -207,7 +207,7 @@ ends the retry at once, so the job stays on its lock instead of being reported.
 
 ### 10. Authentication belongs to the connection, not to a workflow
 
-*Superseded in part by decision 108: the client of 8.10.10 has mutual TLS for its connection to the cluster, and the adapter has a block `mtls` for it. The paragraph about `mtls` and the note below it no longer hold for the 8.10 line. `mtls` is still not a method of `auth`.*
+*Superseded in part by decision 108: the client of 8.10.10 has mutual TLS for its connection to the cluster, and the adapter has a block `mtls` for it. The paragraph about `mtls` and the note below it no longer hold for the 8.10 line, and since client 8.9.29 not for the 8.9 line either. `mtls` is still not a method of `auth`.*
 
 `vanillabp.adapters.<id>.auth.*` exists only at adapter level, because a credential is a property
 of the connection. The method is either named or detected from the keys which are set. At startup
@@ -850,7 +850,7 @@ that answers the objection.
 
 The same rule of the platform holds for the other elements of a claimed process. A user task
 managed by Camunda without a method ends the boot unless the property marks it, as in version 1:
-`Camunda8DeploymentAdapter` (1.9.1) wired every user task with `allowNoMethodFound=false`. Its
+Camunda8DeploymentAdapter (1.9.1) wired every user task with `allowNoMethodFound=false`. Its
 listener worker is opened all the same, so a marked user task is created and completed without this
 application. An ad-hoc subprocess with a job of its own and without a template is refused in a
 claimed process (decision 54), and the property lets it pass for a worker the application runs
@@ -1084,6 +1084,10 @@ The platform's own rule ranks above this one: a mechanism which is the same for 
 to `adapter-platform-integration` and not here. This decision is about what belongs to Camunda 8
 and so cannot live there.
 
+**Addendum:** the module `published-pom` is gone. Its class `PublishedPom` was not about Camunda 8,
+and the platform's `test-utils` holds the same check now, so the published-POM test takes it from
+there. `test-support` is the one module of test code this adapter still publishes.
+
 See [What an extension of the pipeline is told](./core/README.md#what-an-extension-of-the-pipeline-is-told).
 
 ### 29. The tenant is named per workflow module, and only there
@@ -1287,9 +1291,18 @@ See [Multi-instance](./README.md#multi-instance).
 
 ### 31. A release waits for every current line, and a red night opens an issue
 
+*Narrowed on 2026-12-18 by decision 115:* a release waits for the GA lines only. A preview line is
+never released, and a red preview line does not stop the release of the GA lines. Where the
+paragraphs below say that a release waits for the preview line too, decision 115 holds.
+
 Decision 42 replaces the first rule below: a pull request runs the matrix too, so it also waits for
 every line. The two rules which this entry was written for still stand: the release gate and the
 issue for a red night. The workflows cite them here.
+
+*Changed on 2026-12-11 by decision 114:* a release still waits for every current line, but it no
+longer runs the matrix itself. It reads on GitHub whether the matrix was green on its commit. So
+the paragraphs below about the first rule are superseded where they say that the release calls the
+matrix. The rule about the issue still holds.
 
 A pull request builds the current GA line and tests it against that line's cluster. Every other
 line waits for the nightly matrix. Only a pull request which moves a client pin runs the matrix
@@ -1713,6 +1726,27 @@ against. It is one number, at least the gencode version of the newest pinned cli
 application really resolves is a table in the README, together with the one case where an
 application has to pin protobuf itself.
 
+**Addendum:** With the move to one platform BOM per module, the published POMs named, as resolved
+versions, the versions each module was built and tested against. A platform module named those of
+its own platform BOM. A shared module named its pins, which were the older of the two BOM versions
+(decision 112). An application which imported the BOM of its platform, Spring Boot or Quarkus, kept
+the versions of that BOM: in Maven a managed version beats every version which a dependency brings
+along, so VanillaBP forced no version on a library which the application's BOM managed. That was how
+"None of it may reach an application through us" was meant for these libraries. The rule stayed
+fully true for what only our build needs: Lombok in scope `provided`, the protobuf pin and the test
+libraries. An application without the BOM of its platform got the versions we tested against, for
+example `httpcore5` 5.4.3 from the Quarkus BOM next to the client's `httpclient5` 5.6.5. That was
+why the README asked users to import the BOM of their platform. The VanillaBP BOM stayed the way to
+keep the VanillaBP modules of an application consistent. Maven picks a managed version in a fixed
+order: an entry in the application's own `dependencyManagement` always wins, an entry inherited from
+the parent wins over every import, and of two imported BOMs the one declared first wins. So the
+README recommended the BOM of the platform first, imported or as `spring-boot-starter-parent` for
+the parent, and the VanillaBP BOM after it. `vanillabp-bom` managed only VanillaBP artifacts, so the
+order mattered only if a VanillaBP BOM ever managed a third-party library; then the platform won.
+The client of each line stayed the exception this decision was written for. Its version was still
+written per line into the published POM, and `Camunda8PublishedPomTest` still checked it against the
+client the line was compiled against.
+
 See [Release lines](./README.md#release-lines).
 
 ### 40. An artifact says where it comes from and nothing about where we deploy
@@ -1793,6 +1827,12 @@ of the whole matrix, not the name `lines-verified`. So the release keeps waiting
 line.
 
 *Until the first pre-release of the next release there is no preview line, see decision 52.*
+
+*Changed on 2026-12-11 by decision 114:* the release no longer runs the matrix itself. It still waits
+for every line, the preview line included.
+
+*Changed on 2026-12-18 by decision 115:* a release waits for the GA lines only, and a preview line
+is never released.
 
 ### 43. On the preview line no test creates a Camunda-managed user task on a shared cluster
 
@@ -3129,7 +3169,7 @@ rests.
 **The choice of the address below is superseded by decision 68**: the paragraph which takes the
 client's default `0.0.0.0` and the 8.8 exception after it. The address now follows Camunda's docker
 compose of each line, with `localhost` as the host, and the 8.8 line needs no extra sentence any
-more. `Camunda8ClientDefaultAddressTest` is called `Camunda8MissingClusterAddressTest` now. The
+more. Camunda8ClientDefaultAddressTest is called `Camunda8MissingClusterAddressTest` now. The
 rest of this entry stands.
 
 A self-managed adapter id which names no address for the protocol its client talks uses the
@@ -3158,7 +3198,7 @@ SaaS is not affected. It has no default to fall back to, so its keys stay requir
 which is not the first adapter of any module and has `deployment-failure: warn` still boots
 degraded.
 
-`Camunda8ClientDefaultAddressTest` holds the WARN and the cases around it, `Camunda8LocalClusterTest`
+`Camunda8MissingClusterAddressTest` holds the WARN and the cases around it, `Camunda8LocalClusterTest`
 the sentence of the 8.8 line, and `Camunda8StartupValidationBootTest` (Spring Boot) and
 `Camunda8StartupValidationTest` (Quarkus) the boot. See
 [Connecting to a Camunda 8 cluster](./README.md#connecting-to-a-camunda-8-cluster).
@@ -4133,12 +4173,11 @@ the old groupId.
   one bundle per line, one slot of the train each. `release-train.yaml` in
   `vanillabp/maven-release-parent` uploads them together with the other repositories of the train.
   A dry run of that workflow replaces the rehearsal the old workflow had.
-- The gate still waits for every current line, the preview line included, as decision 31 says. The
-  job is called `ga-lines-verified` like in the Business Cockpit's Camunda 8 adapter. It is red when
+- The gate waits for every current GA line, as decisions 31 and 115 say. A red preview line does
+  not stop it. The job is called `ga-lines-verified` like in the Business Cockpit's Camunda 8 adapter. It is red when
   a GA line is red, and also when the matrix as a whole is not green.
-- Every line is released, a preview line included, like in the Business Cockpit's Camunda 8
-  adapter. Story 2081 says a preview line is never released. It changes the job `discover` of
-  `deploy.yaml`, which then leaves out every line for which `bin/line-preview.sh` prints `true`.
+- Every GA line is released. A preview line is never released, see decision 115: the job
+  `discover` of `deploy.yaml` leaves out every line for which `bin/line-preview.sh` prints `true`.
   There is no preview line today, so nothing differs until 8.11 has a pre-release.
 
 **What is left for later.** The wiki stays in the repository of the Camunda Community Hub until
@@ -4147,7 +4186,8 @@ message in `Camunda8Connectors` and `WIKI:` in `wiki-line-table.yaml` still poin
 stays on `maintenance/1.x` in the Camunda Community Hub and releases from there under the old
 groupId.
 
-**Addendum:** see decision 101.
+**Addendum:** see decision 101. Decision 114 replaces the sentences which say that the release runs
+the line matrix first, and the job `ga-lines-verified`.
 
 ### 96. Clusters under test run without request flow control
 
@@ -4760,6 +4800,13 @@ client from a certificate made for the test, from PEM files and from PKCS#12 sto
 of both platforms show that the block binds. No test talks to a cluster with mutual TLS, because
 the repository has no such cluster under test.
 
+**Addition, 2026-11-25: the 8.9 line reads the block as well.** Client 8.9.29 added the same seven
+builder methods, the same `getMtls*` getters and the same `CAMUNDA_MTLS_*` variables as 8.10.10.
+So the 8.9 line now does what the 8.10 line does, and its `Camunda8Mtls` is the same code. Only
+the 8.8 line still refuses every key, because its client (8.8.47 when this was written) has none of
+the methods. The message there now names the 8.9 line as the first one with mutual TLS. Where the
+paragraphs above say "8.8 and 8.9" or "on 8.10", read "8.8" and "on 8.9 and 8.10".
+
 Places which rely on this entry:
 
 - `core/src/main/java/io/vanillabp/camunda8/client/Camunda8MtlsConfiguration.java`
@@ -4819,94 +4866,293 @@ Places which state this:
 - `README.md`, the paragraph "The command which reports the outcome is repeated"
 - the wiki page `Configuration`, section "When the cluster says it is busy"
 
-### 110. A test on Camunda Process Test gets its cluster per test method, through an artifact of its own
+### 111. A release raises main with a pull request
 
-Built on 2026-11-24.
+Decided on 2026-11-29, after the release train `2.0.0`.
 
-Camunda Process Test is Camunda's own way to test a process application. Its Spring integration,
-`@CamundaSpringProcessTest`, does three things which an adapter that builds its own client at
-startup cannot live with:
+The release builds every line from one commit and tags a commit with the released versions of
+VanillaBP. That commit was on no branch, and `main` kept `<revision>2.0.0-8.10-SNAPSHOT</revision>`
+and the snapshots of spi-for-java and the platform. After the release, the snapshots of this
+adapter had a version below the one on Maven Central. Every other repository of the train had a
+pull request `Merge release/<version> into main` to merge, and this one had none.
 
-- Its execution listener asks for the application context before it starts its cluster. So
-  there is no cluster while the context starts, and the adapter waited for one until
-  `startup-wait` ran out.
-- It creates a client before each test method and publishes it in a
-  `CamundaClientCreatedSpringEvent`. Before the client goes, after the method, it publishes a
-  `CamundaClientClosingSpringEvent`.
-- After each test method it deletes everything its cluster holds, the deployments included, and
-  the cluster then counts its keys from the start again.
+Now the job `tag` of `deploy.yaml` opens that pull request too. Its branch `release/<version>`
+starts at the tagged commit, so `main` takes the released versions of VanillaBP with it, and one
+more commit raises the version in front of the line to the next patch. The line in `<revision>`
+stays: it names the current GA line, which only the rotation of the lines changes. A release which
+runs again replaces the branch and reuses the open pull request, as the other repositories do.
 
-What holds now:
+The snapshot builds no longer name the version themselves. `line-matrix.yaml` and
+`deploy-to-github-packages.yaml` read the version in front of the line from the default
+`<revision>` of the parent POM and append their line. So the merged pull request raises the
+snapshots of every line at once, and no workflow has a version to forget.
 
-- The artifact `camunda8-adapter-spring-boot-process-test` carries the support. An application
-  adds it as a test dependency next to Camunda's own one. Its auto-configuration is active only
-  where the context holds the marker bean `CamundaSpringProcessTestContext`, which
-  `@CamundaSpringProcessTest` imports. A test class of the same application without the
-  annotation stays on the configured cluster.
-- The production artifacts do not change their behaviour. `camunda8-adapter-spring-boot` only
-  learns to read a bean of type `Camunda8ClusterOfATestRuntime`. Without it, which is every case
-  outside such a test, the client is built at startup as before. Camunda Process Test and with it
-  Camunda's Spring starter are `provided` in the new artifact, so they reach no production
-  classpath. The adapter keeps using the plain Java client.
-- In that mode the client factory builds no client at startup. The platform deploys every workflow
-  module and starts its processing once, at a moment when there is no cluster. The deployment
-  service keeps both and does them again with every cluster that arrives: wait for the cluster,
-  deploy, open the workers. Before the cluster leaves it closes the workers the way a shutdown
-  closes them, and then the factory closes its client.
-- The adapter builds its own client against the address and with the credentials of the client of
-  Camunda Process Test. It does not use that client. So the execution model, the worker defaults
-  and the timeouts of the adapter's configuration hold in a test as they hold in production.
-- The delivery id of a job is the job key followed by a mark of the handover. The delivery log of
-  the application keeps its records across test methods, while each cluster hands out the same
-  keys again. With the plain job key the third test method of a class met a record of the first
-  one, and the core refused the delivery. Outside such a test the delivery id stays the job key.
-- The configured connection keys are not used in that mode. The start says so in one line and
-  names the keys the application wrote. Every check which does not depend on the connection runs
-  as before.
-- The client for the test runtime reads no environment variables of the Camunda client. A
-  `CAMUNDA_REST_ADDRESS` or `ZEEBE_GRPC_ADDRESS` would otherwise win over the address of the test
-  runtime, and the test would run against another cluster without a word.
-- A test method waits one minute for the cluster of the test runtime, unless the application set
-  `startup-wait`. The default of ten minutes is for a cluster which boots with the application.
-  The cluster of a test runtime is running already.
-- A test class with `@CamundaSpringProcessTest` whose classpath lacks the artifact ends its start.
-  `camunda8-adapter-spring-boot` finds the marker bean of Camunda Process Test by the name of its
-  type, and the message names the artifact. Without it the adapter would wait for its configured
-  cluster for the whole `startup-wait`.
-- Each handover forgets the tenants the deployment checked against the cluster before, because
-  the test runtime may have deleted them.
+Places which state this:
 
-Why not the other ways:
+- `.github/workflows/deploy.yaml`, the steps after the tag
+- `.github/workflows/line-matrix.yaml` and `.github/workflows/deploy-to-github-packages.yaml`, the
+  step `The version main works on`
+- `pom.xml`, the comment on `<revision>`
+- `README.md`, the paragraphs about snapshots and about starting a release
 
-- A conditional auto-configuration in `camunda8-adapter-spring-boot` itself would have spared the
-  application one dependency. It has to compile against the events, which live in Camunda's Spring
-  starter, so the production POM would name the starter. It would be optional, but it is a
-  dependency per release line on a Spring Boot specific artifact, and the adapter promises to use
-  the plain Java client only. Reading the events by reflection would avoid the dependency, at the
-  price of code which breaks without a compiler noticing.
-- Using the client of Camunda Process Test directly would have left the workers on that client's
-  own executor and defaults, so a test would not run the workers the way production runs them.
-- Starting the cluster before the context (the way the integration tests of this repository and
-  the upgrade guide did it) works, but it asks every test of an application to change its setup,
-  and Camunda Process Test then deletes the deployment after the first test method anyway.
+### 112. A version which a platform BOM manages gets no pin here, and each platform module takes its own BOM
 
-Quarkus has no integration of Camunda Process Test, so there is nothing to follow there.
+Spring Boot and Quarkus each publish a BOM (bill of materials) with the versions of the libraries
+they bring. That BOM answers a question nobody here should have to ask: does this version of a
+library fit the Spring Boot or Quarkus version in use? The platform has already answered it.
 
-Known limits, also on the wiki page `Testing`:
+**What a platform manages gets no version of ours.** A library which the Spring Boot BOM or the
+Quarkus BOM manages, or which a Spring Boot starter or a Quarkus extension brings along, gets no
+version property and no pin in this repository. Renovate raises the BOM, and the library moves with
+it.
 
-- The mark of the handover is new with every test method, also where the cluster kept its data
-  (`data-deletion-mode: none` on 8.10, or a remote runtime). A job which a method left to its lock
-  then comes back in a later method under a new delivery id, and its handler runs a second time.
-  Renewing the mark only for an emptied cluster would need a request per test method to find out
-  whether the cluster was emptied, and on 8.8 that request deploys a marker process into the
-  cluster of the test.
-- An adapter id which production boots degraded, because its connection keys are missing and its
-  `deployment-failure` is `warn`, is fully active in such a test. Its connection comes from the
-  test runtime, so no key is missing there.
+**Each platform has its own versions.** A Spring Boot module imports the Spring Boot BOM. A Quarkus
+module imports the Quarkus BOM. No module imports both. Where both are imported, the first import
+wins for every library the two have in common, and the other platform gets a version it was not
+built for. This happened with H2: the Spring Boot BOM was imported first, so the Quarkus half got H2
+2.4, but Quarkus 3.40.2 needs 2.5.
 
-Places which cite this decision:
+**A pin of our own is an exception, and its comment says why and when it goes.** There are three
+reasons for such a pin. Neither BOM manages the library. A security fix is needed before the BOM has
+it. Or a BOM brings a broken version. The comment stands right at the pin. It gives the reason and
+says what has to happen before the pin can go, for example "until Spring Boot manages Nimbus" or
+"until the Quarkus BOM has 2.5.252 or later". Whoever takes a framework update (Spring Boot,
+Quarkus, the BOM of the BPMS) reads these comments, and removes in that same update every pin whose
+condition is now met.
 
-- `README.md`, section "Camunda Process Test"
-- `core/src/main/java/io/vanillabp/camunda8/client/Camunda8ClientFactory.java`, the type javadoc and
-  the javadoc of `deliveryIdOf`
+**When the two platforms want different versions.** Quarkus may already want a newer version of a
+library while Spring Boot still wants the older one, or the other way round. An application runs on
+one platform only, so at run time the BOM of its platform wins. The platform modules build and test
+with the version of their own platform. A shared module holds code which both halves use (`core` and
+`test-support` here). It sets no version of its own, compiles against the older of the two versions,
+and uses only API which both versions have. The tests of each platform module prove that the shared
+code works with the version of that platform. If the two APIs drift apart, the part which differs
+moves out of the shared module into the two platform modules.
+
+**A pin without such a comment is not one of the platform's.** It names a library which neither
+BOM brings. It is still checked at every framework update, because a BOM may have taken the
+library on since.
+
+POMs written before this entry may still pin what a BOM manages. They are cleaned up in a change of
+their own. A new pin follows this entry from now on.
+
+**Addendum:** a shared module now sets versions of its own. `core`, `test-support` and the coverage
+gate (which belongs to neither platform) each pin, in their own `dependencyManagement`, the older of
+the two versions which the Spring Boot BOM and the Quarkus BOM manage, or the only one where just
+one BOM manages the library. The reason: the root POM imports no BOM any more, so a module which
+inherits none and pins nothing has no version for the libraries it declares, and it now declares
+every library its code uses. Importing one of the two BOMs would bring back the problem this entry
+describes. The rest of the paragraph "When the two platforms want different versions" holds: the
+shared code compiles against the older version and uses only API which both versions have. The tests
+of `core` run on a classpath which no BOM aligns, so they can see mixed versions of one library, for
+example Netty 4.2.21 next to 4.2.15 on the 8.10 line. That is accepted, because the tests of the
+platform modules run with the versions their BOM aligns, and those are the combinations an
+application runs. Renovate leaves these three POMs alone, because their versions move only when the
+older BOM moves. `SharedModulesTakeTheOlderBomVersionTest` in the coverage gate fails when a pin is
+not the older version, when neither BOM manages it, and when a shared module writes a version at a
+dependency instead of in its `dependencyManagement`. The cleanup the last paragraph announces is
+done: `spring-boot-parent/pom.xml` imports only the Spring Boot BOM, `quarkus/pom.xml` only the
+Quarkus BOM, and the H2 and Netty pins are gone. One pin of the root POM names a library which a BOM
+manages, for a reason outside the three above, and says so at the pin: protobuf must beat both BOMs,
+because either may manage a version older than the client needs. Lombok has no pin in the root POM.
+The Spring Boot modules take it from the Spring Boot BOM, and the compiler's annotation processor
+path reads its version from the module's `dependencyManagement`. The Quarkus BOM does not manage
+Lombok, so `quarkus/pom.xml` and the shared modules pin the version which the Spring Boot BOM
+manages.
+
+**Addendum:** the tests of `core` now run on a classpath which a BOM aligns. `core` imports the
+Spring Boot BOM as the last entry of its `dependencyManagement`. Maven cannot limit an import to the
+test scope. But an entry of the module's own `dependencyManagement`, or of a parent's, wins over an
+imported one. So the pins of `core` keep the older of the two BOM versions, and the pins of the root
+POM (the Camunda client, protobuf) stay as well. The BOM decides only what nobody pins. Netty, for
+example, came as 4.2.22 next to 4.1.124 on line 8.8 and as 4.2.21 next to 4.2.15 on line 8.10, and
+now comes as one version on every line. Where a pinned library has sibling artifacts which `core`
+does not declare (`mockito-junit-jupiter`, Byte Buddy, `micrometer-commons` and
+`micrometer-observation`), `core` pins them as well, at the older version. Otherwise the import
+would give them the newer version of Spring Boot, next to the older library they belong to.
+
+The sentence of the first addendum "Importing one of the two BOMs would bring back the problem this
+entry describes" does not hold for this import, for two reasons. First, the pins still win, so the
+code of `core` still compiles against the older version. Second, the import does not reach an
+application. `core` publishes a flattened POM without `dependencyManagement` (decision 39). The
+published POM of `core` was the same before and after the import. A Quarkus application and a Spring
+Boot application which depend on `core` resolved the same versions before and after, with Maven 3.9
+and with Maven 4. The version of the import is `spring-boot.version`, which now stands in the root
+POM, so `core` and the Spring Boot modules always take the same Spring Boot BOM. `test-support`
+imports nothing, because it has no tests. `SharedModulesTakeTheOlderBomVersionTest` still counts
+`core` as shared, because a module now counts as shared when no PARENT of it imports a BOM. The test
+fails when a shared module imports any BOM other than the Spring Boot BOM of that property.
+
+### 113. A key which holds a time takes an ISO-8601 duration only, on every platform
+
+Proposed on 2026-12-07, for the patch release 2.0.1.
+
+**What was wrong.** The keys of this adapter which hold a time were bound as `java.time.Duration`,
+and each platform converted them in its own way. Spring Boot reads a number without a unit as
+milliseconds, and Quarkus reads it as seconds. Each of them also has a short form of its own, such
+as `10s`. So `vanillabp.adapters.c8.job-timeout: 1500` locked a job for a second and a half on
+Spring Boot and for twenty five minutes on Quarkus, and neither said a word.
+
+**What.** Every key of this adapter which holds a time accepts an ISO-8601 duration only, such as
+`PT10S`, `PT5M` or `P1D`, on Spring Boot and on Quarkus. The value is read as text, before the
+platform converts it, and checked with `IsoDuration` of the platform. Every other form ends the
+start, with all wrong values in one message, so one restart is enough. The messages are the
+platform's, word for word, because the platform reads its own keys the same way: a number without a unit gets the ISO form
+of both readings, a short form gets its ISO form, and any other text gets an example. The defaults
+stay the same and are written in the ISO form.
+
+The keys, and what each accepts at its lower end. A negative time is refused at every key, and so is
+a time which does not fit into a `long` of milliseconds.
+
+- `job-timeout` (all four levels): one millisecond. The client refuses a job timeout which is not
+  positive.
+- `retry-backoff` (all four levels): zero, which hands a failed job out again at once.
+- `async-task-lock-renewal`: one millisecond. A window of zero would never renew the lock.
+- `shutdown-grace`, `health-timeout`, `startup-wait`, `workflow-visibility-timeout` and
+  `ended-workflow-visibility-timeout`: zero, which switches the waiting respectively the check off.
+- `poll-interval`: one millisecond. A worker which polls at an interval of zero never sleeps.
+- `request-timeout`: one millisecond, as before. Below a second the start still warns.
+- `stream-timeout`, `keep-alive`, `auth.connect-timeout` and `auth.read-timeout`: one millisecond.
+  The client refuses each of them when it is not positive.
+
+The removed key `async-task-timeout` is left alone. It is read only to end the start with a message
+which names its new name.
+
+An empty value, or one of blanks only, is refused at every one of these keys, on both platforms, in
+the platform's words. Somebody who clears a value may expect to switch something off, and would get
+the default instead. Where the key has a default in the adapter section `vanillabp.adapters.<id>`,
+the message names it: "'vanillabp.adapters.c8.job-timeout' is empty. Write an ISO-8601 duration
+such as 'PT5S', or remove the key to keep the default 'PT5M'." `job-timeout`, `retry-backoff`,
+`async-task-lock-renewal`, `shutdown-grace`, `health-timeout`, `startup-wait`, both visibility
+timeouts and `request-timeout` have such a default. Where the client's default applies
+(`poll-interval`, `stream-timeout`, `keep-alive` and the `auth` timeouts), and at a workflow module, a
+workflow or a task, where a key takes the value of the wider level, the message ends with "or remove
+the key." `Camunda8TimeKeys` holds the defaults and passes them to `IsoDuration` of the platform.
+
+**How each platform reads the text.** The getters of `Camunda8AdapterConfiguration` keep their type
+`Duration`, so nothing which reads the configuration changes.
+
+- Spring Boot: the platform reads its own keys this way only while it binds its core model, and the
+  overlay of this adapter keeps Spring Boot's conversion there. So the adapter brings a bind handler
+  of its own, `Camunda8TimesWrittenAsIsoDurations`. It looks at every `Duration` while the overlay is
+  bound, at every level. A value which is no ISO-8601 duration is not bound at all, the overlay keeps
+  its default, and the bean method of the client registry ends the start before it reads the
+  overlay. The handler sits inside the platform's check for unread keys, which counts a refused key
+  as read.
+- Quarkus: the overlay mapping binds these keys as `String`, so SmallRye converts nothing. The
+  producer of the client registry walks the mapping and checks every value before anything parses
+  it. SmallRye drops an empty value, and the mapping then holds an empty Optional as for a key
+  nobody wrote. So for such a key the walk asks the configuration for the value as it was written,
+  `getConfigValue(key).getRawValue()`. It is the empty text for an empty value in a properties file,
+  for `""` in YAML and for an empty environment variable, and `null` for a key nobody wrote. A YAML
+  key without any value (`key:`) is no value to SmallRye at all, so Quarkus treats it as not written.
+  No key of the overlay has a `@WithDefault`, because SmallRye would refuse an empty value of such a
+  key in words of its own.
+
+`Camunda8TimeKeys` in the core holds the list of keys and their lowest values for both platforms. A
+new key of this adapter which holds a time goes there, and its overlay field on Quarkus is a
+`String`.
+
+This changes only the values the keys accept. An application which wrote a number or a short form
+gets a message at its next start which shows what to write, and a copy and paste fixes it. That is
+why a patch release may do it.
+
+**Where it is cited.**
+
+- javadoc of `Camunda8TimeKeys` (core) and `Camunda8TimesWrittenAsIsoDurations` (Spring Boot and
+  Quarkus)
+- `README.md`, the section "A key which holds a time takes an ISO-8601 duration"
+- tests: `Camunda8TimeKeysTest` (core), `Camunda8TimesNotWrittenAsIsoDurationsEndTheStartTest` and
+  `Camunda8TimesWrittenAsIsoDurationsTest` (Spring Boot), `Camunda8TimesNotWrittenAsIsoDurationsEndTheStartTest`
+  and `Camunda8EmptyTimesEndTheStartTest` (Quarkus)
+
+### 114. A release runs no tests, it reads on GitHub that every line was green on its commit
+
+Decided on 2026-12-11. It replaces the part of decision 31 which runs the line matrix inside the
+release. The rule of decision 31 stays: a release waits for every current line.
+
+*Changed on 2026-12-18 by decision 115:* the lines a release waits for are the GA lines. The job
+of a preview line in the matrix carries `continue-on-error`, so a red preview line leaves the run
+green, and a preview line is never released.
+
+A release runs no tests, so it takes minutes instead of hours. The commit which is released must
+have passed all tests before. It can be on any branch, so a hotfix is released the same way. The
+same holds in every VanillaBP repository, and `release-versions.sh commit-is-green` of
+`vanillabp/maven-release-parent` is the check.
+
+Here only a run of `line-matrix.yaml` counts. The build of `main` tests the current GA line and just
+compiles the others. A run of the night counts, and so does one which somebody started by hand. If
+there is none, the release stops and says how to start one:
+
+```bash
+gh workflow run line-matrix.yaml -R vanillabp/camunda8-adapter --ref <branch>
+```
+
+That run also builds the native image and starts it. Otherwise a hotfix branch would go out
+without that test, because the push to `main` is what runs it. A matrix which a pull request calls
+leaves the native image out, because the pull request builds it already.
+
+Nothing else on the commit may be red or still running. Every other job of the release needs the
+job which asks, and no input skips it. The release builds the commit it was started on, and the
+pull request with the next snapshot goes to the branch it was started on. Decision 111 names `main`,
+which is the usual case.
+
+This gives up one thing. Decision 31 ran the matrix inside the release so that the tests met the
+snapshots of that very moment. Now they met the snapshots of the moment the matrix ran. The release
+itself builds against the released versions of `spi-for-java` and of the platform, which the matrix
+has not tested in either case.
+
+Places which state this:
+
+- `.github/workflows/deploy.yaml`, the job `commit-is-green`
+- `.github/workflows/line-matrix.yaml`, the job `native-build`
+- `.github/workflows/line-matrix.yaml` and `.github/workflows/checks.yaml`, in comments
+- `README.md`, the sections "What CI runs" and "Release and CI plumbing"
+
+### 115. A preview line is never released, only published as a snapshot
+
+Decided on 2026-12-18. This entry narrows decision 31 and decision 114, and it changes a point of
+decision 95. Both 31 and 114 say that a release waits for every current
+line, the preview line included. From now on a release waits for the GA lines only, and it never
+publishes the preview line.
+
+A preview line is a line whose `line-*` profile sets `camunda8.line.preview`. It is built against
+a pre-release of the next Camunda minor. Such a line gets its snapshot like every other line, and
+nothing more. It goes into a release only when Camunda releases that minor and the property goes
+away. Until then nothing on Maven Central carries an alpha of Camunda, and nobody can take such a
+version into production by mistake.
+
+**What a release publishes.** `bin/release-lines.sh` reads the `line-*` profiles of the POM and
+leaves out every line for which `bin/line-preview.sh` prints `true`. It says in the log which line
+it left out and why. The job `discover` of `deploy.yaml` uses that list, and so do the check of
+the versions on Maven Central and every build after it. So a release train gets no bundle of the
+preview line either. No input puts the line back. If the script cannot tell whether a line is the
+preview line, the release stops.
+
+**A red preview line does not stop the release of the GA lines.** It is not published, so it has
+nothing to prove there. Its job in `line-matrix.yaml` carries `continue-on-error`, so a broken
+preview line leaves the run green, and `release-versions.sh commit-is-green` reads the run. The
+night still reports the break: the job writes its real result into the file which the job
+`ga-lines` reads, and the two issue workflows count the failed steps of a job as well as its
+conclusion. The Business Cockpit's Camunda 8 extension works the same way.
+
+**The snapshot of a preview line has no `alpha` in its name.** It is
+`<next version>-<line>-SNAPSHOT`, for example `2.2.0-8.11-SNAPSHOT`, like every line. The client
+pin in the POM says which pre-release is inside.
+
+There is no preview line today, so nothing a release does changes until the line of the first
+8.11 pre-release is added.
+
+Places which rely on this entry:
+
+- `bin/release-lines.sh`
+- `.github/workflows/deploy.yaml`, the jobs `commit-is-green`, `discover` and `version`
+- `.github/workflows/line-matrix.yaml`, the head comment, `continue-on-error` of the job `line`,
+  and the comments of `lines-verified` and `ga-lines`
+- `.github/workflows/release-lines-issue.yaml` and `.github/workflows/preview-line-issue.yaml`,
+  where they count the failed steps
+- `.github/workflows/checks.yaml`, the step "A release leaves the preview line out" and the comment
+  of `line-pins-verified`
+- `README.md`, the table of channels, "Version ordering, and why Renovate does not use maven
+  versioning", "What CI runs" and "Release and CI plumbing"
 

@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import org.mockito.Mockito;
@@ -17,6 +18,7 @@ import io.camunda.client.api.CamundaFuture;
 import io.camunda.client.api.fetch.ProcessDefinitionGetXmlRequest;
 import io.camunda.client.api.search.filter.ProcessDefinitionFilter;
 import io.camunda.client.api.search.request.ProcessDefinitionSearchRequest;
+import io.camunda.client.api.search.request.ProcessInstanceSearchRequest;
 import io.camunda.client.api.search.response.ProcessDefinition;
 import io.camunda.client.api.search.response.SearchResponse;
 import io.camunda.client.api.search.response.SearchResponsePage;
@@ -58,8 +60,21 @@ final class AClusterHolding {
   static AClusterHolding theseModels(
       final Map<Integer, String> modelsPerVersion) {
 
+    return theseModels(modelsPerVersion, new Camunda8DeploymentServiceTest.NoOpInvoker());
+
+  }
+
+  /**
+   * @param modelsPerVersion The model of each version the cluster holds, by version number
+   * @param application What the application serves
+   * @return The cluster, ready to be asked. One workflow runs on each version
+   */
+  static AClusterHolding theseModels(
+      final Map<Integer, String> modelsPerVersion,
+      final Camunda8DeploymentServiceTest.NoOpInvoker application) {
+
     final var cluster = new AClusterHolding();
-    cluster.play(modelsPerVersion);
+    cluster.play(modelsPerVersion, application);
     return cluster;
 
   }
@@ -77,7 +92,12 @@ final class AClusterHolding {
    * Teaches the mocked client which versions this cluster holds and what their models are.
    */
   private void play(
-      final Map<Integer, String> modelsPerVersion) {
+      final Map<Integer, String> modelsPerVersion,
+      final Camunda8DeploymentServiceTest.NoOpInvoker application) {
+
+    final var workflows = mock(ProcessInstanceSearchRequest.class, RETURNS_SELF);
+    Mockito.lenient().when(workflows.send()).thenAnswer(invocation -> future(response(List.of("one workflow"))));
+    Mockito.lenient().when(client.newProcessInstanceSearchRequest()).thenReturn(workflows);
 
     final var search = mock(ProcessDefinitionSearchRequest.class, RETURNS_SELF);
     // which version the filter named, 0 for a search which asks for every version this
@@ -130,7 +150,7 @@ final class AClusterHolding {
     final var configuration = new Camunda8AdapterConfiguration();
     // an address nothing contacts: every request of this test meets the mock above
     configuration.setRestAddress("http://localhost:1");
-    final var clientFactory = new Camunda8ClientFactory("c8", configuration) {
+    clientFactory = new Camunda8ClientFactory("c8", configuration) {
 
       @Override
       public CamundaClient getClient() {
@@ -140,7 +160,7 @@ final class AClusterHolding {
     };
     final var scoping = TestScoping.of(NameClashAvoidance.USE_PREFIX);
     final var deploymentService = DeploymentServiceUnderTest.of(
-        "c8", clientFactory, TestCollaborators.of(new Camunda8DeploymentServiceTest.NoOpInvoker(), scoping), (
+        "c8", clientFactory, TestCollaborators.of(application, scoping), (
             workflowModuleId,
             bpmnProcessId,
             taskDefinition) -> Camunda8JobTimeoutResolver.DEFAULT_JOB_TIMEOUT,
@@ -181,6 +201,21 @@ final class AClusterHolding {
     final CamundaFuture<T> future = mock(CamundaFuture.class);
     Mockito.lenient().when(future.join()).thenReturn(value);
     return future;
+
+  }
+
+  private Camunda8ClientFactory clientFactory;
+
+  /**
+   * @param workflowModuleId The workflow module ID
+   * @param bpmnProcessId The BPMN process ID
+   * @return The job types the start counts the open jobs of
+   */
+  Set<String> jobTypesTheAdapterDeliversFor(
+      final String workflowModuleId,
+      final String bpmnProcessId) {
+
+    return clientFactory.getJobTypesItDelivers().of(workflowModuleId, bpmnProcessId);
 
   }
 
