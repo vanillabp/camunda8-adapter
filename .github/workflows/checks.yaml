@@ -507,6 +507,13 @@ jobs:
           python-version: "3.15"
       - name: PyYAML, which reads the inventory
         run: pip install --quiet pyyaml==6.0.3
+      # The JARs of the client, written on main by client-api-cache.yaml. Read only, for the same
+      # reason as in client-api-changes-selftest.
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/vanillabp-client-configuration
+          key: client-configuration-${{ hashFiles('pom.xml', 'client-configuration-inventory.yml', '.github/client-configuration/check.py') }}
+          restore-keys: client-configuration-
       - name: The check still finds a setting it is known to find
         run: python .github/client-configuration/check.py self-test
       - name: Each new setting of the client becomes an issue

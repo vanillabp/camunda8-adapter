@@ -7,6 +7,10 @@ name: Client API cache
 # A cache written by a pull request cannot be read by another one. So this workflow writes it on
 # main, and the check only reads it. The key is the hash of the two scripts, which name the
 # versions and the plugin. While they do not change, this job finds its entry and does nothing.
+#
+# The check 'client-configuration' reads JARs of the client too, without Maven, and keeps them in
+# a folder of its own. It was refused the same way on 2026-12-27. Its entry changes with the pins
+# of the lines and with the inventory, which name the versions it reads.
 "on":
   push:
     branches:
@@ -41,3 +45,26 @@ jobs:
         env:
           MAVEN_ARGS: "-Dmaven.repo.local=/home/runner/.m2/client-api"
         run: bin/client-api-changes-selftest.sh
+  client-configuration-cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - id: cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/vanillabp-client-configuration
+          key: client-configuration-${{ hashFiles('pom.xml', 'client-configuration-inventory.yml', '.github/client-configuration/check.py') }}
+          restore-keys: client-configuration-
+          # not 'lookup-only': an older entry has nearly every JAR the new one needs
+      - uses: actions/setup-python@v7
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          python-version: "3.15"
+      - name: Read the clients once
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          pip install --quiet pyyaml==6.0.3
+          python .github/client-configuration/check.py self-test
+          python .github/client-configuration/check.py check --base-pom pom.xml --head-pom pom.xml
