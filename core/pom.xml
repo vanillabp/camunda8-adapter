@@ -131,8 +131,10 @@
         <version>1.17.2</version>
       </dependency>
       <dependency>
-        <!-- the last entry: it decides only what no entry above and no entry of the root POM
-             decides -->
+        <!-- shared-version-exception: the last entry, so it decides only what no entry above and
+             no entry of the root POM decides. It aligns the classpath of the tests and reaches no
+             application. See decision 112 in the repository's DECISIONS.md. Remove this comment
+             when both platforms manage the same versions. -->
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-dependencies</artifactId>
         <version>${spring-boot.version}</version>

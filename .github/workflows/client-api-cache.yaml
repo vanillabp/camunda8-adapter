@@ -1,0 +1,70 @@
+name: Client API cache
+# The check 'client-api-changes-selftest' reads a few old Camunda clients. No build of this
+# repository needs them, so the Maven cache of main never held them, and every pull request
+# asked Maven Central for them. On 2026-12-26 Central refused that twice in a row with 429 and
+# held up a pull request which changed nothing but a test.
+#
+# A cache written by a pull request cannot be read by another one. So this workflow writes it on
+# main, and the check only reads it. The key is the hash of the two scripts, which name the
+# versions and the plugin. While they do not change, this job finds its entry and does nothing.
+#
+# The check 'client-configuration' reads JARs of the client too, without Maven, and keeps them in
+# a folder of its own. It was refused the same way on 2026-12-27. Its entry changes with the pins
+# of the lines and with the inventory, which name the versions it reads.
+"on":
+  push:
+    branches:
+      - main
+  # after GitHub dropped the entry, which it does when nobody read it for a week
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  client-api-cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - id: cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/client-api
+          key: client-api-${{ hashFiles('bin/client-api-changes.sh', 'bin/client-api-changes-selftest.sh') }}
+          lookup-only: true
+      - uses: actions/setup-java@v6
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          java-version: 25
+          distribution: temurin
+      - uses: vanillabp/maven-release-parent/.github/actions/use-maven@main
+        if: steps.cache.outputs.cache-hit != 'true'
+      # The clients go into a local repository of their own, so the entry holds nothing else.
+      # The cache action above saves it at the end of the job.
+      - name: Read the clients once
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          MAVEN_ARGS: "-Dmaven.repo.local=/home/runner/.m2/client-api"
+        run: bin/client-api-changes-selftest.sh
+  client-configuration-cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - id: cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/vanillabp-client-configuration
+          key: client-configuration-${{ hashFiles('pom.xml', 'client-configuration-inventory.yml', '.github/client-configuration/check.py') }}
+          restore-keys: client-configuration-
+          # not 'lookup-only': an older entry has nearly every JAR the new one needs
+      - uses: actions/setup-python@v7
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          python-version: "3.15"
+      - name: Read the clients once
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          pip install --quiet pyyaml==6.0.3
+          python .github/client-configuration/check.py self-test
+          python .github/client-configuration/check.py check --base-pom pom.xml --head-pom pom.xml

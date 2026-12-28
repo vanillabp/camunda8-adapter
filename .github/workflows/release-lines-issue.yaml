@@ -135,11 +135,18 @@ jobs:
           # everything, so it gets an issue under a subject of its own.
           #
           # When a line is the reason the run is red, the run is not given a green comment
-          # either. It is not green.
+          # either. It is not green. The preview line is never that reason, so a red one does not
+          # hide that the run is red for something else.
+          red_line=false
+          while IFS=$'\t' read -r subject state _; do
+            if [ "$state" = red ] && ! is_preview "$subject"; then
+              red_line=true
+            fi
+          done < "$work/subjects.tsv"
           if [ "$RUN_CONCLUSION" = "success" ]; then
             printf '%s\t%s\t%s\t%s\n' "the run itself" green "" "" \
               >> "$work/subjects.tsv"
-          elif ! cut -f2 "$work/subjects.tsv" | grep -qx red; then
+          elif [ "$red_line" = false ]; then
             printf '%s\t%s\t%s\t%s\n' "the run itself" red "" "" \
               >> "$work/subjects.tsv"
           fi

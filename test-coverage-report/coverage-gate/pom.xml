@@ -116,11 +116,6 @@
             <coverage.threshold.spring-boot>${coverage.threshold.spring-boot}</coverage.threshold.spring-boot>
             <coverage.threshold.quarkus>${coverage.threshold.quarkus}</coverage.threshold.quarkus>
             <coverage.rule>${coverage.rule}</coverage.rule>
-            <!-- where SharedModulesTakeTheOlderBomVersionTest finds the two platform BOMs. The
-                 tail is only set where a build reads a second local repository behind the
-                 first one -->
-            <coverage.maven.repository>${settings.localRepository}</coverage.maven.repository>
-            <coverage.maven.repository.tail>${maven.repo.local.tail}</coverage.maven.repository.tail>
           </systemPropertyVariables>
         </configuration>
       </plugin>

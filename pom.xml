@@ -630,8 +630,8 @@
          and for the delta source directory. The properties above are the current GA line,
          so a build without any profile is that line: nothing to remember, and no
          'activeByDefault' which any other profile on the command line would switch off.
-         Rotating the lines means editing these profiles, the pin properties, the default
-         revision, the Renovate boundary rule and the line table of the README. -->
+         The README, section "Rotating the lines", lists everything a new line, a line which
+         goes GA and a line which ends have to change. -->
     <profile>
       <!-- a bugfix line: it takes fixes and nothing which needs a newer cluster. It did not
            end when 8.10 went GA, see the README, section "How long a line lives" -->

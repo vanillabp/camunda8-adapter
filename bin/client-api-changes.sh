@@ -28,8 +28,8 @@
 # Held against two additions Camunda shipped inside a line, both of which it has to report:
 #   8.8.32 -> 8.8.33 adds the enum ProcessDefinitionState and ProcessDefinition.getState()
 #   8.8.3  -> 8.8.4  adds BatchOperationState.FAILED
-# The 'client-api-changes-selftest' job of .github/workflows/checks.yaml runs both on every
-# pull request, because a check which reports nothing looks exactly like a quiet week.
+# bin/client-api-changes-selftest.sh holds it against both, on every pull request, because a
+# check which reports nothing looks exactly like a quiet week.
 #
 set -euo pipefail
 
