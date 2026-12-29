@@ -143,6 +143,23 @@ public class Camunda8ItemsOfHeldVersionsTest {
   }
 
   @Test
+  @DisplayName("The whole chain of a held version is answered, with and without an item, outermost first")
+  public void theWholeChainOfTheTask() {
+
+    assertEquals(
+        List.of(List.of("SubProcess_Applications", TASK)),
+        AClusterHolding
+            .theseModels(Map.of(1, heldModel(A_SUBPROCESS_NAMING_NO_ITEM)))
+            .catalogOf(MODULE, PROCESS)
+            .tasksOfVersion(MODULE, PROCESS, "1")
+            .stream()
+            .filter(task -> TASK.equals(task.activityId()))
+            .map(BpmnTaskSpec::multiInstanceElements)
+            .toList());
+
+  }
+
+  @Test
   @DisplayName("A modelled listener of a held version names the rounds around it too")
   public void aListenerOfAHeldVersion() {
 

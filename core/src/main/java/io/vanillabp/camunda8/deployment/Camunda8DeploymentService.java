@@ -1460,16 +1460,24 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     // BPMN. deployResources deploys the changed model
     final var userTasks = Camunda8TaskWiring.userTasksOf(model, scopedBpmnProcessId, workflowModuleId, filename);
     final var specs = new ArrayList<BpmnTaskSpec>();
+    // which multi-instance elements each task runs in. The core warns about a method which
+    // names another one. The model is only read here. The chains of the deployed model are
+    // recorded further down, together with the mappings which are written into it
+    final var chains = Camunda8MultiInstance.chainsOf(model, scopedBpmnProcessId);
     tasks
         .stream()
-        .map(task -> new BpmnTaskSpec(
-            task.activityId(), plainTaskDefinition(workflowModuleId, bpmnProcessId, task.taskDefinition())))
+        .map(task -> withItsMultiInstanceElements(
+            new BpmnTaskSpec(
+                task.activityId(), plainTaskDefinition(workflowModuleId, bpmnProcessId, task.taskDefinition())),
+            chains, scopedBpmnProcessId))
         .forEach(specs::add);
     userTasks
         .stream()
-        .map(userTask -> BpmnTaskSpec.userTask(
-            userTask.activityId(),
-            plainTaskDefinition(workflowModuleId, bpmnProcessId, userTask.externalFormReference())))
+        .map(userTask -> withItsMultiInstanceElements(
+            BpmnTaskSpec.userTask(
+                userTask.activityId(),
+                plainTaskDefinition(workflowModuleId, bpmnProcessId, userTask.externalFormReference())),
+            chains, scopedBpmnProcessId))
         .forEach(specs::add);
     // from here on, a listener somebody modelled is a task like any other. prepareBpmn read
     // it while the model was still as the modeller left it. Passing it through the validation
@@ -1482,7 +1490,8 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
         .toList();
     listenersOfThisProcess
         .stream()
-        .map(listener -> BpmnTaskSpec.listener(listener.elementId(), listener.taskDefinition(), null))
+        .map(listener -> withItsMultiInstanceElements(
+            BpmnTaskSpec.listener(listener.elementId(), listener.taskDefinition(), null), chains, scopedBpmnProcessId))
         .forEach(specs::add);
     // and a listener which no method names goes the same way. The core asks for a method, or
     // for the property which says that something else answers its job. It ends the boot if
@@ -1491,7 +1500,8 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
         .getListenersNothingHereServes()
         .stream()
         .filter(listener -> bpmnProcessId.equals(listener.bpmnProcessId()))
-        .map(listener -> BpmnTaskSpec.listener(listener.elementId(), listener.taskDefinition(), null))
+        .map(listener -> withItsMultiInstanceElements(
+            BpmnTaskSpec.listener(listener.elementId(), listener.taskDefinition(), null), chains, scopedBpmnProcessId))
         .forEach(specs::add);
     // the validation of the core below knows nothing about element templates. A sentence
     // about Camunda 8 in its message would be wrong for every other BPMS. So the adapter
@@ -1517,7 +1527,8 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     final var adHocSubProcessesWithAJob = Camunda8TaskWiring.unservedAdHocSubProcessIdsOf(model, scopedBpmnProcessId);
     final var adHocSubProcessesServedElsewhere = adHocSubProcessesWithAJob
         .stream()
-        .map(elementId -> new BpmnTaskSpec(elementId, null))
+        .map(elementId -> withItsMultiInstanceElements(
+            new BpmnTaskSpec(elementId, null), chains, scopedBpmnProcessId))
         .filter(spec -> workflowTaskWiring.isImplementedExternally(adapterId, workflowModuleId, bpmnProcessId, spec))
         .toList();
     specs.addAll(adHocSubProcessesServedElsewhere);
@@ -3449,7 +3460,36 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
                   .workflowTaskHandlerExists(workflowModuleId, bpmnProcessId, spec.taskDefinition()))
           .forEach(specs::add);
     }
+    specs.replaceAll(spec -> withItsMultiInstanceElements(spec, heldChains, scopedBpmnProcessId));
     return specs;
+
+  }
+
+  /**
+   * The spec of a task with every multi-instance element it runs in, outermost first. Only
+   * elements of the model the task is in count. An element of a calling process is not among
+   * them.
+   *
+   * @param spec The task
+   * @param chains The chains of its model, or <code>null</code> where the model cannot be read
+   * @param scopedBpmnProcessId The process id the cluster knows
+   * @return The spec with the chain. Without a readable model it is the same spec, and the core
+   *         then asks nothing about it
+   */
+  private static BpmnTaskSpec withItsMultiInstanceElements(
+      final BpmnTaskSpec spec,
+      final Camunda8MultiInstance.Registry chains,
+      final String scopedBpmnProcessId) {
+
+    return chains == null
+        ? spec
+        : spec
+            .withMultiInstanceElements(
+                chains
+                    .chainOf(scopedBpmnProcessId, spec.activityId())
+                    .stream()
+                    .map(Camunda8MultiInstance.MultiInstanceElement::elementId)
+                    .toList());
 
   }
 
