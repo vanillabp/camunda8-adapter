@@ -115,6 +115,12 @@
          report inherits from that parent. One value means the tests of core always run with the Spring Boot the
          Spring Boot modules use. See decision 112 in the repository's DECISIONS.md. -->
     <spring-boot.version>4.2.1</spring-boot.version>
+    <!-- The Quarkus BOM which quarkus/pom.xml imports for the Quarkus modules, and which
+         test-coverage-report/quarkus/pom.xml imports for its report. It stands here, and not
+         in quarkus/pom.xml, because the report does not inherit from that parent. The Quarkus
+         plugins and the extension processor take the same version. See decision 112 in the
+         repository's DECISIONS.md. -->
+    <quarkus.version>4.0.2.1</quarkus.version>
     <adapter-platform.version>2.0.2-SNAPSHOT</adapter-platform.version>
     <!-- The version of every artifact, resolved into the published POMs by the
          flatten plugin. It names the line, because every line publishes a snapshot of its
@@ -170,8 +176,7 @@
            the Camunda client brings generated code. Both platform BOMs manage protobuf-java,
            each at a number which moves with its platform: read it as 'protobuf-java.version'
            in the spring-boot-dependencies POM of 'spring-boot.version' above, and in the
-           quarkus-bom of 'quarkus.version' in
-           quarkus/pom.xml. Either number may be older than the client needs. So this entry
+           quarkus-bom of 'quarkus.version' above. Either number may be older than the client needs. So this entry
            beats both BOMs on purpose: an entry of the root POM wins over every BOM which a
            module imports below it. It is the one third-party version which this root POM
            keeps although a BOM manages it.
