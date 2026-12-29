@@ -3688,15 +3688,16 @@ the process would be told who called its caller. With equal numbers the platform
 right id for an inherited one. A process which is only a part of its caller reports no start, and
 such a call stays as it was modelled.
 
-For a process named by an expression nobody knows it in advance. If the
-process shares the aggregate, it still gets the id. A process which this application does not serve
-gets the id as before, and one more variable. If another VanillaBP application serves it, that one can
-read who called. It cannot tell such an id apart if it runs on an older version.
+Where an expression names the process, nobody knows before the call whether it shares the aggregate.
+So such a call gets both mappings. If the process does share it, it still gets the id. A process
+which this application does not serve gets the id as before, and one more variable. If another
+VanillaBP application serves it, that one can read who called. An older version of the adapter there
+does not read it, and cannot tell such an id apart.
 
 An application which maps a value of its own into the variable names the called workflow with it, for
 example because it prepared the aggregate. That mapping is left alone, and `vanillabpCaller` is set to
-`null`, so no caller further up travels past it. But then the value may come
-back, and the start warns about it: set `propagateAllChildVariables="false"`, or add an output
+`null`, so no caller further up travels past it. But then the value may come back, and the start
+warns about it: set `propagateAllChildVariables="false"`, or add an output
 mapping. The same warning is written where the model says `propagateAllParentVariables="false"` for a
 process this application is not known to serve. Two mappings cost a new version of the calling
 process. A workflow which was started on an older version keeps the old behaviour until it ends.
