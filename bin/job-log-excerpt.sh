@@ -70,11 +70,12 @@ failed_step() {
 }
 
 # Maven names its own failures. These lines repeat after every failure and say nothing about
-# this one.
+# this one. The last command reads to the end, unlike 'head'. A 'head' closes the pipe early, the
+# writer in front of it then ends with an error, and 'pipefail' ends the whole script.
 maven_summary() {
   grep -aE '^\[ERROR\]' \
     | grep -avE '^\[ERROR\][[:space:]]*$|-> \[Help|\[Help [0-9]+\] http|To see the full stack trace|Re-run Maven using|For more information about the errors|After correcting the problems|mvn <args> -rf|See dump files|See /home/runner/' \
-    | head -"$max_lines" || true
+    | sed -n "1,${max_lines}p" || true
 }
 
 # What a step printed after GitHub's echo of it. The echo of a 'run' step ends with the first
@@ -101,7 +102,7 @@ excerpt() {
 }
 
 self_test() {
-  local got failures=0
+  local got status failures=0
   # global, because the EXIT trap runs after this function has returned
   playground=$(mktemp -d)
   trap 'rm -rf "$playground"' EXIT
@@ -176,15 +177,33 @@ LOG
     '[ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0' \
     '[ERROR] There are test failures.' > "$playground/marked.expected"
 
+  # A Maven step with so many errors that they do not fit into a pipe. Whoever stops reading
+  # after thirty lines ends the writer in front, and then this script prints nothing at all.
+  {
+    echo '2026-10-13T04:01:00.0000000Z ##[group]Run mvn -B clean install'
+    echo '2026-10-13T04:01:00.0000000Z ##[endgroup]'
+    seq 1 60000 | sed 's|.*|2026-10-13T04:01:01.0000000Z [ERROR] error & which says at some length what went wrong and in which class it did, so the log gets long|'
+    echo '2026-10-13T04:01:02.0000000Z ##[error]Process completed with exit code 1.'
+  } > "$playground/huge.log"
+  for i in $(seq 1 30); do
+    echo "[ERROR] error $i which says at some length what went wrong and in which class it did, so the log gets long"
+  done > "$playground/huge.expected"
+
   # A log in which nothing failed has nothing to quote.
   printf '%s\n' \
     '2026-10-13T04:01:00.0000000Z ##[group]Run true' \
     '2026-10-13T04:01:00.0000000Z ##[endgroup]' > "$playground/quiet.log"
   : > "$playground/quiet.expected"
 
-  for case in maven marked shell long quiet; do
-    got=$(excerpt < "$playground/$case.log")
-    if [ "$got" = "$(cat "$playground/$case.expected")" ]; then
+  for case in maven marked shell long huge quiet; do
+    # the script itself runs, as a workflow runs it. Inside '$(...)' bash switches 'set -e' off,
+    # so a call of the function would hide an error which ends the script
+    status=0
+    got=$(bash "$0" "$playground/$case.log") || status=$?
+    if [ "$status" -ne 0 ]; then
+      echo "job-log-excerpt: the $case log ended the script with exit code $status" >&2
+      failures=$((failures + 1))
+    elif [ "$got" = "$(cat "$playground/$case.expected")" ]; then
       echo "job-log-excerpt: the $case log gives the excerpt it should"
     else
       echo "job-log-excerpt: the $case log gives a wrong excerpt. Expected:" >&2
