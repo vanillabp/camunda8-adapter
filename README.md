@@ -1891,7 +1891,9 @@ definition of its element. The other two serve no task, so nothing could key the
 defaults to the same five minutes as `job-timeout`. There is no reason for two rules. One
 user-task listener job type may belong to several BPMN processes of a module. If those resolve
 to different locks, the deployment fails with a guiding message, the same way conflicting job
-timeouts of one task definition do.
+timeouts of one task definition do. That can happen on an update to 2.1: two processes use the same
+form, and only one of them has a `job-timeout` for that user task. 2.0 did not read the key there. The
+message names both tasks and the keys to write.
 
 **Environment variables keep their power and lose their silence.** The client applies
 `CAMUNDA_*` variables (with legacy `ZEEBE_*` fallbacks) on top of everything the builder set.

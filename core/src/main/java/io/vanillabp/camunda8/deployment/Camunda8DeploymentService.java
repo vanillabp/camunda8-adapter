@@ -4287,6 +4287,22 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
 
   }
 
+  /**
+   * The narrowest key which sets the lock of one element. The value in force may come from a
+   * wider level, but a value under this key always wins, so it is the one to write.
+   */
+  private String mostSpecificJobTimeoutKeyOf(
+      final String workflowModuleId,
+      final ServedElement element) {
+
+    final var bpmnProcessId = plainProcessId(workflowModuleId, element.scopedBpmnProcessId());
+    final var section = element.taskDefinition() == null
+        ? Camunda8WorkerKeys.sectionOfAWorkflow(workflowModuleId, bpmnProcessId, adapterId)
+        : Camunda8WorkerKeys.sectionOfATask(workflowModuleId, bpmnProcessId, element.taskDefinition(), adapterId);
+    return "'%s.job-timeout'".formatted(section);
+
+  }
+
   private String named(
       final String workflowModuleId,
       final ServedElement element) {
@@ -4324,14 +4340,15 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
       final String jobType) {
 
     Duration resolved = null;
-    String resolvedFor = null;
+    ServedElement resolvedFor = null;
     for (final var element : served) {
-      final var plainBpmnProcessId = plainProcessId(workflowModuleId, element.scopedBpmnProcessId());
       final var timeout = jobTimeoutResolver
-          .jobTimeoutFor(workflowModuleId, plainBpmnProcessId, element.taskDefinition());
+          .jobTimeoutFor(
+              workflowModuleId, plainProcessId(workflowModuleId, element.scopedBpmnProcessId()), element
+                  .taskDefinition());
       if (resolved == null) {
         resolved = timeout;
-        resolvedFor = plainBpmnProcessId;
+        resolvedFor = element;
       } else if (!resolved.equals(timeout)) {
         throw new IllegalStateException(
             """
@@ -4344,12 +4361,13 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
                     kind,
                     jobType,
                     workflowModuleId,
-                    resolvedFor,
-                    plainBpmnProcessId,
+                    named(workflowModuleId, resolvedFor),
+                    named(workflowModuleId, element),
                     resolved,
+                    mostSpecificJobTimeoutKeyOf(workflowModuleId, resolvedFor),
                     timeout,
-                    workflowModuleId,
-                    adapterId));
+                    mostSpecificJobTimeoutKeyOf(workflowModuleId, element),
+                    Camunda8WorkerKeys.sectionOfAWorkflowModule(workflowModuleId, adapterId)));
       }
     }
     return resolved == null

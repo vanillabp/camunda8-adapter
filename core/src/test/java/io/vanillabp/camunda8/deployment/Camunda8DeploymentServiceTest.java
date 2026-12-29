@@ -361,6 +361,43 @@ public class Camunda8DeploymentServiceTest {
 
   }
 
+  @Test
+  @DisplayName("a job-timeout for the user task of one process only names both tasks and the keys to write")
+  public void aLockForTheUserTaskOfOneProcess() {
+
+    // two processes use the same form, so one worker serves both of their listeners
+    final var deploymentService = DeploymentServiceUnderTest.of(
+        "c8", new Camunda8ClientFactory("c8", new Camunda8AdapterConfiguration()), TestCollaborators
+            .of(new NoOpInvoker()),
+        (
+            workflowModuleId,
+            bpmnProcessId,
+            taskDefinition) -> "Loan".equals(bpmnProcessId) && "approve".equals(taskDefinition)
+                ? Duration.ofMinutes(20)
+                : Camunda8JobTimeoutResolver.DEFAULT_JOB_TIMEOUT,
+        Duration.ofDays(14));
+
+    final var message = assertThrows(
+        IllegalStateException.class,
+        () -> deploymentService.listenerLockOf(
+            "m", List.of(
+                new Camunda8DeploymentService.ServedElement("Loan", "ApproveLoan", "approve"),
+                new Camunda8DeploymentService.ServedElement("Refund", "ApproveRefund", "approve")),
+            "user-task listener", "io.vanillabp.userTask:approve"))
+        .getMessage();
+
+    assertTrue(message.contains("task 'approve' of BPMN process 'Loan' and task 'approve' of BPMN process 'Refund'"),
+        message);
+    assertTrue(
+        message.contains("PT20M: 'vanillabp.workflow-modules.m.workflows.Loan.tasks.approve.adapters.c8.job-timeout'"),
+        message);
+    assertTrue(
+        message.contains("PT5M: 'vanillabp.workflow-modules.m.workflows.Refund.tasks.approve.adapters.c8.job-timeout'"),
+        message);
+    assertTrue(message.contains("vanillabp.workflow-modules.m.adapters.c8.job-timeout"), message);
+
+  }
+
 
   @Test
   @DisplayName("one task definition with conflicting job timeouts fails naming both")

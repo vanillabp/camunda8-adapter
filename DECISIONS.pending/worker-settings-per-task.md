@@ -30,6 +30,11 @@ end of a workflow and for the cancelation of a process serve no task.
 **One worker, one value.** A job type shared by several elements needs the same value for all of
 them. Otherwise the start ends and names both places, as for conflicting job timeouts.
 
+**What that means for `job-timeout` at a listener.** All processes of a module which use the same form share
+one listener worker. If only one of them has a `job-timeout` for that user task, 2.0 ignored the key and
+started. Now two values meet, and the start ends, as it does for a service task. The message names both
+tasks, both values and the keys to write. The same holds for a listener somebody modelled.
+
 **`job-lease`.** Decision 36 still holds: a worker leases only where no task of its job type completes
 later. `use` at the adapter, a module or a workflow leaves such a task out. `use` written for the
 asynchronous task itself could never do anything, so it ends the start. The adapter level still has
