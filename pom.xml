@@ -55,6 +55,7 @@
     <module>test-support</module>
     <module>spring-boot-parent</module>
     <module>spring-boot</module>
+    <module>spring-boot-process-test</module>
     <module>election-integration-test</module>
     <module>shutdown-integration-test</module>
     <module>smoke-test</module>
@@ -146,6 +147,12 @@
     <camunda8.version.line-8.9>8.9.31</camunda8.version.line-8.9>
     <camunda8.version.line-8.10>8.10.13</camunda8.version.line-8.10>
     <camunda8.version.line-8.11>8.11.0-alpha2</camunda8.version.line-8.11>
+    <!-- the Spring integration of Camunda Process Test which the module
+         spring-boot-process-test is compiled and tested against, in the version of the line's
+         client. From 8.9 on the artifact 'camunda-process-test-spring' is the one for Spring
+         Boot 4. On 8.8 that artifact is built for Spring Boot 3, and Camunda publishes the one
+         for Spring Boot 4 under its own name, so the profile line-8.8 names that one -->
+    <camunda8.process-test.artifact>camunda-process-test-spring</camunda8.process-test.artifact>
     <protobuf.version>4.36.2</protobuf.version>
     <!-- the JUnit tags Failsafe leaves out. A test marked 'measurement' writes numbers and
          holds no promise of its own, so only the nightly matrix runs it, with the profile
@@ -645,6 +652,7 @@
              tested against,
              which is the one thing a bugfix line may not do -->
         <camunda8.cluster.secondary-storage>elasticsearch</camunda8.cluster.secondary-storage>
+        <camunda8.process-test.artifact>camunda-process-test-spring-boot-4</camunda8.process-test.artifact>
       </properties>
     </profile>
     <profile>
