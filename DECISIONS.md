@@ -106,7 +106,9 @@ cluster. So `prepareBpmn` and `wireBpmn` add:
 - an `end` execution listener on the process element for the end of a workflow, and on a start
   event for a workflow which the cluster starts itself;
 - the input mappings without which the multi-instance index, total and element cannot be read at
-  all.
+  all;
+- two input mappings at a call activity, which keep the id of the caller and the id of the called
+  workflow apart.
 
 The correlation key has a limit it always had. The aggregate id which that expression points at
 belongs to a process this application serves. A process which no workflow service claims has no
@@ -120,7 +122,8 @@ something into a process the application does not serve.
 Two rules keep that predictable. Every addition is idempotent, so wiring the same model again does
 not stack listeners. And nothing the application modelled itself is overwritten. The price is
 stated openly: a model which the adapter rewrites is a new process version in the cluster, so an
-application with multi-instance models deploys one on the upgrade.
+application with multi-instance models or with calls to a workflow of its own deploys one on the
+upgrade.
 
 ### 6. A restart waits for the cluster to let go of the workers
 
@@ -3475,7 +3478,9 @@ and nothing the caller is told later. Measured on 2026-10-09 against `camunda/ca
 a variable set on the caller after the call does not reach the called instance. So a gateway in a
 called process decided on the values from the moment of the call. The push now also writes into
 every running instance whose parent it wrote and which carries the aggregate's ID, level by level.
-A called process without the ID has an aggregate of its own, and the walk stops there.
+A called process without the ID has an aggregate of its own, and the walk stops there. It also stops
+at a process this application serves on another aggregate, because that one may have the same number
+as its ID.
 
 This half needs the search. The instance at the top is still written first, by the key of the start
 row where there is one, so the read model never holds that write up (decision 64). A called
