@@ -69,9 +69,7 @@ calls next. It arrives there together with the id which came back the same way.
 **What it costs.** One new version of each calling process, and one more variable. A workflow on an
 older version keeps the old behaviour until it ends.
 
-#### What this adds to older entries
+#### Older entries
 
-- Decision 5: the adapter writes two more input mappings, at call activities.
-- Decision 77: "A called process without the ID has an aggregate of its own, and the walk stops there"
-  gets the second half "It also stops at a process this application serves on another aggregate."
-
+Decisions 5 and 77 already say what this adds to them: the two input mappings at a call activity, and
+that the push stops at a process this application serves on another aggregate.

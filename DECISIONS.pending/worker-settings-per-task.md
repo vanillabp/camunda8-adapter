@@ -54,13 +54,8 @@ it keeps `vanillabp-<adapter id>-<job type>`, which says more than the client's 
 separates workflow modules (decisions 26 and 29). Switching a worker off per instance (`enabled`)
 would collide with the check for tasks nobody serves.
 
-#### What this changes in older entries
+#### Older entries
 
-- Decision 7: "Everything except the stream timeout is configured on the CLIENT, not per worker" now
-  holds for the adapter level only.
-- Decision 105: `poll-interval`, `stream-enabled` and `stream-timeout` below a workflow module are read
-  again, so they no longer end the start. `poll-request-timeout` still does, and its line names
-  `request-timeout` at the same level.
-- Decision 113: the times of a worker are read at all four levels, and `stream-inactivity-timeout` is
-  a new one with one millisecond as its lowest value.
-
+Decisions 7, 105 and 113 already say what this changes in them: what is set on the client and what on
+the worker, which keys of version 1 still end the start, and at which levels the times of a worker are
+read.
