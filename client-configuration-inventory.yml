@@ -274,20 +274,24 @@ settings:
         key: vanillabp.adapters.<id>.retry-backoff
       - names: [camunda.client.worker.defaults.with-lease]
         key: vanillabp.adapters.<id>.job-lease
+      - names: [camunda.client.worker.defaults.stream-inactivity-timeout]
+        key: vanillabp.adapters.<id>.stream-inactivity-timeout
+      - names: [camunda.client.worker.defaults.name]
+        key: vanillabp.adapters.<id>.name
+      - names: [camunda.client.worker.override]
+        key: the same worker keys below a workflow module, a workflow or a task
     set-by-adapter:
       - names:
           - camunda.client.enabled
           - camunda.client.worker.defaults.auto-complete
           - camunda.client.worker.defaults.enabled
           - camunda.client.worker.defaults.force-fetch-all-variables
-          - camunda.client.worker.defaults.name
           - camunda.client.worker.defaults.tenant-filter
           - camunda.client.worker.defaults.tenant-ids
           - camunda.client.worker.defaults.type
-          - camunda.client.worker.override
         reason: >-
           The adapter builds the client per adapter id and opens one worker per task. It decides the
-          type, the name, the tenant and the completion of each worker from the workflow module.
+          type, the tenant and the completion of each worker from the workflow module.
       - names:
           - camunda.client.deployment.enabled
           - camunda.client.deployment.own-jar-only
@@ -313,7 +317,6 @@ settings:
           - camunda.client.message-time-to-live
           - camunda.client.request-timeout-offset
           - camunda.client.use-client-side-load-balancing
-          - camunda.client.worker.defaults.stream-inactivity-timeout
         reason: >-
           Stays at the default of the client. A message gets its time to live from the adapter per
           call, and the others have never been needed.

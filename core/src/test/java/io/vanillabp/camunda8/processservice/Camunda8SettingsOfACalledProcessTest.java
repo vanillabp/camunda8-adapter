@@ -215,6 +215,30 @@ public class Camunda8SettingsOfACalledProcessTest {
 
   }
 
+  @Test
+  @DisplayName("A called workflow with an aggregate of its own gets nothing, although it carries the same id")
+  public void aPushLeavesACalledWorkflowOfItsOwnAlone() {
+
+    writesAreRecorded();
+    calledInstancesAre(List.of(List.of(CHILD_INSTANCE, GRANDCHILD_INSTANCE), List.of()));
+    clientFactory.provideCalledWorkflows((
+        workflowModuleId,
+        callingBpmnProcessId,
+        calledBpmnProcessId) -> MODULE.equals(workflowModuleId) && CALLER.equals(callingBpmnProcessId) && "Process_%d"
+            .formatted(CHILD_INSTANCE)
+            .equals(calledBpmnProcessId));
+
+    processService
+        .phaseOperations()
+        .get(PhaseOperation.AGGREGATE_CHANGED)
+        .phaseTwo(
+            new PhaseTwoRequest<>(
+                MODULE, CALLER, persistence(), "56", Map.of(), null, String.valueOf(CALLER_INSTANCE)));
+
+    assertEquals(List.of(CALLER_INSTANCE, GRANDCHILD_INSTANCE), writtenTo);
+
+  }
+
   private void correlate() {
 
     processService
@@ -372,6 +396,7 @@ public class Camunda8SettingsOfACalledProcessTest {
           .map(key -> {
             final var instance = mock(ProcessInstance.class);
             Mockito.lenient().when(instance.getProcessInstanceKey()).thenReturn(key);
+            Mockito.lenient().when(instance.getProcessDefinitionId()).thenReturn("Process_%d".formatted(key));
             return instance;
           })
           .toList();

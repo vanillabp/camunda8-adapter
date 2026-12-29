@@ -7,13 +7,13 @@ import io.vanillabp.camunda8.observability.Camunda8Metrics;
 /**
  * How a job worker of one Camunda 8 adapter id is set up, wherever it is opened.
  * <p>
- * Almost everything a worker of this adapter uses is set on the CLIENT while the client is
- * built: <code>max-jobs-active</code>, <code>poll-interval</code>,
- * <code>request-timeout</code>, <code>stream-enabled</code>. So a worker inherits it. An
- * environment variable can still overrule it, and that is reported. Two things cannot be
- * set there, and this class adds them. One is the stream timeout, which the client has no
- * equivalent for. The other is the job counters, which only exist per worker because they
- * carry the job type.
+ * What the ADAPTER level says is set on the CLIENT while the client is built:
+ * <code>max-jobs-active</code>, <code>poll-interval</code>, <code>request-timeout</code>,
+ * <code>stream-enabled</code>. So a worker inherits it. An environment variable can still
+ * overrule it, and that is reported. This class adds what only a worker can carry: a value set
+ * for a workflow module, a workflow or a task, the two timeouts of a job stream, the name, and
+ * the job counters, which carry the job type. A value set on the worker wins over an
+ * environment variable of the client.
  * <p>
  * It is public because an EXTENSION opens workers on the same cluster. A worker which the
  * extension built by hand is missing from what an operator reads. An operator looks at the
@@ -54,14 +54,69 @@ public final class Camunda8Workers {
       final Camunda8AdapterConfiguration configuration,
       final Camunda8Metrics metrics) {
 
+    return applyWorkerOptions(
+        builder, adapterId, jobType, Camunda8WorkerSettings.ofTheAdapter(adapterId, configuration), metrics);
+
+  }
+
+  /**
+   * Applies the same options, with what the configuration says for the workflow module, the
+   * workflow and the task this worker serves. An extension gets the settings from
+   * {@code Camunda8ClientFactory#getWorkerSettingsResolver()}.
+   * <p>
+   * The name is set last. A caller which gave the worker a name keeps it only where nothing is
+   * configured and this instance has no <code>WORKER_ID</code>.
+   *
+   * @param builder The worker builder, with its job type and its handler already named
+   * @param adapterId The adapter id whose worker this is
+   * @param jobType The job type the worker subscribes to
+   * @param settings What the levels of the configuration say about this worker
+   * @param metrics Where the counters go, or {@link Camunda8Metrics#NONE}
+   * @return The same builder
+   */
+  public static JobWorkerBuilderStep1.JobWorkerBuilderStep3 applyWorkerOptions(
+      final JobWorkerBuilderStep1.JobWorkerBuilderStep3 builder,
+      final String adapterId,
+      final String jobType,
+      final Camunda8WorkerSettings settings,
+      final Camunda8Metrics metrics) {
+
     // the client's own counters. The client activates and hands over jobs long before the
     // core sees a delivery. So this is where the queue in front of the execution slots
     // becomes visible
-    final var withMetrics = builder.metrics(metrics.workerMetrics(adapterId, jobType));
-    final var streamTimeout = configuration.getStreamTimeout();
-    return streamTimeout == null
-        ? withMetrics
-        : withMetrics.streamTimeout(streamTimeout);
+    var result = builder.metrics(metrics.workerMetrics(adapterId, jobType));
+    // the adapter level is the default of the client already. Setting it here again would take
+    // its power from an environment variable
+    final var maxJobsActive = settings.maxJobsActive().filter(Camunda8WorkerSettings.Value::belowTheAdapter);
+    if (maxJobsActive.isPresent()) {
+      result = result.maxJobsActive(maxJobsActive.get().value());
+    }
+    final var pollInterval = settings.pollInterval().filter(Camunda8WorkerSettings.Value::belowTheAdapter);
+    if (pollInterval.isPresent()) {
+      result = result.pollInterval(pollInterval.get().value());
+    }
+    final var requestTimeout = settings.requestTimeout().filter(Camunda8WorkerSettings.Value::belowTheAdapter);
+    if (requestTimeout.isPresent()) {
+      result = result.requestTimeout(requestTimeout.get().value());
+    }
+    final var streamEnabled = settings.streamEnabled().filter(Camunda8WorkerSettings.Value::belowTheAdapter);
+    if (streamEnabled.isPresent()) {
+      result = result.streamEnabled(streamEnabled.get().value());
+    }
+    // the client has no default for these two, so the adapter level is set here as well
+    if (settings.streamTimeout().isPresent()) {
+      result = result.streamTimeout(settings.streamTimeout().get().value());
+    }
+    if (settings.streamInactivityTimeout().isPresent()) {
+      result = Camunda8StreamInactivity.apply(result, settings.streamInactivityTimeout().get().value());
+    }
+    final var name = settings
+        .name()
+        .map(Camunda8WorkerSettings.Value::value)
+        .or(Camunda8WorkerId::ofThisInstance);
+    return name.isPresent()
+        ? result.name(name.get())
+        : result;
 
   }
 
@@ -97,6 +152,25 @@ public final class Camunda8Workers {
   }
 
   /**
+   * Opens this worker with a lease where its own settings ask for one. It is the same as
+   * {@link #leaseTheActivations(JobWorkerBuilderStep1.JobWorkerBuilderStep3, Camunda8AdapterConfiguration)}
+   * with the levels below the adapter included.
+   *
+   * @param builder The worker builder
+   * @param settings What the levels of the configuration say about this worker
+   * @return The same builder
+   */
+  public static JobWorkerBuilderStep1.JobWorkerBuilderStep3 leaseTheActivations(
+      final JobWorkerBuilderStep1.JobWorkerBuilderStep3 builder,
+      final Camunda8WorkerSettings settings) {
+
+    return settings.leasesItsJobs()
+        ? Camunda8JobLease.leaseTheActivations(builder)
+        : builder;
+
+  }
+
+  /**
    * Opens the worker this builder describes and counts it among the workers of its adapter
    * id.
    * <p>
@@ -120,8 +194,35 @@ public final class Camunda8Workers {
       final JobWorkerBuilderStep1.JobWorkerBuilderStep3 builder,
       final Camunda8ClientFactory clientFactory) {
 
+    return open(builder, clientFactory, null);
+
+  }
+
+  /**
+   * Opens the worker and counts it, together with how long its activation request waits at the
+   * cluster. A shutdown has to wait for the longest of these requests.
+   *
+   * @param builder The worker builder, ready to open
+   * @param clientFactory The factory of the adapter id whose client this worker polls with
+   * @param settings What the levels of the configuration say about this worker, or
+   *          <code>null</code> where it uses the request timeout of the client
+   * @return The open worker, which the caller closes when it is done with it
+   */
+  public static JobWorker open(
+      final JobWorkerBuilderStep1.JobWorkerBuilderStep3 builder,
+      final Camunda8ClientFactory clientFactory,
+      final Camunda8WorkerSettings settings) {
+
     final var worker = builder.open();
-    clientFactory.aWorkerWasOpened(worker);
+    clientFactory.aWorkerWasOpened(
+        worker,
+        settings == null
+            ? null
+            : settings
+                .requestTimeout()
+                .filter(Camunda8WorkerSettings.Value::belowTheAdapter)
+                .map(Camunda8WorkerSettings.Value::value)
+                .orElse(null));
     return worker;
 
   }

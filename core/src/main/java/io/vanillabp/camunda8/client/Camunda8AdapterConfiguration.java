@@ -4,8 +4,10 @@ import java.time.Duration;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import io.vanillabp.camunda8.Camunda8ReleaseLine;
 import io.vanillabp.camunda8.wiring.Camunda8FetchVariables;
@@ -1710,6 +1712,101 @@ public class Camunda8AdapterConfiguration {
   }
 
   /**
+   * How long a job stream may bring no job before the client opens it again. Without a value,
+   * the client's default applies. The clients of the lines before 8.10 have no such setting.
+   */
+  private Duration streamInactivityTimeout;
+
+  /**
+   * How long a job stream may bring no job before the client opens it again.
+   *
+   * @return The timeout, or <code>null</code> where no key set one
+   */
+  public Duration getStreamInactivityTimeout() {
+
+    return streamInactivityTimeout;
+
+  }
+
+  /**
+   * How long a job stream may bring no job before the client opens it again.
+   *
+   * @param streamInactivityTimeout The timeout, or <code>null</code> where no key set one
+   */
+  public void setStreamInactivityTimeout(
+      final Duration streamInactivityTimeout) {
+
+    this.streamInactivityTimeout = streamInactivityTimeout;
+
+  }
+
+  /**
+   * The name of every worker of this adapter instance, which Operate shows next to a job.
+   * Without a value, a worker is named after the <code>WORKER_ID</code> of this instance, and
+   * without that after the adapter id and its job type.
+   */
+  private String name;
+
+  /**
+   * The name of every worker of this adapter instance, which Operate shows next to a job.
+   *
+   * @return The name, or <code>null</code> where no key set one
+   */
+  public String getName() {
+
+    return name;
+
+  }
+
+  /**
+   * The name of every worker of this adapter instance, which Operate shows next to a job.
+   *
+   * @param name The name, or <code>null</code> where no key set one
+   */
+  public void setName(
+      final String name) {
+
+    this.name = name;
+
+  }
+
+  /**
+   * What the levels below the adapter say about its workers, one entry per section which
+   * exists. The checks at startup which look at more than one worker need all of them.
+   */
+  private List<Camunda8WorkerKeys> workerKeysBelowTheAdapter = List.of();
+
+  /**
+   * Hands over what the workflow modules, workflows and tasks say about the workers of this
+   * adapter instance. The platform module calls it before the configuration is validated. It is
+   * no setter, because no platform must bind it from a key.
+   *
+   * @param workerKeysBelowTheAdapter One entry per section below the adapter level
+   */
+  public void provideWorkerKeysBelowTheAdapter(
+      final List<Camunda8WorkerKeys> workerKeysBelowTheAdapter) {
+
+    this.workerKeysBelowTheAdapter = List.copyOf(workerKeysBelowTheAdapter);
+
+  }
+
+  /**
+   * What the adapter level says about the workers.
+   *
+   * @param adapterId The adapter id
+   * @return The keys of the adapter level
+   */
+  public Camunda8WorkerKeys workerKeys(
+      final String adapterId) {
+
+    return new Camunda8WorkerKeys(
+        Camunda8WorkerKeys.Level.ADAPTER, "%s.%s"
+            .formatted(CONFIGURATION_PREFIX,
+                adapterId), maxJobsActive, pollInterval, requestTimeout, streamEnabled, streamTimeout, streamInactivityTimeout, jobLease, name);
+
+  }
+
+  /**
    * Validates that all properties required for the configured {@link #mode} are
    * present. The PRIMARY validation happens at startup
    * ({@link Camunda8StartupValidation}). This method stays as the BACKSTOP at runtime,
@@ -2427,7 +2524,8 @@ public class Camunda8AdapterConfiguration {
     final var whereTheGraceComesFrom = (shutdownGrace == null
         ? "runs on the default '%s: %s'"
         : "has '%s: %s'").formatted(propertyKey(adapterId, "shutdown-grace"), grace);
-    if (!grace.isZero() && (grace.compareTo(resolvedRequestTimeout()) < 0)) {
+    final var longestRequest = longestRequestTimeout(adapterId);
+    if (!grace.isZero() && (grace.compareTo(longestRequest.value()) < 0)) {
       warnLogger.accept(
           """
               Camunda 8 adapter '%s' %s, which is shorter than '%s: %s'. An activation request \
@@ -2440,8 +2538,8 @@ public class Camunda8AdapterConfiguration {
               .formatted(
                   adapterId,
                   whereTheGraceComesFrom,
-                  propertyKey(adapterId, "request-timeout"),
-                  resolvedRequestTimeout(),
+                  longestRequest.key(),
+                  longestRequest.value(),
                   propertyKey(adapterId, "job-timeout")));
     }
     if (grace.compareTo(PLATFORM_SHUTDOWN_BUDGET) < 0) {
@@ -2543,7 +2641,7 @@ public class Camunda8AdapterConfiguration {
   /**
    * An enum value the way it is written in a configuration file.
    */
-  private static String valueOf(
+  static String valueOf(
       final JobLease value) {
 
     return value
@@ -2648,6 +2746,137 @@ public class Camunda8AdapterConfiguration {
       final String adapterId) {
 
     resolvedMaxJobsActive(adapterId);
+
+  }
+
+  /**
+   * Validates what the levels below the adapter say about the workers, and the settings which do
+   * nothing on this release line. It runs AT STARTUP, over every section which is written, also
+   * one no worker uses.
+   * <p>
+   * A <code>max-jobs-active</code> below the number of execution slots is fine here. One slow
+   * task which may take one job at a time is what the key is for. The check of the adapter level
+   * in {@link #resolvedMaxJobsActive(String)} is about ALL workers.
+   *
+   * @param adapterId The adapter id
+   * @param warnLogger Sink for a value which works badly
+   * @param infoLogger Sink for a key which does nothing on this release line
+   * @throws IllegalStateException If a worker could never hold a job
+   */
+  public void validateWorkerKeysBelowTheAdapter(
+      final String adapterId,
+      final Consumer<String> warnLogger,
+      final Consumer<String> infoLogger) {
+
+    final var withoutAnyJob = workerKeysBelowTheAdapter
+        .stream()
+        .filter(keys -> (keys.maxJobsActive() != null) && (keys.maxJobsActive() < 1))
+        .map(keys -> "  - '%s: %d'".formatted(keys.keyOf(Camunda8WorkerKeys.MAX_JOBS_ACTIVE), keys.maxJobsActive()))
+        .collect(Collectors.joining("\n"));
+    if (!withoutAnyJob.isEmpty()) {
+      throw new IllegalStateException(
+          """
+              A worker which may hold no job serves nothing. Write 1 or more, or remove the key to use \
+              the value of the next wider level:
+              %s"""
+              .formatted(withoutAnyJob));
+    }
+    workerKeysBelowTheAdapter
+        .stream()
+        .filter(keys -> (keys.requestTimeout() != null) && (keys
+            .requestTimeout()
+            .compareTo(SHORTEST_USABLE_REQUEST_TIMEOUT) < 0))
+        .forEach(keys -> warnLogger.accept(
+            """
+                '%s: %s' is the time an activation request of these workers waits at the cluster. \
+                Below a second the workers stop waiting there and ask again after every \
+                'poll-interval' instead. Raise it to at least %s, or remove the key to use the value \
+                of the next wider level."""
+                .formatted(
+                    keys.keyOf(Camunda8WorkerKeys.REQUEST_TIMEOUT),
+                    keys.requestTimeout(),
+                    SHORTEST_USABLE_REQUEST_TIMEOUT)));
+    if (!Camunda8StreamInactivity.supportedByThisLine()) {
+      saysThatNothingReads(
+          adapterId, Camunda8WorkerKeys.STREAM_INACTIVITY_TIMEOUT, Stream
+              .concat(Stream.of(workerKeys(adapterId)), workerKeysBelowTheAdapter.stream())
+              .filter(keys -> keys.streamInactivityTimeout() != null),
+          infoLogger);
+    }
+    if (!Camunda8JobLease.supportedByThisLine()) {
+      // the adapter level has its own line, see validateJobLease
+      saysThatNothingReads(
+          adapterId, Camunda8WorkerKeys.JOB_LEASE, workerKeysBelowTheAdapter
+              .stream()
+              .filter(keys -> keys.jobLease() != null),
+          infoLogger);
+    }
+
+  }
+
+  private static void saysThatNothingReads(
+      final String adapterId,
+      final String lastStep,
+      final Stream<Camunda8WorkerKeys> sections,
+      final Consumer<String> infoLogger) {
+
+    final var keys = sections
+        .map(section -> "'%s'".formatted(section.keyOf(lastStep)))
+        .collect(Collectors.joining(", "));
+    if (keys.isEmpty()) {
+      return;
+    }
+    infoLogger.accept(
+        """
+            Camunda 8 adapter '%s': %s has no effect on this release line, because its client cannot do \
+            it. The key is read on the 8.10 line and later, and it is accepted here so one \
+            configuration can serve an application on every line."""
+            .formatted(adapterId, keys));
+
+  }
+
+  /**
+   * The longest time any request of this adapter instance may wait, over all levels. A shutdown
+   * waits for the activation requests of ALL workers, so the longest one decides.
+   *
+   * @param adapterId The adapter id
+   * @return The timeout and the key it comes from, which is the key of the adapter level where
+   *         the client's default applies
+   */
+  Camunda8WorkerSettings.Value<Duration> longestRequestTimeout(
+      final String adapterId) {
+
+    var longest = new Camunda8WorkerSettings.Value<>(
+        resolvedRequestTimeout(), Camunda8WorkerKeys.Level.ADAPTER, propertyKey(
+            adapterId, Camunda8WorkerKeys.REQUEST_TIMEOUT));
+    for (final var keys : workerKeysBelowTheAdapter) {
+      if ((keys.requestTimeout() != null) && (keys.requestTimeout().compareTo(longest.value()) > 0)) {
+        longest = new Camunda8WorkerSettings.Value<>(
+            keys.requestTimeout(), keys.level(), keys.keyOf(Camunda8WorkerKeys.REQUEST_TIMEOUT));
+      }
+    }
+    return longest;
+
+  }
+
+  /**
+   * The first key which makes a worker of this adapter instance lease its activations, the
+   * adapter level first.
+   *
+   * @param adapterId The adapter id
+   * @return The key, empty where nothing leases or the release line has no lease
+   */
+  Optional<String> keyWhichLeases(
+      final String adapterId) {
+
+    if (!Camunda8JobLease.supportedByThisLine()) {
+      return Optional.empty();
+    }
+    return Stream
+        .concat(Stream.of(workerKeys(adapterId)), workerKeysBelowTheAdapter.stream())
+        .filter(keys -> keys.jobLease() == JobLease.USE)
+        .map(keys -> keys.keyOf(Camunda8WorkerKeys.JOB_LEASE))
+        .findFirst();
 
   }
 

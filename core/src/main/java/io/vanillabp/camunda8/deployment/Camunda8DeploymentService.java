@@ -42,6 +42,8 @@ import io.vanillabp.camunda8.client.Camunda8SearchableClusterCheck;
 import io.vanillabp.camunda8.client.Camunda8TenantCheck;
 import io.vanillabp.camunda8.client.Camunda8UnservedUserTaskJobs;
 import io.vanillabp.camunda8.client.Camunda8WorkerConnections;
+import io.vanillabp.camunda8.client.Camunda8WorkerKeys;
+import io.vanillabp.camunda8.client.Camunda8WorkerSettings;
 import io.vanillabp.camunda8.client.Camunda8Workers;
 import io.vanillabp.camunda8.health.Camunda8Health;
 import io.vanillabp.camunda8.observability.Camunda8Metrics;
@@ -52,6 +54,7 @@ import io.vanillabp.camunda8.wiring.Camunda8CancelListeners;
 import io.vanillabp.camunda8.wiring.Camunda8ConfiguredTenant;
 import io.vanillabp.camunda8.wiring.Camunda8Connectors;
 import io.vanillabp.camunda8.wiring.Camunda8FetchVariables;
+import io.vanillabp.camunda8.wiring.Camunda8IdOfTheCaller;
 import io.vanillabp.camunda8.wiring.Camunda8JobHandler;
 import io.vanillabp.camunda8.wiring.Camunda8JobTimeoutResolver;
 import io.vanillabp.camunda8.wiring.Camunda8Listeners;
@@ -463,11 +466,15 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     if (!clientConfiguration.preferRestOverGrpc()) {
       return;
     }
+    // a worker may have a request timeout of its own. The shutdown waits for all of them, so
+    // the longest one counts
+    final var longestRequestTimeout = clientFactory
+        .longestRequestTimeoutOfTheOpenWorkers(clientConfiguration.getDefaultRequestTimeout());
     if (!saidThatTheWorkersOutgrewThePool) {
       final var message = Camunda8WorkerConnections.moreWorkersThanConnections(
           workers,
           clientConfiguration.getMaxHttpConnections(),
-          clientConfiguration.getDefaultRequestTimeout());
+          longestRequestTimeout);
       if (message != null) {
         saidThatTheWorkersOutgrewThePool = true;
         warnAboutThisAdapter(StartupTopic.CONFIGURATION, message);
@@ -479,7 +486,7 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     final var aboutTheGrace = Camunda8WorkerConnections.aGraceTooShortForTheDrain(
         workers,
         clientConfiguration.getMaxHttpConnections(),
-        clientConfiguration.getDefaultRequestTimeout(),
+        longestRequestTimeout,
         shutdownGrace(),
         Camunda8AdapterConfiguration.PLATFORM_SHUTDOWN_BUDGET);
     if (aboutTheGrace == null) {
@@ -719,6 +726,16 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     // the process service counts the open jobs this adapter delivers while the application
     // starts. Only this service reads the models, so it says which job types those are
     clientFactory.provideJobTypesItDelivers(this::jobTypesItDeliversFor);
+    // and the process service must not write the values of a caller into a called workflow which
+    // has an aggregate of its own
+    clientFactory.provideCalledWorkflows((
+        workflowModuleId,
+        callingBpmnProcessId,
+        calledBpmnProcessId) -> {
+      final var plainCalledId = plainProcessId(workflowModuleId, calledBpmnProcessId);
+      return workflowTaskWiring.isClaimedByAWorkflowService(workflowModuleId, plainCalledId) && !workflowTaskWiring
+          .workflowsShareTheWorkflowAggregate(workflowModuleId, callingBpmnProcessId, plainCalledId);
+    });
 
   }
 
@@ -1454,16 +1471,24 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     // BPMN. deployResources deploys the changed model
     final var userTasks = Camunda8TaskWiring.userTasksOf(model, scopedBpmnProcessId, workflowModuleId, filename);
     final var specs = new ArrayList<BpmnTaskSpec>();
+    // which multi-instance elements each task runs in. The core warns about a method which
+    // names another one. The model is only read here. The chains of the deployed model are
+    // recorded further down, together with the mappings which are written into it
+    final var chains = Camunda8MultiInstance.chainsOf(model, scopedBpmnProcessId);
     tasks
         .stream()
-        .map(task -> new BpmnTaskSpec(
-            task.activityId(), plainTaskDefinition(workflowModuleId, bpmnProcessId, task.taskDefinition())))
+        .map(task -> withItsMultiInstanceElements(
+            new BpmnTaskSpec(
+                task.activityId(), plainTaskDefinition(workflowModuleId, bpmnProcessId, task.taskDefinition())),
+            chains, scopedBpmnProcessId))
         .forEach(specs::add);
     userTasks
         .stream()
-        .map(userTask -> BpmnTaskSpec.userTask(
-            userTask.activityId(),
-            plainTaskDefinition(workflowModuleId, bpmnProcessId, userTask.externalFormReference())))
+        .map(userTask -> withItsMultiInstanceElements(
+            BpmnTaskSpec.userTask(
+                userTask.activityId(),
+                plainTaskDefinition(workflowModuleId, bpmnProcessId, userTask.externalFormReference())),
+            chains, scopedBpmnProcessId))
         .forEach(specs::add);
     // from here on, a listener somebody modelled is a task like any other. prepareBpmn read
     // it while the model was still as the modeller left it. Passing it through the validation
@@ -1476,7 +1501,8 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
         .toList();
     listenersOfThisProcess
         .stream()
-        .map(listener -> BpmnTaskSpec.listener(listener.elementId(), listener.taskDefinition(), null))
+        .map(listener -> withItsMultiInstanceElements(
+            BpmnTaskSpec.listener(listener.elementId(), listener.taskDefinition(), null), chains, scopedBpmnProcessId))
         .forEach(specs::add);
     // and a listener which no method names goes the same way. The core asks for a method, or
     // for the property which says that something else answers its job. It ends the boot if
@@ -1485,7 +1511,8 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
         .getListenersNothingHereServes()
         .stream()
         .filter(listener -> bpmnProcessId.equals(listener.bpmnProcessId()))
-        .map(listener -> BpmnTaskSpec.listener(listener.elementId(), listener.taskDefinition(), null))
+        .map(listener -> withItsMultiInstanceElements(
+            BpmnTaskSpec.listener(listener.elementId(), listener.taskDefinition(), null), chains, scopedBpmnProcessId))
         .forEach(specs::add);
     // the validation of the core below knows nothing about element templates. A sentence
     // about Camunda 8 in its message would be wrong for every other BPMS. So the adapter
@@ -1511,7 +1538,8 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     final var adHocSubProcessesWithAJob = Camunda8TaskWiring.unservedAdHocSubProcessIdsOf(model, scopedBpmnProcessId);
     final var adHocSubProcessesServedElsewhere = adHocSubProcessesWithAJob
         .stream()
-        .map(elementId -> new BpmnTaskSpec(elementId, null))
+        .map(elementId -> withItsMultiInstanceElements(
+            new BpmnTaskSpec(elementId, null), chains, scopedBpmnProcessId))
         .filter(spec -> workflowTaskWiring.isImplementedExternally(adapterId, workflowModuleId, bpmnProcessId, spec))
         .toList();
     specs.addAll(adHocSubProcessesServedElsewhere);
@@ -3443,7 +3471,36 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
                   .workflowTaskHandlerExists(workflowModuleId, bpmnProcessId, spec.taskDefinition()))
           .forEach(specs::add);
     }
+    specs.replaceAll(spec -> withItsMultiInstanceElements(spec, heldChains, scopedBpmnProcessId));
     return specs;
+
+  }
+
+  /**
+   * The spec of a task with every multi-instance element it runs in, outermost first. Only
+   * elements of the model the task is in count. An element of a calling process is not among
+   * them.
+   *
+   * @param spec The task
+   * @param chains The chains of its model, or <code>null</code> where the model cannot be read
+   * @param scopedBpmnProcessId The process id the cluster knows
+   * @return The spec with the chain. Without a readable model it is the same spec, and the core
+   *         then asks nothing about it
+   */
+  private static BpmnTaskSpec withItsMultiInstanceElements(
+      final BpmnTaskSpec spec,
+      final Camunda8MultiInstance.Registry chains,
+      final String scopedBpmnProcessId) {
+
+    return chains == null
+        ? spec
+        : spec
+            .withMultiInstanceElements(
+                chains
+                    .chainOf(scopedBpmnProcessId, spec.activityId())
+                    .stream()
+                    .map(Camunda8MultiInstance.MultiInstanceElement::elementId)
+                    .toList());
 
   }
 
@@ -3543,6 +3600,124 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     // cannot be linked model to model, so they hand their chain down instead. That needs the
     // graph above to be linked already, because a caller passes on what IT inherited too
     handTheChainDownWhereTheProcessIsNamedByAnExpression(workflowModuleId, bpmsProcessingContext);
+    // and a call which may reach a workflow with an aggregate of its own must not mix up the
+    // ids of the two
+    keepTheIdsOfCallersAndCalledWorkflowsApart(workflowModuleId, bpmsProcessingContext);
+
+  }
+
+  /**
+   * Writes into each call activity what keeps the id of the calling workflow and the id of the
+   * called one apart, see {@link Camunda8IdOfTheCaller}.
+   * <p>
+   * A called process on the aggregate of its caller needs the id of the caller. It gets no copy of
+   * the id, but where it reports its start it is told who called. Without that it would be told who
+   * called its caller. For a process named by an expression, and for one this application does not
+   * serve, nobody can say whether it does. The mappings do no harm there: the id still arrives, and
+   * what comes back is the caller's own.
+   * <p>
+   * A process nobody claims is not touched. It has no workflow aggregate, and nothing is written
+   * into its model.
+   *
+   * @param workflowModuleId The workflow module being deployed
+   * @param bpmsProcessingContext Everything of it, as wired
+   */
+  private void keepTheIdsOfCallersAndCalledWorkflowsApart(
+      final String workflowModuleId,
+      final Camunda8ProcessingContext bpmsProcessingContext) {
+
+    for (final var model : bpmsProcessingContext.getResources().values()) {
+      for (final var process : model.getModelElementsByType(Process.class)) {
+        final var plainCallerId = plainProcessId(workflowModuleId, process.getId());
+        if (!process.isExecutable() || !workflowTaskWiring
+            .isClaimedByAWorkflowService(workflowModuleId, plainCallerId)) {
+          continue;
+        }
+        for (final var call : Camunda8IdOfTheCaller.callsOf(model, process.getId())) {
+          final var plainCalledId = call.calledProcessId() == null
+              ? null
+              : plainProcessId(workflowModuleId, call.calledProcessId());
+          final var calledProcess = whatIsKnownAbout(workflowModuleId, plainCallerId, plainCalledId);
+          // a process which is only a part of its caller reports no start, so nobody there reads
+          // who called. What such a process calls writes its own caller
+          if ((calledProcess == Camunda8IdOfTheCaller.CalledProcess.ON_THE_SAME_AGGREGATE) && !reportsItsStart(
+              workflowModuleId, plainCalledId)) {
+            continue;
+          }
+          // asked here and not once per process. A process without such a call does not need
+          // the name, and not every persistence can answer it
+          final var idVariable = aggregateIdNameOf(workflowModuleId, plainCallerId);
+          final var protection = Camunda8IdOfTheCaller
+              .protect(model, process.getId(), call.id(), idVariable, calledProcess);
+          if (protection != Camunda8IdOfTheCaller.Protection.PROTECTED) {
+            warnThatACallMayOverwriteTheIdOfItsCaller(
+                workflowModuleId, plainCallerId, call.id(), idVariable, protection);
+          }
+        }
+      }
+    }
+
+  }
+
+  private Camunda8IdOfTheCaller.CalledProcess whatIsKnownAbout(
+      final String workflowModuleId,
+      final String callingBpmnProcessId,
+      final String calledBpmnProcessId) {
+
+    if (calledBpmnProcessId == null) {
+      return Camunda8IdOfTheCaller.CalledProcess.UNKNOWN;
+    }
+    if (workflowTaskWiring
+        .workflowsShareTheWorkflowAggregate(workflowModuleId, callingBpmnProcessId, calledBpmnProcessId)) {
+      return Camunda8IdOfTheCaller.CalledProcess.ON_THE_SAME_AGGREGATE;
+    }
+    return workflowTaskWiring.isClaimedByAWorkflowService(workflowModuleId, calledBpmnProcessId)
+        ? Camunda8IdOfTheCaller.CalledProcess.ON_ANOTHER_AGGREGATE
+        : Camunda8IdOfTheCaller.CalledProcess.UNKNOWN;
+
+  }
+
+  private boolean reportsItsStart(
+      final String workflowModuleId,
+      final String bpmnProcessId) {
+
+    return (bpmsInitiatedStartInvoker != null) && bpmsInitiatedStartInvoker
+        .startsAWorkflowOfItsOwn(workflowModuleId, bpmnProcessId);
+
+  }
+
+  private void warnThatACallMayOverwriteTheIdOfItsCaller(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final String callActivityId,
+      final String idVariable,
+      final Camunda8IdOfTheCaller.Protection protection) {
+
+    warnAboutThisAdapter(
+        StartupTopic.BPMN_MODELS,
+        """
+            The call activity '%s' of BPMN process '%s' (workflow module '%s') may overwrite the id of \
+            its own workflow. The variable '%s' holds that id. %s The call activity takes all variables \
+            of the called process back, so '%s' may hold another value after the call, and the next \
+            task then runs on another workflow aggregate or on none. Set \
+            'propagateAllChildVariables="false"' at the call activity, or add an output mapping for the \
+            values you need."""
+            .formatted(
+                callActivityId,
+                bpmnProcessId,
+                workflowModuleId,
+                idVariable,
+                switch (protection) {
+                  case THE_MODEL_MAPS_THE_VARIABLE -> "An input mapping of the call activity puts another value into "
+                      + "it for the called process.";
+                  case THE_MODEL_SHADOWS_THE_VARIABLE -> "The call activity sees another value under that name. The "
+                      + "loop of the call activity or an element around it has a variable of the same name, for "
+                      + "example the item of the loop.";
+                  default -> "The call activity keeps the variables of the caller out of a process this application "
+                      + "is not known to serve ('propagateAllParentVariables=\"false\"'), so VanillaBP does not "
+                      + "protect it there.";
+                },
+                idVariable));
 
   }
 
@@ -3925,14 +4100,16 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
    *
    * @param builder The worker builder
    * @param jobType The job type the worker subscribes to
+   * @param settings What the levels of the configuration say about this worker
    * @return The same builder
    */
   JobWorkerBuilderStep1.JobWorkerBuilderStep3 applyWorkerOptions(
       final JobWorkerBuilderStep1.JobWorkerBuilderStep3 builder,
-      final String jobType) {
+      final String jobType,
+      final Camunda8WorkerSettings settings) {
 
     return Camunda8Workers
-        .applyWorkerOptions(builder, adapterId, jobType, clientFactory.getConfiguration(), metrics);
+        .applyWorkerOptions(builder, adapterId, jobType, settings, metrics);
 
   }
 
@@ -3950,12 +4127,14 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
    * which serves TASKS asks {@link #leaseUnlessATaskStaysOpen} instead.
    *
    * @param builder The worker builder
+   * @param settings What the levels of the configuration say about this worker
    * @return The same builder
    */
   JobWorkerBuilderStep1.JobWorkerBuilderStep3 leaseTheActivations(
-      final JobWorkerBuilderStep1.JobWorkerBuilderStep3 builder) {
+      final JobWorkerBuilderStep1.JobWorkerBuilderStep3 builder,
+      final Camunda8WorkerSettings settings) {
 
-    return Camunda8Workers.leaseTheActivations(builder, clientFactory.getConfiguration());
+    return Camunda8Workers.leaseTheActivations(builder, settings);
 
   }
 
@@ -3965,12 +4144,14 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
    * the same path as those of an EXTENSION. So the number is right, whoever opened them.
    *
    * @param builder The worker builder, ready to open
+   * @param settings What the levels of the configuration say about this worker
    * @return The open worker
    */
   private JobWorker openWorker(
-      final JobWorkerBuilderStep1.JobWorkerBuilderStep3 builder) {
+      final JobWorkerBuilderStep1.JobWorkerBuilderStep3 builder,
+      final Camunda8WorkerSettings settings) {
 
-    return Camunda8Workers.open(builder, clientFactory);
+    return Camunda8Workers.open(builder, clientFactory, settings);
 
   }
 
@@ -3983,84 +4164,218 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
    * at all. The question is asked per job type, not per task, because a worker subscribes
    * to a job type. If one task definition it serves wants to stay open, the whole worker
    * activates without a lease.
+   * <p>
+   * <code>job-lease: use</code> of the adapter, a workflow module or a workflow is a wish for
+   * many tasks, so an asynchronous one among them is left out. Written for the asynchronous
+   * task itself, the key could never do anything. So the start ends there, see
+   * {@link #refuseALeaseForATaskWhichStaysOpen}.
    *
    * @param builder The worker builder
    * @param workflowModuleId The workflow module
    * @param served What this job type serves, or <code>null</code> where nothing is known
    *          about it
+   * @param settings What the levels of the configuration say about this worker
    * @return The same builder
    */
   JobWorkerBuilderStep1.JobWorkerBuilderStep3 leaseUnlessATaskStaysOpen(
       final JobWorkerBuilderStep1.JobWorkerBuilderStep3 builder,
       final String workflowModuleId,
-      final Collection<ServedElement> served) {
+      final Collection<ServedElement> served,
+      final Camunda8WorkerSettings settings) {
 
-    if (!clientFactory.getConfiguration().leasesItsJobs()) {
+    if (!settings.leasesItsJobs() || (served == null)) {
       return builder;
     }
-    final var somethingStaysOpen = (served == null) || served
+    final var tasksWhichStayOpen = served
         .stream()
-        .anyMatch(
+        .filter(
             element -> workflowTaskWiring
                 .workflowTaskCompletesAsynchronously(
                     workflowModuleId,
                     plainProcessId(workflowModuleId, element.scopedBpmnProcessId()),
-                    element.taskDefinition()));
-    return somethingStaysOpen
-        ? builder
-        : Camunda8Workers.leaseTheActivations(builder, clientFactory.getConfiguration());
+                    element.taskDefinition()))
+        .toList();
+    if (tasksWhichStayOpen.isEmpty()) {
+      return Camunda8Workers.leaseTheActivations(builder, settings);
+    }
+    tasksWhichStayOpen.forEach(element -> refuseALeaseForATaskWhichStaysOpen(workflowModuleId, element));
+    return builder;
 
   }
 
   /**
-   * The lock of a worker which serves no task: the user-task lifecycle listeners, the start
-   * events the cluster fires itself, and the processes whose end is reported. All three run
-   * application code inside a transaction, exactly like a task. So they are resolved like the
-   * <code>job-timeout</code> of a task: at adapter, workflow-module and workflow level,
-   * because there is no task to key them by. Their default is the same five minutes.
-   * <p>
-   * A worker subscribes by job type. One user-task listener job type may belong to several
-   * BPMN processes of the module. If those resolve to different locks, the deployment fails
-   * with guidance, in the same way as conflicting job timeouts of one task definition.
+   * Ends the start where <code>job-lease: use</code> stands at the level of a task which
+   * completes later. The method takes a <code>&#64;TaskId</code>, so the task is completed by its
+   * key, from a place which has no token of the lease.
+   */
+  private void refuseALeaseForATaskWhichStaysOpen(
+      final String workflowModuleId,
+      final ServedElement element) {
+
+    final var plainBpmnProcessId = plainProcessId(workflowModuleId, element.scopedBpmnProcessId());
+    clientFactory
+        .getWorkerSettingsResolver()
+        .workerSettingsFor(workflowModuleId, plainBpmnProcessId, element.taskDefinition())
+        .jobLease()
+        .filter(lease -> lease.level() == Camunda8WorkerKeys.Level.TASK)
+        .ifPresent(lease -> {
+          throw new IllegalStateException(
+              """
+                  '%s' is 'use', but the method of task '%s' (BPMN process '%s') takes a @TaskId, so the \
+                  task is completed later. VanillaBP then completes it by its key and without the \
+                  token of the lease, which the cluster would refuse. So this worker cannot lease. \
+                  Remove the key, or write 'do-not-use'."""
+                  .formatted(lease.key(), element.taskDefinition(), plainBpmnProcessId));
+        });
+
+  }
+
+  /**
+   * The settings of one worker. A worker subscribes to a job type, and that job type may belong
+   * to several elements of the workflow module. The worker can have one value per setting, so
+   * all of them have to resolve to the same one.
    *
    * @param workflowModuleId The workflow module
-   * @param bpmnProcessIds The BPMN processes this worker serves (scoped ids)
+   * @param served The elements this worker serves. One without a task definition, like the end of
+   *          a workflow, has the workflow as its most specific level
+   * @param kind What kind of worker it is, for the message
+   * @param jobType The job type the worker subscribes to
+   * @return The settings of the worker
+   * @throws IllegalStateException If two elements want different settings, or if a stream
+   *           inactivity timeout could never fire
+   */
+  Camunda8WorkerSettings workerSettingsOf(
+      final String workflowModuleId,
+      final Collection<ServedElement> served,
+      final String kind,
+      final String jobType) {
+
+    Camunda8WorkerSettings resolved = null;
+    ServedElement resolvedFor = null;
+    for (final var element : served) {
+      final var settings = clientFactory
+          .getWorkerSettingsResolver()
+          .workerSettingsFor(
+              workflowModuleId,
+              plainProcessId(workflowModuleId, element.scopedBpmnProcessId()),
+              element.taskDefinition());
+      if (resolved == null) {
+        resolved = settings;
+        resolvedFor = element;
+        continue;
+      }
+      final var differences = resolved.differencesTo(settings);
+      if (!differences.isEmpty()) {
+        throw new IllegalStateException(
+            """
+                The %s worker '%s' of workflow module '%s' serves %s and %s, and their worker settings \
+                CONFLICT:
+                %s
+                One worker serves a job type, so each setting has to be the same for everything it \
+                serves. Write the same value for both, or write it once at a level which covers both, \
+                such as '%s'."""
+                .formatted(
+                    kind,
+                    jobType,
+                    workflowModuleId,
+                    named(workflowModuleId, resolvedFor),
+                    named(workflowModuleId, element),
+                    String.join("\n", differences),
+                    Camunda8WorkerKeys.sectionOfAWorkflowModule(workflowModuleId, adapterId)));
+      }
+    }
+    if (resolved == null) {
+      return Camunda8WorkerSettings.ofTheAdapter(adapterId, clientFactory.getConfiguration());
+    }
+    resolved.refuseAnInactivityTimeoutWhichNeverFires(jobType);
+    return resolved;
+
+  }
+
+  /**
+   * The narrowest key which sets the lock of one element. The value in force may come from a
+   * wider level, but a value under this key always wins, so it is the one to write.
+   */
+  private String mostSpecificJobTimeoutKeyOf(
+      final String workflowModuleId,
+      final ServedElement element) {
+
+    final var bpmnProcessId = plainProcessId(workflowModuleId, element.scopedBpmnProcessId());
+    final var section = element.taskDefinition() == null
+        ? Camunda8WorkerKeys.sectionOfAWorkflow(workflowModuleId, bpmnProcessId, adapterId)
+        : Camunda8WorkerKeys.sectionOfATask(workflowModuleId, bpmnProcessId, element.taskDefinition(), adapterId);
+    return "'%s.job-timeout'".formatted(section);
+
+  }
+
+  private String named(
+      final String workflowModuleId,
+      final ServedElement element) {
+
+    final var bpmnProcessId = plainProcessId(workflowModuleId, element.scopedBpmnProcessId());
+    return element.taskDefinition() == null
+        ? "BPMN process '%s'".formatted(bpmnProcessId)
+        : "task '%s' of BPMN process '%s'".formatted(element.taskDefinition(), bpmnProcessId);
+
+  }
+
+  /**
+   * The lock of a worker which is not opened for a job of a task: the user-task lifecycle
+   * listeners, the listeners somebody modelled, the start events the cluster fires itself, and
+   * the processes whose end is reported. All of them run application code inside a transaction,
+   * exactly like a task. So they are resolved like the <code>job-timeout</code> of a task, with
+   * the same default of five minutes. A listener carries the task definition of its element, so
+   * it has a task level. The other two serve no task, so the workflow is their most specific
+   * level.
+   * <p>
+   * A worker subscribes by job type. One listener job type may belong to several BPMN processes
+   * of the module. If those resolve to different locks, the deployment fails with guidance, in
+   * the same way as conflicting job timeouts of one task definition.
+   *
+   * @param workflowModuleId The workflow module
+   * @param served The elements this worker serves
    * @param kind What kind of worker it is, for the message
    * @param jobType The job type the worker subscribes to
    * @return The resolved lock
    */
   Duration listenerLockOf(
       final String workflowModuleId,
-      final List<String> bpmnProcessIds,
+      final Collection<ServedElement> served,
       final String kind,
       final String jobType) {
 
     Duration resolved = null;
-    String resolvedFor = null;
-    for (final var bpmnProcessId : bpmnProcessIds) {
-      final var plainBpmnProcessId = plainProcessId(workflowModuleId, bpmnProcessId);
-      final var timeout = jobTimeoutResolver.jobTimeoutFor(workflowModuleId, plainBpmnProcessId, null);
+    ServedElement resolvedFor = null;
+    for (final var element : served) {
+      final var timeout = jobTimeoutResolver
+          .jobTimeoutFor(
+              workflowModuleId, plainProcessId(workflowModuleId, element.scopedBpmnProcessId()), element
+                  .taskDefinition());
       if (resolved == null) {
         resolved = timeout;
-        resolvedFor = plainBpmnProcessId;
+        resolvedFor = element;
       } else if (!resolved.equals(timeout)) {
         throw new IllegalStateException(
             """
-                The %s worker '%s' of workflow module '%s' serves the BPMN processes '%s' and '%s', \
-                whose resolved job timeouts CONFLICT (%s vs. %s)! One worker serves a job type, so \
-                its lock has to be the same for every process using it - align \
-                'vanillabp.workflow-modules.%s.workflows.<workflow>.adapters.%s.job-timeout' for \
-                those processes."""
+                The %s worker '%s' of workflow module '%s' serves %s and %s, whose resolved job timeouts \
+                CONFLICT:
+                  - %s: %s
+                  - %s: %s
+                One worker serves a job type, so its lock has to be the same for everything it serves. \
+                Write the same value under both keys. Or remove both and write it once for the whole \
+                workflow module:
+                  %s.job-timeout"""
                 .formatted(
                     kind,
                     jobType,
                     workflowModuleId,
-                    resolvedFor,
-                    plainBpmnProcessId,
+                    named(workflowModuleId, resolvedFor),
+                    named(workflowModuleId, element),
                     resolved,
+                    mostSpecificJobTimeoutKeyOf(workflowModuleId, resolvedFor),
                     timeout,
-                    workflowModuleId,
-                    adapterId));
+                    mostSpecificJobTimeoutKeyOf(workflowModuleId, element),
+                    Camunda8WorkerKeys.sectionOfAWorkflowModule(workflowModuleId, adapterId)));
       }
     }
     return resolved == null
@@ -4618,13 +4933,11 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
         });
     // user-task lifecycle listeners: one worker per distinct listener job type.
     // Listener jobs are consumed like normal jobs
-    final var userTasksByListenerJobType = new LinkedHashMap<String, List<String>>();
+    final var userTaskListenerJobTypes = new LinkedHashSet<String>();
     bpmsProcessingContext
         .getUserTasksToWire()
         .forEach(userTask -> {
-          userTasksByListenerJobType
-              .computeIfAbsent(userTask.listenerJobType(), key -> new LinkedList<>())
-              .add(userTask.bpmnProcessId());
+          userTaskListenerJobTypes.add(userTask.listenerJobType());
           final var plainBpmnProcessId = plainProcessId(workflowModuleId, userTask.bpmnProcessId());
           servedByJobType
               .computeIfAbsent(userTask.listenerJobType(), key -> new LinkedList<>())
@@ -4633,10 +4946,10 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
                   plainBpmnProcessId,
                   userTask.externalFormReference())));
         });
-    userTasksByListenerJobType.forEach((
-        listenerJobType,
-        bpmnProcessIds) -> {
-      final var listenerFetch = fetchVariablesOf(workflowModuleId, servedByJobType.get(listenerJobType));
+    userTaskListenerJobTypes.forEach(listenerJobType -> {
+      final var served = servedByJobType.get(listenerJobType);
+      final var listenerFetch = fetchVariablesOf(workflowModuleId, served);
+      final var settings = workerSettingsOf(workflowModuleId, served, "user-task listener", listenerJobType);
       var listenerWorkerBuilder = applyFetchVariables(applyWorkerOptions(client
           .newWorker()
           .jobType(listenerJobType)
@@ -4653,20 +4966,20 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
               .reportErrorsAsStackTraceResolver(this::reportErrorsAsStackTraceFor)
               .build())
           .timeout(
-              listenerLockOf(workflowModuleId, bpmnProcessIds, "user-task listener", listenerJobType))
-          .name("vanillabp-%s-%s".formatted(adapterId, listenerJobType)), listenerJobType),
+              listenerLockOf(workflowModuleId, served, "user-task listener", listenerJobType))
+          .name("vanillabp-%s-%s".formatted(adapterId, listenerJobType)), listenerJobType, settings),
           workflowModuleId,
           "user-task listener",
           listenerJobType,
           listenerFetch);
-      listenerWorkerBuilder = leaseTheActivations(listenerWorkerBuilder);
+      listenerWorkerBuilder = leaseTheActivations(listenerWorkerBuilder, settings);
       final var listenerTenantId = tenantIdOf(workflowModuleId);
       if (listenerTenantId != null) {
         // with 'by-adapter', jobs of a tenant are only delivered to workers which
         // subscribe for that tenant
         listenerWorkerBuilder = listenerWorkerBuilder.tenantId(listenerTenantId);
       }
-      final var worker = openWorker(listenerWorkerBuilder);
+      final var worker = openWorker(listenerWorkerBuilder, settings);
       bpmsProcessingContext.getOpenWorkers().add(worker);
       log.info(
           "Camunda8[{}]: opened user-task listener worker for '{}' of workflow module '{}'",
@@ -4678,7 +4991,7 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     // the listeners somebody modelled: one worker per distinct job type, the same way as
     // for the user-task listeners above. The records carry the PLAIN names, because the
     // configuration is keyed by those. So the job type is scoped again here
-    final var modelledListenersByJobType = new LinkedHashMap<String, List<String>>();
+    final var modelledListenerJobTypes = new LinkedHashSet<String>();
     bpmsProcessingContext
         .getModelledListeners()
         .forEach(listener -> {
@@ -4690,17 +5003,15 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
                   listener.bpmnProcessId(),
                   listener.taskDefinition(),
                   adapterId);
-          modelledListenersByJobType
-              .computeIfAbsent(scopedJobType, key -> new LinkedList<>())
-              .add(scopedBpmnProcessId);
+          modelledListenerJobTypes.add(scopedJobType);
           servedByJobType
               .computeIfAbsent(scopedJobType, key -> new LinkedList<>())
               .add(new ServedElement(scopedBpmnProcessId, listener.elementId(), listener.taskDefinition()));
         });
-    modelledListenersByJobType.forEach((
-        jobType,
-        scopedBpmnProcessIds) -> {
-      final var listenerFetch = fetchVariablesOf(workflowModuleId, servedByJobType.get(jobType));
+    modelledListenerJobTypes.forEach(jobType -> {
+      final var served = servedByJobType.get(jobType);
+      final var listenerFetch = fetchVariablesOf(workflowModuleId, served);
+      final var settings = workerSettingsOf(workflowModuleId, served, "modelled listener", jobType);
       var builder = applyFetchVariables(applyWorkerOptions(client
           .newWorker()
           .jobType(jobType)
@@ -4718,18 +5029,18 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
               .openTaskProbe(openTaskProbe)
               .modelledRetries(this::listenerRetriesModelledFor)
               .build())
-          .timeout(listenerLockOf(workflowModuleId, scopedBpmnProcessIds, "modelled listener", jobType))
-          .name("vanillabp-%s-%s".formatted(adapterId, jobType)), jobType),
+          .timeout(listenerLockOf(workflowModuleId, served, "modelled listener", jobType))
+          .name("vanillabp-%s-%s".formatted(adapterId, jobType)), jobType, settings),
           workflowModuleId,
           "modelled listener",
           jobType,
           listenerFetch);
-      builder = leaseTheActivations(builder);
+      builder = leaseTheActivations(builder, settings);
       final var listenerTenantId = tenantIdOf(workflowModuleId);
       if (listenerTenantId != null) {
         builder = builder.tenantId(listenerTenantId);
       }
-      bpmsProcessingContext.getOpenWorkers().add(openWorker(builder));
+      bpmsProcessingContext.getOpenWorkers().add(openWorker(builder, settings));
       log.info(
           "Camunda8[{}]: opened listener worker for '{}' of workflow module '{}'",
           adapterId,
@@ -4747,18 +5058,22 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
         .getBpmsInitiatedStartsToWire()
         .forEach(startEvent -> {
           final var plainProcessId = plainProcessId(workflowModuleId, startEvent.bpmnProcessId());
+          final var served = List.of(new ServedElement(startEvent.bpmnProcessId(), startEvent.startEventId(), null));
+          final var settings = workerSettingsOf(workflowModuleId, served, "start-event", startEvent.listenerJobType());
           var startWorkerBuilder = applyFetchVariables(applyWorkerOptions(client
               .newWorker()
               .jobType(startEvent.listenerJobType())
               .handler(new Camunda8BpmsInitiatedStartHandler(
                   adapterId, workflowModuleId, plainProcessId, startEvent.startEventId(), startEvent.kind(), startEvent
-                      .signalName(), bpmsInitiatedStartInvoker, drain, this::reportErrorsAsStackTraceFor))
+                      .signalName(), bpmsInitiatedStartInvoker, drain, this::reportErrorsAsStackTraceFor, () -> aggregateIdNameOf(
+                          workflowModuleId, plainProcessId), callerId -> plainProcessId(workflowModuleId, callerId)))
               .timeout(
-                  listenerLockOf(workflowModuleId, List.of(startEvent.bpmnProcessId()), "start-event", startEvent
+                  listenerLockOf(workflowModuleId, served, "start-event", startEvent
                       .listenerJobType()))
               .name("vanillabp-%s-%s".formatted(adapterId, startEvent.listenerJobType())),
               startEvent
-                  .listenerJobType()),
+                  .listenerJobType(),
+              settings),
               workflowModuleId,
               "start-event",
               startEvent.listenerJobType(),
@@ -4766,12 +5081,12 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
               // carries into the workflow aggregate it builds. So a list would decide
               // which of the application's own values survive
               Camunda8FetchVariables.Selection.everything());
-          startWorkerBuilder = leaseTheActivations(startWorkerBuilder);
+          startWorkerBuilder = leaseTheActivations(startWorkerBuilder, settings);
           final var startTenantId = tenantIdOf(workflowModuleId);
           if (startTenantId != null) {
             startWorkerBuilder = startWorkerBuilder.tenantId(startTenantId);
           }
-          bpmsProcessingContext.getOpenWorkers().add(openWorker(startWorkerBuilder));
+          bpmsProcessingContext.getOpenWorkers().add(openWorker(startWorkerBuilder, settings));
           log.info(
               "Camunda8[{}]: opened start-event worker for '{}' of workflow module '{}'",
               adapterId,
@@ -4784,9 +5099,10 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
         .getWorkflowEndedProcessesToWire()
         .forEach(scopedProcessId -> {
           final var plainProcessId = plainProcessId(workflowModuleId, scopedProcessId);
-          final var endFetch = fetchVariablesOf(
-              workflowModuleId,
-              List.of(new ServedElement(scopedProcessId, null, null)));
+          final var served = List.of(new ServedElement(scopedProcessId, null, null));
+          final var endFetch = fetchVariablesOf(workflowModuleId, served);
+          final var settings = workerSettingsOf(
+              workflowModuleId, served, "workflow-end", Camunda8TaskWiring.workflowEndedJobTypeOf(scopedProcessId));
           var endWorkerBuilder = applyFetchVariables(applyWorkerOptions(client
               .newWorker()
               .jobType(Camunda8TaskWiring.workflowEndedJobTypeOf(scopedProcessId))
@@ -4797,21 +5113,22 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
                       .resolveWorkflowAggregateIdName(workflowModuleId,
                           plainProcessId), workflowEndedInvoker, drain, this::reportErrorsAsStackTraceFor))
               .timeout(
-                  listenerLockOf(workflowModuleId, List.of(scopedProcessId), "workflow-end", Camunda8TaskWiring
+                  listenerLockOf(workflowModuleId, served, "workflow-end", Camunda8TaskWiring
                       .workflowEndedJobTypeOf(scopedProcessId)))
               .name("vanillabp-%s-%s".formatted(adapterId, scopedProcessId)),
               Camunda8TaskWiring
-                  .workflowEndedJobTypeOf(scopedProcessId)),
+                  .workflowEndedJobTypeOf(scopedProcessId),
+              settings),
               workflowModuleId,
               "workflow-end",
               Camunda8TaskWiring.workflowEndedJobTypeOf(scopedProcessId),
               endFetch);
-          endWorkerBuilder = leaseTheActivations(endWorkerBuilder);
+          endWorkerBuilder = leaseTheActivations(endWorkerBuilder, settings);
           final var endTenantId = tenantIdOf(workflowModuleId);
           if (endTenantId != null) {
             endWorkerBuilder = endWorkerBuilder.tenantId(endTenantId);
           }
-          bpmsProcessingContext.getOpenWorkers().add(openWorker(endWorkerBuilder));
+          bpmsProcessingContext.getOpenWorkers().add(openWorker(endWorkerBuilder, settings));
           log.info(
               "Camunda8[{}]: opened workflow-end worker for BPMN process '{}' of workflow module '{}'",
               adapterId,
@@ -4822,7 +5139,9 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     timeoutsByDefinition.forEach((
         taskDefinition,
         timeout) -> {
-      final var taskFetch = fetchVariablesOf(workflowModuleId, servedByJobType.get(taskDefinition));
+      final var served = servedByJobType.get(taskDefinition);
+      final var taskFetch = fetchVariablesOf(workflowModuleId, served);
+      final var settings = workerSettingsOf(workflowModuleId, served, "task", taskDefinition);
       var workerBuilder = applyFetchVariables(applyWorkerOptions(client
           .newWorker()
           .jobType(taskDefinition)
@@ -4845,18 +5164,18 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
               .modelledRetries(this::retriesModelledFor)
               .build())
           .timeout(timeout)
-          .name("vanillabp-%s-%s".formatted(adapterId, taskDefinition)), taskDefinition),
+          .name("vanillabp-%s-%s".formatted(adapterId, taskDefinition)), taskDefinition, settings),
           workflowModuleId,
           "task",
           taskDefinition,
           taskFetch);
       workerBuilder = leaseUnlessATaskStaysOpen(
-          workerBuilder, workflowModuleId, servedByJobType.get(taskDefinition));
+          workerBuilder, workflowModuleId, served, settings);
       final var workerTenantId = tenantIdOf(workflowModuleId);
       if (workerTenantId != null) {
         workerBuilder = workerBuilder.tenantId(workerTenantId);
       }
-      final var worker = openWorker(workerBuilder);
+      final var worker = openWorker(workerBuilder, settings);
       bpmsProcessingContext.getOpenWorkers().add(worker);
       log.info(
           "Camunda8[{}]: opened job worker for task definition '{}' of workflow module '{}' "
@@ -5225,6 +5544,11 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
       final Camunda8OpenTaskProbe openTaskProbe) {
 
     final var plainTaskDefinition = plainTaskDefinition(workflowModuleId, bpmnProcessId, jobType);
+    final var served = List
+        .of(
+            new ServedElement(
+                scopedProcessId(workflowModuleId, bpmnProcessId), null, plainTaskDefinition));
+    final var settings = workerSettingsOf(workflowModuleId, served, "task", jobType);
     var workerBuilder = applyFetchVariables(applyWorkerOptions(client
         .newWorker()
         .jobType(jobType)
@@ -5247,7 +5571,7 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
             .modelledRetries(this::retriesModelledFor)
             .build())
         .timeout(jobTimeoutResolver.jobTimeoutFor(workflowModuleId, bpmnProcessId, plainTaskDefinition))
-        .name("vanillabp-%s-%s".formatted(adapterId, jobType)), jobType),
+        .name("vanillabp-%s-%s".formatted(adapterId, jobType)), jobType, settings),
         workflowModuleId,
         "task",
         jobType,
@@ -5255,12 +5579,13 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     workerBuilder = leaseUnlessATaskStaysOpen(
         workerBuilder,
         workflowModuleId,
-        List.of(new ServedElement(bpmnProcessId, null, plainTaskDefinition)));
+        served,
+        settings);
     final var tenantId = tenantIdOf(workflowModuleId);
     if (tenantId != null) {
       workerBuilder = workerBuilder.tenantId(tenantId);
     }
-    bpmsProcessingContext.getOpenWorkers().add(openWorker(workerBuilder));
+    bpmsProcessingContext.getOpenWorkers().add(openWorker(workerBuilder, settings));
 
   }
 
@@ -5279,6 +5604,15 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
       final Camunda8Drain drain,
       final Camunda8OpenTaskProbe openTaskProbe) {
 
+    // the job type of the listener carries the job type of the task behind a fixed prefix
+    final var served = List
+        .of(
+            new ServedElement(
+                scopedProcessId(workflowModuleId, bpmnProcessId), null, plainTaskDefinition(
+                    workflowModuleId,
+                    bpmnProcessId,
+                    listenerJobType.substring(Camunda8TaskWiring.TASKDEFINITION_USERTASK_ZEEBE.length()))));
+    final var settings = workerSettingsOf(workflowModuleId, served, "user-task listener", listenerJobType);
     var workerBuilder = applyFetchVariables(applyWorkerOptions(client
         .newWorker()
         .jobType(listenerJobType)
@@ -5297,20 +5631,20 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
         .timeout(
             listenerLockOf(
                 workflowModuleId,
-                List.of(scopedProcessId(workflowModuleId, bpmnProcessId)),
+                served,
                 "user-task listener",
                 listenerJobType))
-        .name("vanillabp-%s-%s".formatted(adapterId, listenerJobType)), listenerJobType),
+        .name("vanillabp-%s-%s".formatted(adapterId, listenerJobType)), listenerJobType, settings),
         workflowModuleId,
         "user-task listener",
         listenerJobType,
         Camunda8FetchVariables.Selection.everything());
-    workerBuilder = leaseTheActivations(workerBuilder);
+    workerBuilder = leaseTheActivations(workerBuilder, settings);
     final var tenantId = tenantIdOf(workflowModuleId);
     if (tenantId != null) {
       workerBuilder = workerBuilder.tenantId(tenantId);
     }
-    bpmsProcessingContext.getOpenWorkers().add(openWorker(workerBuilder));
+    bpmsProcessingContext.getOpenWorkers().add(openWorker(workerBuilder, settings));
 
   }
 
@@ -5342,23 +5676,25 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     if (aggregateIdName == null) {
       return;
     }
+    final var served = List.of(new ServedElement(scopedBpmnProcessId, null, null));
+    final var settings = workerSettingsOf(workflowModuleId, served, "workflow-end", jobType);
     var workerBuilder = applyFetchVariables(applyWorkerOptions(client
         .newWorker()
         .jobType(jobType)
         .handler(new Camunda8WorkflowEndedHandler(
             adapterId, workflowModuleId, bpmnProcessId, aggregateIdName, workflowEndedInvoker, drain, this::reportErrorsAsStackTraceFor))
-        .timeout(listenerLockOf(workflowModuleId, List.of(scopedBpmnProcessId), "workflow-end", jobType))
-        .name("vanillabp-%s-%s".formatted(adapterId, scopedBpmnProcessId)), jobType),
+        .timeout(listenerLockOf(workflowModuleId, served, "workflow-end", jobType))
+        .name("vanillabp-%s-%s".formatted(adapterId, scopedBpmnProcessId)), jobType, settings),
         workflowModuleId,
         "workflow-end",
         jobType,
         Camunda8FetchVariables.Selection.everything());
-    workerBuilder = leaseTheActivations(workerBuilder);
+    workerBuilder = leaseTheActivations(workerBuilder, settings);
     final var tenantId = tenantIdOf(workflowModuleId);
     if (tenantId != null) {
       workerBuilder = workerBuilder.tenantId(tenantId);
     }
-    bpmsProcessingContext.getOpenWorkers().add(openWorker(workerBuilder));
+    bpmsProcessingContext.getOpenWorkers().add(openWorker(workerBuilder, settings));
     openedJobTypes.add(jobType);
 
   }

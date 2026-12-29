@@ -10,6 +10,7 @@ import io.smallrye.config.SmallRyeConfig;
 import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
 import io.vanillabp.camunda8.client.Camunda8AuthConfiguration;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
+import io.vanillabp.camunda8.client.Camunda8ConfigurationKeys;
 import io.vanillabp.camunda8.client.Camunda8MtlsConfiguration;
 import io.vanillabp.camunda8.client.Camunda8StartupValidation;
 import io.vanillabp.camunda8.deployment.Camunda8DeploymentService;
@@ -19,6 +20,7 @@ import io.vanillabp.camunda8.wiring.Camunda8Listeners;
 import io.vanillabp.integration.adapter.migration.config.DeploymentFailurePolicy;
 import io.vanillabp.integration.adapter.migration.config.IsoDuration;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
+import io.vanillabp.integration.adapter.spi.AdapterConfigurationKeys;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Disposes;
 import jakarta.enterprise.inject.Produces;
@@ -90,6 +92,8 @@ public class Camunda8ClientProducer {
         .map(Map.Entry::getKey)
         .forEach(adapterId -> {
           final var configuration = toConfiguration(overlay.adapters().get(adapterId));
+          // the checks at startup look at the workers of every level
+          configuration.provideWorkerKeysBelowTheAdapter(overlay.workerKeysBelowTheAdapter(adapterId));
           // a removed key is refused before anything else, wherever it is set. The
           // workers no longer read it, and silence would hide that from the application
           Camunda8FetchVariables.rejectTheRemovedKey(adapterId, overlay.fetchVariablesKeys(adapterId));
@@ -112,6 +116,20 @@ public class Camunda8ClientProducer {
         });
 
     return new Camunda8ClientFactoryRegistry(configurations);
+
+  }
+
+  /**
+   * Names the keys this adapter reads below its adapter ids. The platform ends the start for a
+   * key which stands below the id of another adapter type.
+   *
+   * @return The keys of this adapter
+   */
+  @Produces
+  @Singleton
+  public AdapterConfigurationKeys camunda8AdapterConfigurationKeys() {
+
+    return Camunda8ConfigurationKeys.ofThisAdapter();
 
   }
 
@@ -158,6 +176,8 @@ public class Camunda8ClientProducer {
     keys.requestTimeout().map(IsoDuration::parse).ifPresent(configuration::setRequestTimeout);
     keys.streamEnabled().ifPresent(configuration::setStreamEnabled);
     keys.streamTimeout().map(IsoDuration::parse).ifPresent(configuration::setStreamTimeout);
+    keys.streamInactivityTimeout().map(IsoDuration::parse).ifPresent(configuration::setStreamInactivityTimeout);
+    keys.name().ifPresent(configuration::setName);
     keys.maxMessageSize().ifPresent(configuration::setMaxMessageSize);
     keys.keepAlive().map(IsoDuration::parse).ifPresent(configuration::setKeepAlive);
     keys.connectTimeout().map(IsoDuration::parse).ifPresent(configuration::setConnectTimeout);

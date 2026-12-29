@@ -16,6 +16,8 @@ import io.quarkus.runtime.annotations.StaticInitSafe;
 import io.smallrye.config.ConfigMapping;
 import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
 import io.vanillabp.camunda8.client.Camunda8AuthConfiguration;
+import io.vanillabp.camunda8.client.Camunda8WorkerKeys;
+import io.vanillabp.camunda8.client.Camunda8WorkerSettings;
 import io.vanillabp.camunda8.wiring.Camunda8AllowConnectorsResolver;
 import io.vanillabp.camunda8.wiring.Camunda8AllowListenersResolver;
 import io.vanillabp.camunda8.wiring.Camunda8Connectors;
@@ -61,6 +63,7 @@ public interface VanillaBpCamunda8Properties {
    * <ul>
    * <li><code>job-timeout</code>, <code>retry-backoff</code> and
    * <code>report-errors-as-stack-trace</code>, over all four levels.</li>
+   * <li>The settings of a worker, see {@link Camunda8WorkerKeys}, over all four levels.</li>
    * <li><code>allow-connectors</code> and <code>allow-listeners</code>, with the workflow
    * as the most specific level.</li>
    * <li><code>tenant-id</code>, with the workflow module as the ONLY level below the
@@ -75,6 +78,125 @@ public interface VanillaBpCamunda8Properties {
    */
   @ConfigDocMapKey("workflow-module-id")
   Map<String, ModuleOverlay> workflowModules();
+
+  /**
+   * Resolves the settings of a worker over the four levels, each setting on its own. The most
+   * specific level wins.
+   *
+   * @param workflowModuleId The workflow module ID
+   * @param bpmnProcessId The PLAIN BPMN process ID
+   * @param taskDefinition The task definition, or <code>null</code> for a worker which serves
+   *          no task. Then the workflow is the most specific level
+   * @param adapterId The adapter ID
+   * @return The settings, empty where no level says anything
+   */
+  default Camunda8WorkerSettings workerSettingsFor(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final String taskDefinition,
+      final String adapterId) {
+
+    final var levels = new ArrayList<Camunda8WorkerKeys>();
+    final var module = workflowModuleId != null
+        ? workflowModules().get(workflowModuleId)
+        : null;
+    final var workflow = (module != null) && (bpmnProcessId != null)
+        ? module.workflows().get(bpmnProcessId)
+        : null;
+    final var perTask = taskLevelKeys(workflowModuleId, bpmnProcessId, taskDefinition, adapterId);
+    if (perTask != null) {
+      levels.add(workerKeysOf(perTask, Camunda8WorkerKeys.Level.TASK,
+          Camunda8WorkerKeys.sectionOfATask(workflowModuleId, bpmnProcessId, taskDefinition, adapterId)));
+    }
+    final var perWorkflow = workflow != null
+        ? workflow.adapters().get(adapterId)
+        : null;
+    if (perWorkflow != null) {
+      levels.add(workerKeysOf(perWorkflow, Camunda8WorkerKeys.Level.WORKFLOW,
+          Camunda8WorkerKeys.sectionOfAWorkflow(workflowModuleId, bpmnProcessId, adapterId)));
+    }
+    final var perModule = module != null
+        ? module.adapters().get(adapterId)
+        : null;
+    if (perModule != null) {
+      levels.add(workerKeysOf(perModule, Camunda8WorkerKeys.Level.WORKFLOW_MODULE,
+          Camunda8WorkerKeys.sectionOfAWorkflowModule(workflowModuleId, adapterId)));
+    }
+    final var adapter = adapters().get(adapterId);
+    if (adapter != null) {
+      levels.add(workerKeysOf(adapter, Camunda8WorkerKeys.Level.ADAPTER, "vanillabp.adapters.%s".formatted(adapterId)));
+    }
+    return Camunda8WorkerSettings.resolve(levels);
+
+  }
+
+  /**
+   * What every workflow module, workflow and task of the configuration says about the workers of
+   * one adapter id. The checks at startup read all of it, also a section no worker uses.
+   *
+   * @param adapterId The adapter ID
+   * @return One entry per section which exists
+   */
+  default List<Camunda8WorkerKeys> workerKeysBelowTheAdapter(
+      final String adapterId) {
+
+    final var sections = new ArrayList<Camunda8WorkerKeys>();
+    workflowModules().forEach((
+        moduleId,
+        module) -> {
+      final var perModule = module.adapters().get(adapterId);
+      if (perModule != null) {
+        sections.add(workerKeysOf(perModule, Camunda8WorkerKeys.Level.WORKFLOW_MODULE,
+            Camunda8WorkerKeys.sectionOfAWorkflowModule(moduleId, adapterId)));
+      }
+      module.workflows().forEach((
+          workflowId,
+          workflow) -> {
+        final var perWorkflow = workflow.adapters().get(adapterId);
+        if (perWorkflow != null) {
+          sections.add(workerKeysOf(perWorkflow, Camunda8WorkerKeys.Level.WORKFLOW,
+              Camunda8WorkerKeys.sectionOfAWorkflow(moduleId, workflowId, adapterId)));
+        }
+        workflow.tasks().forEach((
+            taskId,
+            task) -> {
+          final var perTask = task.adapters().get(adapterId);
+          if (perTask != null) {
+            sections.add(workerKeysOf(perTask, Camunda8WorkerKeys.Level.TASK,
+                Camunda8WorkerKeys.sectionOfATask(moduleId, workflowId, taskId, adapterId)));
+          }
+        });
+      });
+    });
+    return sections;
+
+  }
+
+  /**
+   * What one level says about the workers of its scope. The times were checked before, see
+   * {@link Camunda8TimesWrittenAsIsoDurations}.
+   */
+  private static Camunda8WorkerKeys workerKeysOf(
+      final WorkerKeys keys,
+      final Camunda8WorkerKeys.Level level,
+      final String section) {
+
+    return new Camunda8WorkerKeys(
+        level, section, keys.maxJobsActive().orElse(null), keys
+            .pollInterval()
+            .map(IsoDuration::parse)
+            .orElse(null), keys
+                .requestTimeout()
+                .map(IsoDuration::parse)
+                .orElse(null), keys.streamEnabled().orElse(null), keys
+                    .streamTimeout()
+                    .map(IsoDuration::parse)
+                    .orElse(null), keys
+                        .streamInactivityTimeout()
+                        .map(IsoDuration::parse)
+                        .orElse(null), keys.jobLease().orElse(null), keys.name().orElse(null));
+
+  }
 
   /**
    * The Camunda 8 tenant configured for one workflow module of one adapter id. It is the
@@ -551,10 +673,82 @@ public interface VanillaBpCamunda8Properties {
   }
 
   /**
+   * The settings of a worker which every level may write: the adapter, a workflow module, a
+   * workflow and a task.
+   */
+  interface WorkerKeys {
+
+    /**
+     * How many jobs one worker may hold at the same time.
+     *
+     * @return The number, empty where this level says nothing
+     */
+    Optional<Integer> maxJobsActive();
+
+    /**
+     * How long a worker waits between two activation requests.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
+     *
+     * @return The interval as written, checked before it is read
+     */
+    Optional<String> pollInterval();
+
+    /**
+     * How long an activation request waits at the cluster.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
+     *
+     * @return The timeout as written, checked before it is read
+     */
+    Optional<String> requestTimeout();
+
+    /**
+     * Whether the cluster pushes the jobs to the worker.
+     *
+     * @return The setting, empty where this level says nothing
+     */
+    Optional<Boolean> streamEnabled();
+
+    /**
+     * How long a job stream stays open before the client opens it again.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
+     *
+     * @return The timeout as written, checked before it is read
+     */
+    Optional<String> streamTimeout();
+
+    /**
+     * How long a job stream may bring no job before the client opens it again.
+     * It is text, because an ISO-8601 duration such as <code>PT5S</code> is the only form the
+     * adapter accepts, and SmallRye would read other forms in its own way.
+     *
+     * @return The timeout as written, checked before it is read
+     */
+    Optional<String> streamInactivityTimeout();
+
+    /**
+     * Whether the workers lease their activations.
+     *
+     * @return The setting, empty where this level says nothing
+     */
+    Optional<Camunda8AdapterConfiguration.JobLease> jobLease();
+
+    /**
+     * The name of the workers, which Operate shows next to a job.
+     *
+     * @return The name, empty where this level says nothing
+     */
+    Optional<String> name();
+
+  }
+
+  /**
    * The Camunda 8 connection keys of one <code>vanillabp.adapters.&lt;id&gt;</code>
    * section (see {@link Camunda8AdapterConfiguration} for the semantics).
    */
-  interface Camunda8AdapterKeys {
+  interface Camunda8AdapterKeys extends WorkerKeys {
 
     /**
      * Connection mode: <code>self-managed</code> (default) or <code>saas</code>.
@@ -777,6 +971,7 @@ public interface VanillaBpCamunda8Properties {
      *
      * @return What the application decided
      */
+    @Override
     Optional<Camunda8AdapterConfiguration.JobLease> jobLease();
 
     /**
@@ -820,6 +1015,7 @@ public interface VanillaBpCamunda8Properties {
      *
      * @return The worker's job capacity
      */
+    @Override
     Optional<Integer> maxJobsActive();
 
     /**
@@ -830,6 +1026,7 @@ public interface VanillaBpCamunda8Properties {
      *
      * @return The poll interval as written, checked before it is read
      */
+    @Override
     Optional<String> pollInterval();
 
     /**
@@ -840,6 +1037,7 @@ public interface VanillaBpCamunda8Properties {
      *
      * @return The request timeout as written, checked before it is read
      */
+    @Override
     Optional<String> requestTimeout();
 
     /**
@@ -848,6 +1046,7 @@ public interface VanillaBpCamunda8Properties {
      *
      * @return Whether job streaming is switched on
      */
+    @Override
     Optional<Boolean> streamEnabled();
 
     /**
@@ -858,6 +1057,7 @@ public interface VanillaBpCamunda8Properties {
      *
      * @return The stream timeout as written, checked before it is read
      */
+    @Override
     Optional<String> streamTimeout();
 
     /**
@@ -1151,7 +1351,7 @@ public interface VanillaBpCamunda8Properties {
    * The scope-specific Camunda 8 keys of one <code>adapters.&lt;id&gt;</code>
    * section below a workflow-module/workflow/task level.
    */
-  interface Camunda8ScopedKeys {
+  interface Camunda8ScopedKeys extends WorkerKeys {
 
     /**
      * The worker's job timeout (lock duration) at this level.

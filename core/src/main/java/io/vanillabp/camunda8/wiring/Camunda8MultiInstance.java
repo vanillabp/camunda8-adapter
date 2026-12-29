@@ -746,7 +746,7 @@ public final class Camunda8MultiInstance {
    * element of that id. A model file may hold several processes. So the owning process is
    * part of the question.
    */
-  private static CallActivity callActivityOf(
+  static CallActivity callActivityOf(
       final BpmnModelInstance model,
       final String bpmnProcessId,
       final String callActivityId) {
@@ -1439,7 +1439,7 @@ public final class Camunda8MultiInstance {
   /**
    * The process a flow element belongs to. A model file may hold several.
    */
-  private static String owningProcessId(
+  static String owningProcessId(
       final FlowElement flowElement) {
 
     var current = flowElement.getParentElement();

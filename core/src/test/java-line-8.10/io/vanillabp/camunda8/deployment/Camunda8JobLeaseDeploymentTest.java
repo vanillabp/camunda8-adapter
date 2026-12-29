@@ -1,5 +1,6 @@
 package io.vanillabp.camunda8.deployment;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Answers.RETURNS_SELF;
 import static org.mockito.Mockito.mock;
@@ -18,6 +19,8 @@ import io.camunda.client.api.worker.JobWorkerBuilderStep1;
 import io.vanillabp.camunda8.TestCollaborators;
 import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
 import io.vanillabp.camunda8.client.Camunda8ClientFactory;
+import io.vanillabp.camunda8.client.Camunda8WorkerKeys;
+import io.vanillabp.camunda8.client.Camunda8WorkerSettings;
 import io.vanillabp.camunda8.wiring.Camunda8JobTimeoutResolver;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -48,7 +51,8 @@ public class Camunda8JobLeaseDeploymentTest {
 
     final var builder = aWorkerBuilder();
 
-    adapterWhich(Camunda8AdapterConfiguration.JobLease.USE).leaseTheActivations(builder);
+    adapterWhich(Camunda8AdapterConfiguration.JobLease.USE).leaseTheActivations(builder,
+        settings(Camunda8AdapterConfiguration.JobLease.USE));
 
     verify(builder).withLease(true);
 
@@ -61,7 +65,8 @@ public class Camunda8JobLeaseDeploymentTest {
     final var builder = aWorkerBuilder();
 
     adapterWhich(Camunda8AdapterConfiguration.JobLease.USE)
-        .leaseUnlessATaskStaysOpen(builder, MODULE, List.of(served(SYNCHRONOUS_TASK)));
+        .leaseUnlessATaskStaysOpen(builder, MODULE, List.of(served(SYNCHRONOUS_TASK)),
+            settings(Camunda8AdapterConfiguration.JobLease.USE));
 
     verify(builder).withLease(true);
 
@@ -75,7 +80,8 @@ public class Camunda8JobLeaseDeploymentTest {
 
     adapterWhich(Camunda8AdapterConfiguration.JobLease.USE)
         .leaseUnlessATaskStaysOpen(
-            builder, MODULE, List.of(served(SYNCHRONOUS_TASK), served(ASYNCHRONOUS_TASK)));
+            builder, MODULE, List.of(served(SYNCHRONOUS_TASK), served(ASYNCHRONOUS_TASK)),
+            settings(Camunda8AdapterConfiguration.JobLease.USE));
 
     verify(builder, never()).withLease(true);
     assertTrue(
@@ -91,7 +97,7 @@ public class Camunda8JobLeaseDeploymentTest {
     final var builder = aWorkerBuilder();
 
     adapterWhich(Camunda8AdapterConfiguration.JobLease.USE)
-        .leaseUnlessATaskStaysOpen(builder, MODULE, null);
+        .leaseUnlessATaskStaysOpen(builder, MODULE, null, settings(Camunda8AdapterConfiguration.JobLease.USE));
 
     verify(builder, never()).withLease(true);
 
@@ -104,12 +110,54 @@ public class Camunda8JobLeaseDeploymentTest {
     final var adapter = adapterWhich(Camunda8AdapterConfiguration.JobLease.DO_NOT_USE);
 
     final var listener = aWorkerBuilder();
-    adapter.leaseTheActivations(listener);
+    adapter.leaseTheActivations(listener, settings(Camunda8AdapterConfiguration.JobLease.DO_NOT_USE));
     final var task = aWorkerBuilder();
-    adapter.leaseUnlessATaskStaysOpen(task, MODULE, List.of(served(SYNCHRONOUS_TASK)));
+    adapter.leaseUnlessATaskStaysOpen(task, MODULE, List.of(served(SYNCHRONOUS_TASK)),
+        settings(Camunda8AdapterConfiguration.JobLease.DO_NOT_USE));
 
     assertTrue(mockingDetails(listener).getInvocations().isEmpty());
     assertTrue(mockingDetails(task).getInvocations().isEmpty());
+
+  }
+
+  @Test
+  @DisplayName("A lease written for the asynchronous task itself ends the start, because it could never work")
+  public void aLeaseWrittenForAnAsynchronousTaskEndsTheStart() {
+
+    final var configuration = new Camunda8AdapterConfiguration();
+    configuration.setRestAddress("http://localhost:65535");
+    configuration.setJobLease(Camunda8AdapterConfiguration.JobLease.DO_NOT_USE);
+    final var clientFactory = new Camunda8ClientFactory("c8", configuration);
+    final var section = Camunda8WorkerKeys.sectionOfATask(MODULE, PROCESS, ASYNCHRONOUS_TASK, "c8");
+    clientFactory.provideWorkerSettingsResolver((
+        module,
+        process,
+        task) -> Camunda8WorkerSettings.resolve(List.of(
+            new Camunda8WorkerKeys(
+                Camunda8WorkerKeys.Level.TASK, section, null, null, null, null, null, null, Camunda8AdapterConfiguration.JobLease.USE, null))));
+    final var adapter = adapter(configuration, clientFactory);
+    final var served = List.of(served(ASYNCHRONOUS_TASK));
+    final var settings = adapter.workerSettingsOf(MODULE, served, "task", ASYNCHRONOUS_TASK);
+
+    final var refusal = assertThrows(
+        IllegalStateException.class,
+        () -> adapter.leaseUnlessATaskStaysOpen(aWorkerBuilder(), MODULE, served, settings));
+
+    assertTrue(refusal.getMessage().contains(section
+        + ".job-lease"), refusal.getMessage());
+    assertTrue(refusal.getMessage().contains("@TaskId"), refusal.getMessage());
+
+  }
+
+  /**
+   * The settings of a worker where only the adapter level says something.
+   */
+  private static Camunda8WorkerSettings settings(
+      final Camunda8AdapterConfiguration.JobLease jobLease) {
+
+    final var configuration = new Camunda8AdapterConfiguration();
+    configuration.setJobLease(jobLease);
+    return Camunda8WorkerSettings.ofTheAdapter("c8", configuration);
 
   }
 
@@ -137,6 +185,14 @@ public class Camunda8JobLeaseDeploymentTest {
     // an address nothing listens on: nothing here contacts a cluster
     configuration.setRestAddress("http://localhost:65535");
     configuration.setJobLease(jobLease);
+    return adapter(configuration, new Camunda8ClientFactory("c8", configuration));
+
+  }
+
+  private static Camunda8DeploymentService adapter(
+      final Camunda8AdapterConfiguration configuration,
+      final Camunda8ClientFactory clientFactory) {
+
     final var core = new Camunda8DeploymentServiceTest.NoOpInvoker() {
 
       @Override
@@ -151,7 +207,7 @@ public class Camunda8JobLeaseDeploymentTest {
 
     };
     return DeploymentServiceUnderTest.of(
-        "c8", new Camunda8ClientFactory("c8", configuration), TestCollaborators
+        "c8", clientFactory, TestCollaborators
             .of(core),
         (
             module,

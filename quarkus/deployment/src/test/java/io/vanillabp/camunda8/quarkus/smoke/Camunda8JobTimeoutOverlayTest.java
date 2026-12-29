@@ -14,14 +14,17 @@ import io.camunda.client.impl.basicauth.BasicAuthCredentialsProvider;
 import io.quarkus.arc.Arc;
 import io.quarkus.test.QuarkusExtensionTest;
 import io.smallrye.config.SmallRyeConfig;
+import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
 import io.vanillabp.camunda8.client.Camunda8AuthConfiguration;
 import io.vanillabp.camunda8.client.Camunda8Authentication;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
 import io.vanillabp.camunda8.client.Camunda8VirtualThreadExecutor;
+import io.vanillabp.camunda8.client.Camunda8WorkerSettings;
 import io.vanillabp.camunda8.quarkus.runtime.VanillaBpCamunda8Properties;
 import io.vanillabp.camunda8.wiring.Camunda8JobTimeoutResolver;
 import io.vanillabp.camunda8.wiring.Camunda8RetryBackoffResolver;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
+import io.vanillabp.integration.adapter.spi.AdapterConfigurationKeys;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -79,6 +82,82 @@ public class Camunda8JobTimeoutOverlayTest {
     Assertions.assertEquals(
         Duration.ofSeconds(30),
         overlay.jobTimeoutFor("unknown-module", "SomeProcess", "someTask", "c8"));
+
+  }
+
+  @Test
+  public void everyWorkerSettingResolvesThroughAllFourLevels() {
+
+    final var overlay = overlay();
+
+    assertWorker(
+        overlay.workerSettingsFor("test-app", "TaskProcess", "happyTask", "c8"), 1, Duration.ofMillis(1000),
+        Duration.ofSeconds(11), false, Duration.ofMinutes(60), Duration.ofMinutes(1),
+        Camunda8AdapterConfiguration.JobLease.DO_NOT_USE, "of-the-task");
+    assertWorker(
+        overlay.workerSettingsFor("test-app", "TaskProcess", "other", "c8"), 2, Duration.ofMillis(2000),
+        Duration.ofSeconds(12), true, Duration.ofMinutes(120), Duration.ofMinutes(2),
+        Camunda8AdapterConfiguration.JobLease.USE, "of-the-workflow");
+    // a worker which serves no task reads the workflow level
+    assertWorker(
+        overlay.workerSettingsFor("test-app", "TaskProcess", null, "c8"), 2, Duration.ofMillis(2000),
+        Duration.ofSeconds(12), true, Duration.ofMinutes(120), Duration.ofMinutes(2),
+        Camunda8AdapterConfiguration.JobLease.USE, "of-the-workflow");
+    assertWorker(
+        overlay.workerSettingsFor("test-app", "Other", "any", "c8"), 3, Duration.ofMillis(3000), Duration.ofSeconds(13),
+        false, Duration.ofMinutes(180), Duration.ofMinutes(3), Camunda8AdapterConfiguration.JobLease.DO_NOT_USE,
+        "of-the-module");
+    assertWorker(
+        overlay.workerSettingsFor("unknown-module", "Other", "any", "c8"), 24, Duration.ofMillis(250),
+        Duration.ofSeconds(20), true, Duration.ofMinutes(30), Duration.ofMinutes(4),
+        Camunda8AdapterConfiguration.JobLease.USE, "of-the-adapter");
+    // the deployment service asks the same resolver, through the factory of the adapter id
+    Assertions.assertEquals(
+        overlay.workerSettingsFor("test-app", "TaskProcess", "happyTask", "c8"),
+        Arc
+            .container()
+            .instance(Camunda8ClientFactoryRegistry.class)
+            .get()
+            .getFactory("c8")
+            .getWorkerSettingsResolver()
+            .workerSettingsFor("test-app", "TaskProcess", "happyTask"));
+    Assertions.assertTrue(
+        overlay.workerSettingsFor("test-app", "TaskProcess", "happyTask", "unknown-adapter").name().isEmpty());
+    Assertions.assertEquals(3, overlay.workerKeysBelowTheAdapter("c8").size());
+
+  }
+
+  @Test
+  public void thePlatformFindsTheKeysOfThisAdapterAsABean() {
+
+    Assertions.assertTrue(
+        Arc
+            .container()
+            .select(AdapterConfigurationKeys.class)
+            .stream()
+            .anyMatch(keys -> "camunda8".equals(keys.getAdapterType())));
+
+  }
+
+  private static void assertWorker(
+      final Camunda8WorkerSettings settings,
+      final int maxJobsActive,
+      final Duration pollInterval,
+      final Duration requestTimeout,
+      final boolean streamEnabled,
+      final Duration streamTimeout,
+      final Duration streamInactivityTimeout,
+      final Camunda8AdapterConfiguration.JobLease jobLease,
+      final String name) {
+
+    Assertions.assertEquals(maxJobsActive, settings.maxJobsActive().orElseThrow().value());
+    Assertions.assertEquals(pollInterval, settings.pollInterval().orElseThrow().value());
+    Assertions.assertEquals(requestTimeout, settings.requestTimeout().orElseThrow().value());
+    Assertions.assertEquals(streamEnabled, settings.streamEnabled().orElseThrow().value());
+    Assertions.assertEquals(streamTimeout, settings.streamTimeout().orElseThrow().value());
+    Assertions.assertEquals(streamInactivityTimeout, settings.streamInactivityTimeout().orElseThrow().value());
+    Assertions.assertEquals(jobLease, settings.jobLease().orElseThrow().value());
+    Assertions.assertEquals(name, settings.name().orElseThrow().value());
 
   }
 

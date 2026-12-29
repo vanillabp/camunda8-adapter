@@ -273,7 +273,7 @@ public class EveryKeyIsKnownToTheIdeTest {
    * class of VanillaBP, it adds a level whose key the application chooses. A class of VanillaBP
    * which is not in a map adds a level named after the property.
    */
-  private static void collectKeys(
+  static void collectKeys(
       final String prefix,
       final Class<?> type,
       final Map<String, Type> keys) {

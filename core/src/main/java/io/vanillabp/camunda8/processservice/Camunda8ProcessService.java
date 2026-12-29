@@ -2538,8 +2538,8 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
    * process decided on the values at the moment of the call, however often the aggregate was
    * pushed since. A called instance continues the aggregate if it carries the id of the
    * aggregate. The propagation of the call activity hands over that variable. The walk stops
-   * at a called process which does not carry it. What that one calls is not the business of
-   * this aggregate.
+   * at a called process which does not carry it, and at one which this application serves on
+   * another aggregate. What that one calls is not the business of this aggregate.
    * <p>
    * The called instances are found through the query API. A called instance which the
    * exporter has not reported yet is not found, and keeps what it was given at the call. See
@@ -2570,6 +2570,13 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
             .send()
             .join()
             .items()
+            .stream()
+            // both aggregates may have numbers as ids. So a called workflow with an aggregate of
+            // its own may carry the same id by chance, and its values are its own
+            .filter(instance -> !clientFactory
+                .getCalledWorkflows()
+                .workOnAnAggregateOfTheirOwn(
+                    request.workflowModuleId(), request.bpmnProcessId(), instance.getProcessDefinitionId()))
             .forEach(instance -> called.add(instance.getProcessInstanceKey()));
       }
       for (final var calledInstanceKey : called) {

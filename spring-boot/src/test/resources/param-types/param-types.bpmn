@@ -16,6 +16,7 @@
       <bpmn:outgoing>hugeToLong_in</bpmn:outgoing>
       <bpmn:outgoing>hugeToDouble_in</bpmn:outgoing>
       <bpmn:outgoing>totalTextToInt_in</bpmn:outgoing>
+      <bpmn:outgoing>momentToInstant_in</bpmn:outgoing>
     </bpmn:parallelGateway>
     <bpmn:serviceTask id="totalToDouble">
       <bpmn:extensionElements>
@@ -107,6 +108,16 @@
       <bpmn:incoming>totalTextToInt_in</bpmn:incoming>
       <bpmn:outgoing>totalTextToInt_out</bpmn:outgoing>
     </bpmn:serviceTask>
+    <bpmn:serviceTask id="momentToInstant">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="momentToInstant" />
+        <zeebe:ioMapping>
+          <zeebe:input source="=string(now())" target="moment" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:incoming>momentToInstant_in</bpmn:incoming>
+      <bpmn:outgoing>momentToInstant_out</bpmn:outgoing>
+    </bpmn:serviceTask>
     <bpmn:sequenceFlow id="totalToDouble_in" sourceRef="PT_Fork" targetRef="totalToDouble" />
     <bpmn:sequenceFlow id="totalToDouble_out" sourceRef="totalToDouble" targetRef="totalToDouble_end" />
     <bpmn:endEvent id="totalToDouble_end">
@@ -151,6 +162,11 @@
     <bpmn:sequenceFlow id="totalTextToInt_out" sourceRef="totalTextToInt" targetRef="totalTextToInt_end" />
     <bpmn:endEvent id="totalTextToInt_end">
       <bpmn:incoming>totalTextToInt_out</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="momentToInstant_in" sourceRef="PT_Fork" targetRef="momentToInstant" />
+    <bpmn:sequenceFlow id="momentToInstant_out" sourceRef="momentToInstant" targetRef="momentToInstant_end" />
+    <bpmn:endEvent id="momentToInstant_end">
+      <bpmn:incoming>momentToInstant_out</bpmn:incoming>
     </bpmn:endEvent>
   </bpmn:process>
 </bpmn:definitions>

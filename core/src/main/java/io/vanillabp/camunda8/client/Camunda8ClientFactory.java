@@ -4,6 +4,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -17,6 +18,7 @@ import io.camunda.client.CamundaClientBuilder;
 import io.camunda.client.api.worker.JobWorker;
 import io.vanillabp.camunda8.deployment.Camunda8DeployedProcesses;
 import io.vanillabp.camunda8.wiring.Camunda8JobTimeoutResolver;
+import io.vanillabp.camunda8.wiring.Camunda8WorkerSettingsResolver;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
@@ -738,7 +740,18 @@ public class Camunda8ClientFactory implements AutoCloseable {
    * more paths than it is opened on: the module which stops, the backstop below, and an
    * extension which closes its own.
    */
-  private final List<JobWorker> openWorkers = new LinkedList<>();
+  private final List<OpenWorker> openWorkers = new LinkedList<>();
+
+  /**
+   * An open worker and how long its activation request waits at the cluster.
+   *
+   * @param worker The worker
+   * @param requestTimeout Its own timeout, or <code>null</code> where it uses the client's
+   */
+  private record OpenWorker(
+                            JobWorker worker,
+                            Duration requestTimeout) {
+  }
 
   /**
    * Adds a worker which just opened on this client to that count. Then it runs the check
@@ -748,12 +761,15 @@ public class Camunda8ClientFactory implements AutoCloseable {
    * which is how every worker of the adapter and of an extension reaches this client.
    *
    * @param worker The worker which just opened
+   * @param requestTimeout How long its activation request waits at the cluster, or
+   *          <code>null</code> where it uses the request timeout of the client
    */
   void aWorkerWasOpened(
-      final JobWorker worker) {
+      final JobWorker worker,
+      final Duration requestTimeout) {
 
     synchronized (openWorkers) {
-      openWorkers.add(worker);
+      openWorkers.add(new OpenWorker(worker, requestTimeout));
     }
     openWorkerCheck.run();
 
@@ -768,8 +784,31 @@ public class Camunda8ClientFactory implements AutoCloseable {
   public int countTheOpenWorkers() {
 
     synchronized (openWorkers) {
-      openWorkers.removeIf(JobWorker::isClosed);
+      openWorkers.removeIf(open -> open.worker().isClosed());
       return openWorkers.size();
+    }
+
+  }
+
+  /**
+   * The longest time an activation request of the open workers waits at the cluster. A shutdown
+   * cannot end before that request was answered.
+   *
+   * @param requestTimeoutOfTheClient What a worker without a timeout of its own uses
+   * @return The longest timeout, the one of the client where no worker is open
+   */
+  public Duration longestRequestTimeoutOfTheOpenWorkers(
+      final Duration requestTimeoutOfTheClient) {
+
+    synchronized (openWorkers) {
+      return openWorkers
+          .stream()
+          .filter(open -> !open.worker().isClosed())
+          .map(open -> open.requestTimeout() == null
+              ? requestTimeoutOfTheClient
+              : open.requestTimeout())
+          .max(Comparator.naturalOrder())
+          .orElse(requestTimeoutOfTheClient);
     }
 
   }
@@ -855,6 +894,96 @@ public class Camunda8ClientFactory implements AutoCloseable {
   public Camunda8JobTimeoutResolver getJobTimeoutResolver() {
 
     return jobTimeoutResolver;
+
+  }
+
+  /**
+   * Answers whether a called process runs a workflow of its own, on another workflow aggregate
+   * than its caller.
+   */
+  @FunctionalInterface
+  public interface CalledWorkflows {
+
+    /**
+     * Whether this application serves the called process on another workflow aggregate.
+     *
+     * @param workflowModuleId The workflow module of the caller
+     * @param callingBpmnProcessId The PLAIN BPMN process ID of the caller
+     * @param calledBpmnProcessId The called process, as the cluster knows it
+     * @return Whether it does. It is <code>false</code> for a process nobody here serves
+     */
+    boolean workOnAnAggregateOfTheirOwn(
+        String workflowModuleId,
+        String callingBpmnProcessId,
+        String calledBpmnProcessId);
+
+  }
+
+  /**
+   * Which called processes are workflows of their own. The deployment service provides it,
+   * because it knows what the application serves. The process service asks it before it writes
+   * the values of a caller into a called instance.
+   */
+  private volatile CalledWorkflows calledWorkflows = (
+      workflowModuleId,
+      callingBpmnProcessId,
+      calledBpmnProcessId) -> false;
+
+  /**
+   * Hands over what the application serves behind a call activity. The deployment service calls
+   * this while it is created.
+   *
+   * @param calledWorkflows Answers which called processes are workflows of their own
+   */
+  public void provideCalledWorkflows(
+      final CalledWorkflows calledWorkflows) {
+
+    this.calledWorkflows = calledWorkflows;
+
+  }
+
+  /**
+   * Which called processes are workflows of their own.
+   *
+   * @return What answers it, never <code>null</code>
+   */
+  public CalledWorkflows getCalledWorkflows() {
+
+    return calledWorkflows;
+
+  }
+
+  /**
+   * Resolves the settings of a worker of this adapter id. It lives here for the same reason as
+   * {@link #jobTimeoutResolver}: an extension which opens a worker of its own asks for them.
+   * Until the platform provided one, it answers with the adapter level.
+   */
+  private volatile Camunda8WorkerSettingsResolver workerSettingsResolver = (
+      workflowModuleId,
+      bpmnProcessId,
+      taskDefinition) -> Camunda8WorkerSettings.ofTheAdapter(getAdapterId(), getConfiguration());
+
+  /**
+   * Hands over the resolver of the worker settings. The platform module calls this while the
+   * beans of the adapter are created.
+   *
+   * @param workerSettingsResolver The resolver reading this adapter's configuration
+   */
+  public void provideWorkerSettingsResolver(
+      final Camunda8WorkerSettingsResolver workerSettingsResolver) {
+
+    this.workerSettingsResolver = workerSettingsResolver;
+
+  }
+
+  /**
+   * The resolver which answers how a worker of this adapter id is set up.
+   *
+   * @return That resolver, never <code>null</code>
+   */
+  public Camunda8WorkerSettingsResolver getWorkerSettingsResolver() {
+
+    return workerSettingsResolver;
 
   }
 

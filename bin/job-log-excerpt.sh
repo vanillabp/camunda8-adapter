@@ -38,7 +38,8 @@ max_lines=30
 # Only what the step printed. The BOM sits in front of the first line of each step, the colours
 # come from the script echo and from tools which think they write to a terminal. The gh CLI
 # writes a colour code as the visible text '^[[36m' unless it is told to keep escape sequences,
-# so both forms are removed.
+# so both forms are removed. GitHub puts its own '##[error]' in front of an error of Maven. That
+# mark goes too, or the line would count as one of the runner.
 plain() {
   LC_ALL=C sed -E \
     -e 's/^\xEF\xBB\xBF//' \
@@ -46,7 +47,8 @@ plain() {
     -e 's/^\xEF\xBB\xBF//' \
     -e 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?//' \
     -e 's/\x1B\[[0-9;]*[A-Za-z]//g' \
-    -e 's/\^\[\[[0-9;]*[A-Za-z]//g'
+    -e 's/\^\[\[[0-9;]*[A-Za-z]//g' \
+    -e 's/^##\[error\](\[ERROR\])/\1/'
 }
 
 # The lines of the step which broke first: from its '##[group]Run' header up to the runner's
@@ -68,11 +70,12 @@ failed_step() {
 }
 
 # Maven names its own failures. These lines repeat after every failure and say nothing about
-# this one.
+# this one. The last command reads to the end, unlike 'head'. A 'head' closes the pipe early, the
+# writer in front of it then ends with an error, and 'pipefail' ends the whole script.
 maven_summary() {
   grep -aE '^\[ERROR\]' \
     | grep -avE '^\[ERROR\][[:space:]]*$|-> \[Help|\[Help [0-9]+\] http|To see the full stack trace|Re-run Maven using|For more information about the errors|After correcting the problems|mvn <args> -rf|See dump files|See /home/runner/' \
-    | head -"$max_lines" || true
+    | sed -n "1,${max_lines}p" || true
 }
 
 # What a step printed after GitHub's echo of it. The echo of a 'run' step ends with the first
@@ -99,7 +102,7 @@ excerpt() {
 }
 
 self_test() {
-  local got failures=0
+  local got status failures=0
   # global, because the EXIT trap runs after this function has returned
   playground=$(mktemp -d)
   trap 'rm -rf "$playground"' EXIT
@@ -158,15 +161,49 @@ LOG
   } > "$playground/long.log"
   for i in $(seq 11 40); do echo "output $i"; done > "$playground/long.expected"
 
+  # GitHub marks the errors of Maven with '##[error]' of its own where a problem matcher is
+  # active. They are still Maven's lines and not the runner's.
+  cat > "$playground/marked.log" <<'LOG'
+2026-12-28T03:06:47.8908858Z ##[group]Run mvn -B clean install
+2026-12-28T03:06:47.8949572Z ##[endgroup]
+2026-12-28T03:11:37.0000000Z [INFO] Building core
+2026-12-28T03:11:37.1000000Z ##[error][ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0
+2026-12-28T03:11:37.2000000Z ##[error][ERROR]
+2026-12-28T03:11:37.3000000Z ##[error][ERROR] There are test failures.
+2026-12-28T03:11:37.4000000Z ##[error][ERROR] Re-run Maven using the -X switch to enable full debug logging.
+2026-12-28T03:11:37.5453707Z ##[error]Process completed with exit code 1.
+LOG
+  printf '%s\n' \
+    '[ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0' \
+    '[ERROR] There are test failures.' > "$playground/marked.expected"
+
+  # A Maven step with so many errors that they do not fit into a pipe. Whoever stops reading
+  # after thirty lines ends the writer in front, and then this script prints nothing at all.
+  {
+    echo '2026-10-13T04:01:00.0000000Z ##[group]Run mvn -B clean install'
+    echo '2026-10-13T04:01:00.0000000Z ##[endgroup]'
+    seq 1 60000 | sed 's|.*|2026-10-13T04:01:01.0000000Z [ERROR] error & which says at some length what went wrong and in which class it did, so the log gets long|'
+    echo '2026-10-13T04:01:02.0000000Z ##[error]Process completed with exit code 1.'
+  } > "$playground/huge.log"
+  for i in $(seq 1 30); do
+    echo "[ERROR] error $i which says at some length what went wrong and in which class it did, so the log gets long"
+  done > "$playground/huge.expected"
+
   # A log in which nothing failed has nothing to quote.
   printf '%s\n' \
     '2026-10-13T04:01:00.0000000Z ##[group]Run true' \
     '2026-10-13T04:01:00.0000000Z ##[endgroup]' > "$playground/quiet.log"
   : > "$playground/quiet.expected"
 
-  for case in maven shell long quiet; do
-    got=$(excerpt < "$playground/$case.log")
-    if [ "$got" = "$(cat "$playground/$case.expected")" ]; then
+  for case in maven marked shell long huge quiet; do
+    # the script itself runs, as a workflow runs it. Inside '$(...)' bash switches 'set -e' off,
+    # so a call of the function would hide an error which ends the script
+    status=0
+    got=$(bash "$0" "$playground/$case.log") || status=$?
+    if [ "$status" -ne 0 ]; then
+      echo "job-log-excerpt: the $case log ended the script with exit code $status" >&2
+      failures=$((failures + 1))
+    elif [ "$got" = "$(cat "$playground/$case.expected")" ]; then
       echo "job-log-excerpt: the $case log gives the excerpt it should"
     else
       echo "job-log-excerpt: the $case log gives a wrong excerpt. Expected:" >&2

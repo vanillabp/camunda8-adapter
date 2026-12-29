@@ -87,9 +87,7 @@ final class Camunda8TimesWrittenAsIsoDurations {
     time(key, "startup-wait", adapter.startupWait());
     time(key, "workflow-visibility-timeout", adapter.workflowVisibilityTimeout());
     time(key, "ended-workflow-visibility-timeout", adapter.endedWorkflowVisibilityTimeout());
-    time(key, "poll-interval", adapter.pollInterval());
-    time(key, "request-timeout", adapter.requestTimeout());
-    time(key, "stream-timeout", adapter.streamTimeout());
+    timesOfAWorker(key, adapter);
     time(key, "keep-alive", adapter.keepAlive());
     time(key, "connect-timeout", adapter.connectTimeout());
     final var auth = adapter.auth();
@@ -133,7 +131,19 @@ final class Camunda8TimesWrittenAsIsoDurations {
             adapter) -> {
           time(adapterKey, "job-timeout", adapter.jobTimeout());
           time(adapterKey, "retry-backoff", adapter.retryBackoff());
+          timesOfAWorker(adapterKey, adapter);
         });
+
+  }
+
+  private void timesOfAWorker(
+      final String key,
+      final VanillaBpCamunda8Properties.WorkerKeys worker) {
+
+    time(key, "poll-interval", worker.pollInterval());
+    time(key, "request-timeout", worker.requestTimeout());
+    time(key, "stream-timeout", worker.streamTimeout());
+    time(key, "stream-inactivity-timeout", worker.streamInactivityTimeout());
 
   }
 

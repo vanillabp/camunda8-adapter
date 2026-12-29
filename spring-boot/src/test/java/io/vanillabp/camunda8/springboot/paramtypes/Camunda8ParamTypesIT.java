@@ -2,12 +2,14 @@ package io.vanillabp.camunda8.springboot.paramtypes;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,7 +38,7 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * Double and a whole number as a Long, whatever an aggregate shared. The interesting pairs
  * here are therefore not the pairs of another BPMS, and they are worth a test of their own.
  * <p>
- * The model has nine branches of one parallel gateway. Five of them reach their handler, and
+ * The model has ten branches of one parallel gateway. Six of them reach their handler, and
  * four fail before it. The branches fork because a job which can never succeed leaves an
  * incident behind and stays where it is. That must not stop the branch next to it. The test
  * reads the refusal from the incident which the cluster raises once the job's retries are
@@ -69,7 +71,8 @@ public class Camunda8ParamTypesIT extends SpringBootTestOnTheSharedCluster {
           "totalToBigDecimal",
           "rateToDouble",
           "countToLong",
-          "hugeToLong");
+          "hugeToLong",
+          "momentToInstant");
 
   /**
    * The branches whose conversion is refused before the handler is entered.
@@ -111,7 +114,7 @@ public class Camunda8ParamTypesIT extends SpringBootTestOnTheSharedCluster {
   }
 
   /**
-   * @return Whether every branch of the model has finished: the five which run have entered
+   * @return Whether every branch of the model has finished: the six which run have entered
    *         their handler, and the four which do not have left an incident behind
    */
   private boolean everyBranchSettled() {
@@ -126,7 +129,7 @@ public class Camunda8ParamTypesIT extends SpringBootTestOnTheSharedCluster {
   }
 
   /**
-   * The five pairs which are served, and the number each of them is served with.
+   * The six pairs which are served, and the value each of them is served with.
    */
   private void theValuesWhichArrive() {
 
@@ -164,6 +167,18 @@ public class Camunda8ParamTypesIT extends SpringBootTestOnTheSharedCluster {
         Long.valueOf(9007199254740993L),
         received.get("hugeToLong"),
         "a whole number above 2^53 arrives exactly, a long being able to hold it");
+
+    // the model writes '=string(now())', and the cluster answers with the text of FEEL, which
+    // names the zone after an '@'. The clock of the cluster is not the one of this JVM, so
+    // some minutes are allowed between the two, but less than the offset of a zone
+    final var moment = assertInstanceOf(Instant.class, received.get("momentToInstant"));
+    assertTrue(
+        Duration
+            .between(moment, Instant.now())
+            .abs()
+            .compareTo(Duration.ofMinutes(50)) < 0,
+        "the point in time is the one the cluster wrote, not the same digits in another zone: "
+            + moment);
 
   }
 

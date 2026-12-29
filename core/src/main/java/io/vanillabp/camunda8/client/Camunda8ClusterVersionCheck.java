@@ -112,15 +112,15 @@ public final class Camunda8ClusterVersionCheck {
    *
    * @param adapterId The adapter instance
    * @param clusterVersion The gateway version the cluster named in its topology
-   * @param leasesItsJobs Whether this adapter leases, see
-   *          {@link Camunda8AdapterConfiguration#leasesItsJobs()}
+   * @param keyWhichLeases The key which makes workers of this adapter lease, at whatever level, or
+   *          <code>null</code> where none of them leases
    */
   public static void logTheLeaseAdvice(
       final String adapterId,
       final String clusterVersion,
-      final boolean leasesItsJobs) {
+      final String keyWhichLeases) {
 
-    leaseAdvice(adapterId, clusterVersion, leasesItsJobs).ifPresent(log::warn);
+    leaseAdvice(adapterId, clusterVersion, keyWhichLeases).ifPresent(log::warn);
 
   }
 
@@ -130,16 +130,17 @@ public final class Camunda8ClusterVersionCheck {
    *
    * @param adapterId The adapter instance
    * @param clusterVersion The gateway version the cluster named, may be <code>null</code>
-   * @param leasesItsJobs Whether this adapter leases its jobs
+   * @param keyWhichLeases The key which makes workers of this adapter lease, or
+   *          <code>null</code> where none of them leases
    * @return The WARN line, or nothing where a lease costs nothing on this cluster or the
    *         adapter does not lease
    */
   static Optional<String> leaseAdvice(
       final String adapterId,
       final String clusterVersion,
-      final boolean leasesItsJobs) {
+      final String keyWhichLeases) {
 
-    if (!leasesItsJobs || !strandsALeasedJob(clusterVersion)) {
+    if ((keyWhichLeases == null) || !strandsALeasedJob(clusterVersion)) {
       return Optional.empty();
     }
     return Optional.of(
@@ -150,7 +151,7 @@ public final class Camunda8ClusterVersionCheck {
             + "reaches a worker which does not lease.")
             .formatted(
                 adapterId,
-                Camunda8AdapterConfiguration.propertyKey(adapterId, "job-lease"),
+                keyWhichLeases,
                 clusterVersion,
                 FIRST_8_10_WITHOUT_THE_LEASE_STALL,
                 Camunda8AdapterConfiguration.propertyKey(adapterId, "job-timeout"),

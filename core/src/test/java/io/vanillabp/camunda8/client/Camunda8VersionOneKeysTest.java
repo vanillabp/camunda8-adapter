@@ -63,20 +63,17 @@ public class Camunda8VersionOneKeysTest {
   }
 
   @Test
-  @DisplayName("A worker key below the adapter level names the adapter level, and its new name")
-  public void aWorkerKeyNamesTheAdapterLevel() {
+  @DisplayName("poll-request-timeout names request-timeout at the same level")
+  public void pollRequestTimeoutNamesRequestTimeout() {
 
-    final var lines = linesFor(
-        "vanillabp.workflow-modules.Demo.adapters.camunda8.poll-request-timeout",
-        "vanillabp.workflow-modules.Demo.workflows.Loan.adapters.camunda8.stream-enabled",
-        "vanillabp.workflow-modules.Demo.adapters.camunda8.pollInterval",
-        "vanillabp.workflow-modules.Demo.adapters.camunda8.stream-timeout");
+    final var lines = linesFor("vanillabp.workflow-modules.Demo.adapters.camunda8.poll-request-timeout");
 
-    assertEquals(4, lines.size(), lines::toString);
-    assertTrue(lines.get(0).contains("'vanillabp.adapters.camunda8.request-timeout'"), lines.get(0));
-    assertTrue(lines.get(1).contains("'vanillabp.adapters.camunda8.stream-enabled'"), lines.get(1));
-    assertTrue(lines.get(2).contains("'vanillabp.adapters.camunda8.poll-interval'"), lines.get(2));
-    assertTrue(lines.get(3).contains("'vanillabp.adapters.camunda8.stream-timeout'"), lines.get(3));
+    assertEquals(1, lines.size(), lines::toString);
+    assertTrue(
+        lines
+            .getFirst()
+            .contains("'vanillabp.workflow-modules.Demo.adapters.camunda8.request-timeout'"),
+        lines.getFirst());
 
   }
 
@@ -114,6 +111,9 @@ public class Camunda8VersionOneKeysTest {
         "vanillabp.adapters.camunda8.allow-connectors",
         "vanillabp.workflow-modules.Demo.adapters.camunda8.allow-connectors",
         "vanillabp.workflow-modules.Demo.adapters.camunda8.retry-backoff",
+        "vanillabp.workflow-modules.Demo.workflows.Loan.adapters.camunda8.stream-enabled",
+        "vanillabp.workflow-modules.Demo.adapters.camunda8.pollInterval",
+        "vanillabp.workflow-modules.Demo.adapters.camunda8.stream-timeout",
         "vanillabp.workflow-modules.Demo.adapters.camunda8.tenant-id",
         "vanillabp.workflow-modules.Demo.adapters.camunda8.report-errors-as-stack-trace",
         "vanillabp.workflow-modules.Demo.adapters.camunda7.task-timeout",

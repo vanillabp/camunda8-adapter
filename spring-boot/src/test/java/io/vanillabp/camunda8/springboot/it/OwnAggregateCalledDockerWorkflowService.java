@@ -68,8 +68,13 @@ public class OwnAggregateCalledDockerWorkflowService {
   }
 
   /**
-   * Builds the aggregate of the called workflow. The call activity hands no variable down,
-   * so the instance carries no id of the caller here.
+   * The id which the next aggregate gets, or <code>null</code> for a random one.
+   */
+  public static volatile String nextId;
+
+  /**
+   * Builds the aggregate of the called workflow. The call activity hands the id of the caller
+   * down, and the platform ignores it, because it is not the id of a called workflow.
    *
    * @param trigger What the cluster fired
    * @return The new aggregate
@@ -80,8 +85,9 @@ public class OwnAggregateCalledDockerWorkflowService {
 
     STARTS.incrementAndGet();
     final var aggregate = new OwnAggregateCalledDockerAggregate();
-    aggregate.setId("called-"
-        + UUID.randomUUID());
+    aggregate.setId(nextId != null
+        ? nextId
+        : "called-%s".formatted(UUID.randomUUID()));
     return aggregate;
 
   }
