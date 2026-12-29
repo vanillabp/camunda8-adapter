@@ -161,8 +161,9 @@ Four and not one because of the defect. Small and not large because every runnin
 database connection. Virtual threads are a regular mode, not a mode with a warning attached. A
 pinning probe over six combinations of driver and transaction manager measured no pinning at all.
 
-Everything except the stream timeout is configured on the CLIENT, not per worker, so an
-environment variable can still win. `Camunda8EnvironmentOverrides` compares what the adapter asked
+What the adapter level says is configured on the CLIENT, except the stream timeouts, the lease and
+the name. A value from a level below is set on the worker. So an environment variable can still win
+over the adapter level. `Camunda8EnvironmentOverrides` compares what the adapter asked
 for with what the client reports. If they differ, it warns with the variable, the property key and
 both values.
 
@@ -4619,8 +4620,7 @@ which names the key but not what became of it.
 A key of version 1 which this version does not read ends the start, on both platforms, with one
 message. The message has one line per key. Each line names the key as it was written and what to
 write instead, with the full path. The keys are the ones of the table in UPGRADE.md which 2.0 no
-longer reads at that place: `task-timeout`, `poll-interval`, `poll-request-timeout`,
-`stream-enabled`, `stream-timeout`, `use-tenants` and `task-id-as-hex-string` below a workflow
+longer reads at that place: `task-timeout`, `poll-request-timeout`, `use-tenants` and `task-id-as-hex-string` below a workflow
 module, a workflow or a task, and `allow-connectors` at the three places version 1 read it.
 
 - On Spring Boot the auto-configuration of the client registry refuses them before it validates
@@ -5010,9 +5010,9 @@ a time which does not fit into a `long` of milliseconds.
 - `async-task-lock-renewal`: one millisecond. A window of zero would never renew the lock.
 - `shutdown-grace`, `health-timeout`, `startup-wait`, `workflow-visibility-timeout` and
   `ended-workflow-visibility-timeout`: zero, which switches the waiting respectively the check off.
-- `poll-interval`: one millisecond. A worker which polls at an interval of zero never sleeps.
-- `request-timeout`: one millisecond, as before. Below a second the start still warns.
-- `stream-timeout`, `keep-alive`, `auth.connect-timeout` and `auth.read-timeout`: one millisecond.
+- `poll-interval` (all four levels): one millisecond. A worker which polls at an interval of zero never sleeps.
+- `request-timeout` (all four levels): one millisecond, as before. Below a second the start still warns.
+- `stream-timeout` and `stream-inactivity-timeout` (all four levels), `keep-alive`, `auth.connect-timeout` and `auth.read-timeout`: one millisecond.
   The client refuses each of them when it is not positive.
 
 The removed key `async-task-timeout` is left alone. It is read only to end the start with a message
