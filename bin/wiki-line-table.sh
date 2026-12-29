@@ -74,7 +74,8 @@ pin_of() {
 }
 
 # What the preview pin calls itself, taken from the pin rather than from a word somebody
-# typed once: 8.10.0-alpha5 is an alpha, and the day it reads 8.10.0-rc1 the table says rc.
+# typed once: 8.10.0-alpha5 is an alpha, and the day it reads 8.10.0-rc1 the table says rc. This is
+# about the cluster column only.
 qualifier_of() {
   local pin="$1"
   local tail="${pin##*-}"
@@ -100,7 +101,8 @@ for line in $lines; do
   if [ "$preview" = "true" ]; then
     qualifier="$(qualifier_of "$pin")"
     cluster="${line} ${qualifier}"
-    version="\`2.x.y-${line}-${qualifier}<n>\`"
+    # a preview line is never released, so its snapshot is the only version there is
+    version="\`2.x.y-${line}-SNAPSHOT\`"
   else
     version="\`2.x.y-${line}\`"
     if [ "$line" = "$newest_ga" ]; then
