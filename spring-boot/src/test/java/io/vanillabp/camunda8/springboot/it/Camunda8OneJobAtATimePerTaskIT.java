@@ -122,19 +122,20 @@ public class Camunda8OneJobAtATimePerTaskIT extends SpringBootTestOnTheSharedClu
 
     WorkerThreadsDockerWorkflowService.RELEASE_THE_SLOT.countDown();
 
-    // Operate reads the same field from the same index
+    // Operate reads the same field from the same index. The cluster is shared, and a search
+    // answers its first page only, with the oldest jobs first. So the search asks for this worker
     final var client = clientFactoryRegistry.getFactory("c8").getClient();
     final var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
     var servedByThisInstance = 0L;
     while ((servedByThisInstance < 3) && (System.nanoTime() < deadline)) {
       servedByThisInstance = client
           .newJobSearchRequest()
+          .filter(filter -> filter.worker("instance-under-test"))
           .send()
           .join()
           .items()
           .stream()
           .filter(job -> job.getType().endsWith("blockingTask"))
-          .filter(job -> "instance-under-test".equals(job.getWorker()))
           .count();
       Thread.sleep(500);
     }
