@@ -24,6 +24,7 @@ import io.vanillabp.camunda8.quarkus.runtime.VanillaBpCamunda8Properties;
 import io.vanillabp.camunda8.wiring.Camunda8JobTimeoutResolver;
 import io.vanillabp.camunda8.wiring.Camunda8RetryBackoffResolver;
 import io.vanillabp.integration.adapter.migration.config.MigrationAdapterProperties;
+import io.vanillabp.integration.adapter.spi.AdapterConfigurationKeys;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -123,6 +124,18 @@ public class Camunda8JobTimeoutOverlayTest {
     Assertions.assertTrue(
         overlay.workerSettingsFor("test-app", "TaskProcess", "happyTask", "unknown-adapter").name().isEmpty());
     Assertions.assertEquals(3, overlay.workerKeysBelowTheAdapter("c8").size());
+
+  }
+
+  @Test
+  public void thePlatformFindsTheKeysOfThisAdapterAsABean() {
+
+    Assertions.assertTrue(
+        Arc
+            .container()
+            .select(AdapterConfigurationKeys.class)
+            .stream()
+            .anyMatch(keys -> "camunda8".equals(keys.getAdapterType())));
 
   }
 

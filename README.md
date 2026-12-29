@@ -923,7 +923,9 @@ see decision 82 in [`DECISIONS.md`](./DECISIONS.md):
   one, the entry names the key to write instead.
 
 So a new key needs its field in the overlay of both platforms and an entry in the hand-written
-file. A key which holds a time also goes into `Camunda8TimeKeys`, and its field in the Quarkus
+file. It also goes into `Camunda8ConfigurationKeys`, which names every key to the platform. The
+platform ends the start for a key below the id of another adapter type, and
+`EveryKeyIsNamedToThePlatformTest` compares the list with the overlay of each platform. A key which holds a time also goes into `Camunda8TimeKeys`, and its field in the Quarkus
 overlay is a `String`, see [above](#a-key-which-holds-a-time-takes-an-iso-8601-duration). `EveryKeyIsKnownToTheIdeTest` fails when the entry is missing, when an entry describes a key
 nobody reads, and when a type or a default differs from the code. Only an entry deprecated with
 level `error` may describe a key which nothing binds.

@@ -18,6 +18,7 @@ import org.springframework.core.env.Environment;
 
 import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
 import io.vanillabp.camunda8.client.Camunda8ClientFactoryRegistry;
+import io.vanillabp.camunda8.client.Camunda8ConfigurationKeys;
 import io.vanillabp.camunda8.client.Camunda8StartupValidation;
 import io.vanillabp.camunda8.client.Camunda8VersionOneKeys;
 import io.vanillabp.camunda8.deployment.Camunda8DeploymentService;
@@ -26,6 +27,7 @@ import io.vanillabp.camunda8.wiring.Camunda8Connectors;
 import io.vanillabp.camunda8.wiring.Camunda8FetchVariables;
 import io.vanillabp.camunda8.wiring.Camunda8Listeners;
 import io.vanillabp.integration.adapter.migration.config.DeploymentFailurePolicy;
+import io.vanillabp.integration.adapter.spi.AdapterConfigurationKeys;
 import io.vanillabp.integration.config.VanillaBpConfigurationProperties;
 import lombok.extern.slf4j.Slf4j;
 
@@ -80,6 +82,20 @@ public class Camunda8ClientAutoConfiguration {
       final Environment environment) {
 
     return new Camunda8TimesWrittenAsIsoDurations(environment);
+
+  }
+
+  /**
+   * Names the keys this adapter reads below its adapter ids. The platform ends the start for a
+   * key which stands below the id of another adapter type. It is static, because the platform
+   * asks for it before the services of an adapter exist.
+   *
+   * @return The keys of this adapter
+   */
+  @Bean
+  public static AdapterConfigurationKeys camunda8AdapterConfigurationKeys() {
+
+    return Camunda8ConfigurationKeys.ofThisAdapter();
 
   }
 

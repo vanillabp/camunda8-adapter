@@ -18,9 +18,10 @@ its version 2.0.1.
 class, and Javadoc refuses to document such a module. Maven Central wants the documentation of every
 jar. Quarkus does not care whether a processor is public.
 
-**What it does not cover.** The mapping of this adapter knows its keys below every adapter id. So a key
-of this adapter below the id of an adapter of another type still passes. The platform is getting a
-check for that.
+**A key below the id of another adapter type.** The mapping of this adapter knows its keys below every
+adapter id, so such a key passes this check. The platform refuses it. For that, this adapter names
+every key it binds in `Camunda8ConfigurationKeys`, also a removed key such as `fetch-variables`, which
+ends the start with a message of its own. A test per platform compares the list with the overlay.
 
 The tests are `Camunda8TypoInTheAdapterSectionEndsTheStartTest`,
 `Camunda8TypoInATaskSectionEndsTheStartTest` and
