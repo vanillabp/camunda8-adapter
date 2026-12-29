@@ -898,6 +898,62 @@ public class Camunda8ClientFactory implements AutoCloseable {
   }
 
   /**
+   * Answers whether a called process runs a workflow of its own, on another workflow aggregate
+   * than its caller.
+   */
+  @FunctionalInterface
+  public interface CalledWorkflows {
+
+    /**
+     * Whether this application serves the called process on another workflow aggregate.
+     *
+     * @param workflowModuleId The workflow module of the caller
+     * @param callingBpmnProcessId The PLAIN BPMN process ID of the caller
+     * @param calledBpmnProcessId The called process, as the cluster knows it
+     * @return Whether it does. It is <code>false</code> for a process nobody here serves
+     */
+    boolean workOnAnAggregateOfTheirOwn(
+        String workflowModuleId,
+        String callingBpmnProcessId,
+        String calledBpmnProcessId);
+
+  }
+
+  /**
+   * Which called processes are workflows of their own. The deployment service provides it,
+   * because it knows what the application serves. The process service asks it before it writes
+   * the values of a caller into a called instance.
+   */
+  private volatile CalledWorkflows calledWorkflows = (
+      workflowModuleId,
+      callingBpmnProcessId,
+      calledBpmnProcessId) -> false;
+
+  /**
+   * Hands over what the application serves behind a call activity. The deployment service calls
+   * this while it is created.
+   *
+   * @param calledWorkflows Answers which called processes are workflows of their own
+   */
+  public void provideCalledWorkflows(
+      final CalledWorkflows calledWorkflows) {
+
+    this.calledWorkflows = calledWorkflows;
+
+  }
+
+  /**
+   * Which called processes are workflows of their own.
+   *
+   * @return What answers it, never <code>null</code>
+   */
+  public CalledWorkflows getCalledWorkflows() {
+
+    return calledWorkflows;
+
+  }
+
+  /**
    * Resolves the settings of a worker of this adapter id. It lives here for the same reason as
    * {@link #jobTimeoutResolver}: an extension which opens a worker of its own asks for them.
    * Until the platform provided one, it answers with the adapter level.

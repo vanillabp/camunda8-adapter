@@ -3360,7 +3360,9 @@ told later reaches it
 measures it). So a gateway in a called process used to decide on the values from the moment of
 the call. After the instance at the top is written, the adapter searches the running instances
 whose parent it is and which carry the aggregate's ID, writes into each, and goes on one level
-down. A called process without the ID has an aggregate of its own, and the walk stops there.
+down. A called process without the ID has an aggregate of its own, and the walk stops there. It also
+stops at a process this application serves on another aggregate, because that one may have the same
+number as its ID.
 This half needs the search. So a called instance the exporter has not reported yet keeps the
 values of its call, and a search which fails sends the entry back to the outbox. Before this
 change the called instances never got the push at all. `Camunda8SettingsOfACalledProcessTest`
@@ -3661,6 +3663,44 @@ where the called process works on the same workflow aggregate. A process with an
 its own runs a business case of its own: a task in it reports no iteration of its caller,
 although the cluster still copies the values into the instance, so a `@TaskParam` naming one of
 the variables would find it.
+
+**The ids of the two workflows stay apart.** This adapter keeps the id of the aggregate in a
+variable. By default the cluster copies all variables down at a call and all of them back at its
+end. Where both aggregates name their id attribute `id`, each workflow would get the id of the
+other. With numbers as ids it may go on with an aggregate which has nothing to do with it, and
+nothing would say so. So the adapter adds two input mappings to a call activity while it deploys
+the model:
+
+- `=id` into `id`. The call activity then holds a copy of the caller's own id. An id which comes back
+  is written into the copy, and the copy goes away with the call activity.
+- `{process, variable, id}` into `vanillabpCaller`. The job which reports the start of the called
+  workflow carries it, so the platform knows which id was inherited, without a search. It stands in
+  front of all other mappings, because the cluster evaluates them in order.
+
+The mapping is not `null`, although that looks simpler. The cluster hands a variable which the called
+process did not change past the copy. Measured against `camunda/camunda:8.10.13`: with `null`, a called
+process which never writes the variable erases the caller's id.
+
+A call of a process on the same aggregate needs no copy of the id. But if that process reports its
+start, the call names its caller too. The variable travels on through every call, so without that
+the process would be told who called its caller. With equal numbers the platform would then take its
+right id for an inherited one. A process which is only a part of its caller reports no start, and
+such a call stays as it was modelled.
+
+For a process named by an expression nobody knows it in advance. If the
+process shares the aggregate, it still gets the id. A process which this application does not serve
+gets the id as before, and one more variable. If another VanillaBP application serves it, that one can
+read who called. It cannot tell such an id apart if it runs on an older version.
+
+An application which maps a value of its own into the variable names the called workflow with it, for
+example because it prepared the aggregate. That mapping is left alone, and `vanillabpCaller` is set to
+`null`, so no caller further up travels past it. But then the value may come
+back, and the start warns about it: set `propagateAllChildVariables="false"`, or add an output
+mapping. The same warning is written where the model says `propagateAllParentVariables="false"` for a
+process this application is not known to serve. Two mappings cost a new version of the calling
+process. A workflow which was started on an older version keeps the old behaviour until it ends.
+`Camunda8IdOfTheCallerIT` holds all of this against a cluster, and
+`Camunda8CalledProcessWithItsOwnAggregateIT` holds two whole workflows with equal ids.
 
 The cluster variable `loopCounter` travels into a called instance the same way, like every other
 variable of the scope (decision 30). Measured on 8.8, 8.9 and 8.10: a job on the fourth process

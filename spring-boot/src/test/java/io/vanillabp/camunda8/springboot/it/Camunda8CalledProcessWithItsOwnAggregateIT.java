@@ -48,18 +48,10 @@ import io.vanillabp.spi.service.WorkflowEnd;
  * released at its own end. That is decision 124 of the platform, and this class holds it on
  * Camunda 8.
  * <p>
- * The call activity of the caller passes no variable in either direction. Both aggregates
- * name their id attribute <code>id</code>, and with the default mapping of the cluster that
- * name breaks both ends of the call today:
- * <ul>
- * <li>Handed down, the caller's id makes the core refuse the start of the called process. It
- * reads the variable as the name of an existing workflow, finds no aggregate of the called
- * class with that id, and the start job ends in an incident.</li>
- * <li>Handed back up at the end of the called process, the id of the called workflow replaces
- * the caller's. The next task of the caller names an aggregate the caller does not have, and
- * it ends in an incident as well.</li>
- * </ul>
- * So this class does not cover a call activity with the default mapping.
+ * The call activity of the caller has the default mapping of the cluster, so all variables travel
+ * in both directions. Both aggregates name their id attribute <code>id</code>. The adapter
+ * changes the call activity while it deploys the model, so neither workflow takes over the id of
+ * the other one. {@code Camunda8IdOfTheCallerIT} holds that for the other shapes of a call.
  * <p>
  * The test switches on <code>vanillabp.delivery.release-on-workflow-end</code>. Without it
  * the records wait for the retention, and nothing would tell the end of the called workflow
@@ -149,6 +141,7 @@ public class Camunda8CalledProcessWithItsOwnAggregateIT {
   void nothingIsCountedYet() {
 
     OwnAggregateCalledDockerWorkflowService.STARTS.set(0);
+    OwnAggregateCalledDockerWorkflowService.nextId = null;
 
   }
 
@@ -207,6 +200,42 @@ public class Camunda8CalledProcessWithItsOwnAggregateIT {
   }
 
   @Test
+  @DisplayName("Each workflow keeps its aggregate, although the other service has one with the same id")
+  public void anUnrelatedAggregateWithTheSameIdIsNotTaken() throws Exception {
+
+    // the way it is with numbers from a sequence per table: both services have a 5 and a 6
+    final var idOfTheCaller = "5";
+    final var idOfTheCalled = "6";
+    transactionTemplate.executeWithoutResult(status -> {
+      final var unrelatedCalled = new OwnAggregateCalledDockerAggregate();
+      unrelatedCalled.setId(idOfTheCaller);
+      unrelatedCalled.setEndedAs("long ago");
+      calledOnes.save(unrelatedCalled);
+      final var unrelatedCaller = new OwnAggregateCallerDockerAggregate();
+      unrelatedCaller.setId(idOfTheCalled);
+      callers.save(unrelatedCaller);
+    });
+    OwnAggregateCalledDockerWorkflowService.nextId = idOfTheCalled;
+
+    startTheCaller(idOfTheCaller);
+
+    assertEquals(idOfTheCalled, theCalledWorkflowOf(idOfTheCaller),
+        "the called workflow runs on the aggregate its start method built");
+    assertEquals(1, OwnAggregateCalledDockerWorkflowService.STARTS.get());
+    transactionTemplate.executeWithoutResult(status -> calledService.completeTheOpenTask(idOfTheCalled));
+
+    Await.until(
+        () -> (openTaskOfTheCaller(idOfTheCaller) != null) || (openTaskOfTheCaller(idOfTheCalled) != null),
+        WAIT_AT_MOST, ASK_EVERY, "the caller to reach its own task after the call");
+    assertEquals(null, openTaskOfTheCaller(idOfTheCalled),
+        "the task after the call did not run on the aggregate with the id of the called workflow");
+    transactionTemplate.executeWithoutResult(status -> callerService.completeTheOpenTask(idOfTheCaller));
+    awaitTheEnd(idOfTheCaller, this::callerEndedAs, WorkflowEnd.Kind.COMPLETED);
+    assertEquals(null, callerEndedAs(idOfTheCalled));
+
+  }
+
+  @Test
   @EnabledIf("theLineReportsACancelation")
   @DisplayName("A canceled caller cancels the called workflow, which reports its own end")
   public void aCanceledCallerCancelsTheCalledWorkflow() throws Exception {
@@ -232,8 +261,13 @@ public class Camunda8CalledProcessWithItsOwnAggregateIT {
 
   private String startTheCaller() {
 
-    final var callerId = "caller-"
-        + UUID.randomUUID();
+    return startTheCaller("caller-%s".formatted(UUID.randomUUID()));
+
+  }
+
+  private String startTheCaller(
+      final String callerId) {
+
     transactionTemplate.executeWithoutResult(status -> {
       final var aggregate = new OwnAggregateCallerDockerAggregate();
       aggregate.setId(callerId);

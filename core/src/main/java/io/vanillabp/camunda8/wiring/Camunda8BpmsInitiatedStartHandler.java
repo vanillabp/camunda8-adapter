@@ -3,6 +3,8 @@ package io.vanillabp.camunda8.wiring;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.worker.JobClient;
@@ -14,6 +16,7 @@ import io.vanillabp.camunda8.client.Camunda8JobLease;
 import io.vanillabp.integration.adapter.spi.AggregateSyncMode;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartContext;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartInvoker;
+import io.vanillabp.integration.adapter.spi.workflowstart.CallingWorkflow;
 import io.vanillabp.spi.service.BpmsStartTrigger;
 import lombok.extern.slf4j.Slf4j;
 
@@ -71,6 +74,15 @@ public class Camunda8BpmsInitiatedStartHandler implements JobHandler {
   private final BpmsInitiatedStartInvoker bpmsInitiatedStartInvoker;
 
   /**
+   * The variable which holds the id of the started workflow. It is needed to tell whether a
+   * caller can have left its own id there, so it is asked only where a job names a caller. The
+   * answer <code>null</code> means that no caller is named.
+   */
+  private final Supplier<String> idVariable;
+
+  private final UnaryOperator<String> plainProcessId;
+
+  /**
    * What the workflow module has in flight, and whether it is going down.
    * Never <code>null</code>. A handler built without one (tests) gets a drain of its own,
    * which never shuts down.
@@ -115,6 +127,45 @@ public class Camunda8BpmsInitiatedStartHandler implements JobHandler {
       final BpmsInitiatedStartInvoker bpmsInitiatedStartInvoker,
       final Camunda8Drain drain,
       final Camunda8ReportErrorsAsStackTraceResolver reportErrorsAsStackTraceResolver) {
+
+    this(
+        adapterId, workflowModuleId, bpmnProcessId, startEventId, kind, signalName, bpmsInitiatedStartInvoker, drain, reportErrorsAsStackTraceResolver, null, UnaryOperator
+            .identity());
+
+  }
+
+  /**
+   * Builds the handler of one start event which can also say who called the started workflow.
+   *
+   * @param adapterId The adapter id this handler belongs to
+   * @param workflowModuleId The workflow module the start event belongs to
+   * @param bpmnProcessId The PLAIN BPMN process id the start event belongs to
+   * @param startEventId The BPMN element id of the start event
+   * @param kind What fires the start event: a timer, a signal or a condition
+   * @param signalName The signal name where the kind is a signal, <code>null</code> otherwise
+   * @param bpmsInitiatedStartInvoker What the platform calls when the cluster starts a workflow
+   * @param drain Where the running handler is counted, or <code>null</code> for a drain of its own
+   * @param reportErrorsAsStackTraceResolver Answers whether an incident carries the stack
+   *          trace, or <code>null</code> for no stack trace
+   * @param idVariable Answers which variable holds the id of the started workflow, or
+   *          <code>null</code> if a caller shall not be named
+   * @param plainProcessId Turns a process id of the cluster into the one the application wrote
+   */
+  public Camunda8BpmsInitiatedStartHandler(
+      final String adapterId,
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final String startEventId,
+      final BpmsStartTrigger.Kind kind,
+      final String signalName,
+      final BpmsInitiatedStartInvoker bpmsInitiatedStartInvoker,
+      final Camunda8Drain drain,
+      final Camunda8ReportErrorsAsStackTraceResolver reportErrorsAsStackTraceResolver,
+      final Supplier<String> idVariable,
+      final UnaryOperator<String> plainProcessId) {
+
+    this.idVariable = idVariable;
+    this.plainProcessId = plainProcessId;
 
     this.reportErrorsAsStackTraceResolver = reportErrorsAsStackTraceResolver;
     this.drain = drain == null
@@ -254,6 +305,11 @@ public class Camunda8BpmsInitiatedStartHandler implements JobHandler {
       @Override
       public Map<String, Object> getVariables() {
         return variables;
+      }
+
+      @Override
+      public CallingWorkflow getCallingWorkflow() {
+        return Camunda8IdOfTheCaller.of(variables, idVariable, plainProcessId);
       }
 
       @Override

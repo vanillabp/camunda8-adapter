@@ -4,12 +4,10 @@
                   id="Definitions_OwnAggregateCaller"
                   targetNamespace="http://bpmn.io/schema/bpmn">
   <!-- calls a process which is the bpmnProcess of another workflow service, with an
-       aggregate of its own. The call activity passes no variable in either direction. Both
-       aggregates name their id attribute 'id'. Handed down, the caller's id makes the start of
-       the called process fail, because no aggregate of the called class carries it. Handed
-       back up, the id of the called workflow replaces the caller's, and the next task of the
-       caller fails because no caller aggregate carries it. After the call the instance waits at a task of its own. So the end of the
-       called process and the end of this one are two moments a test can tell apart -->
+       aggregate of its own. The call activity has the default mapping of the cluster, so all
+       variables travel in both directions. Both aggregates name their id attribute 'id'. After
+       the call the instance waits at a task of its own. So the end of the called process and the
+       end of this one are two moments a test can tell apart -->
   <bpmn:process id="OwnAggregateCallerProcess" isExecutable="true">
     <bpmn:startEvent id="OwnAggregateCallerStart">
       <bpmn:outgoing>Flow_ToTheCall</bpmn:outgoing>
@@ -17,7 +15,7 @@
     <bpmn:sequenceFlow id="Flow_ToTheCall" sourceRef="OwnAggregateCallerStart" targetRef="Activity_CallTheOtherWorkflow" />
     <bpmn:callActivity id="Activity_CallTheOtherWorkflow">
       <bpmn:extensionElements>
-        <zeebe:calledElement processId="OwnAggregateCalledProcess" propagateAllParentVariables="false" propagateAllChildVariables="false" />
+        <zeebe:calledElement processId="OwnAggregateCalledProcess" />
       </bpmn:extensionElements>
       <bpmn:incoming>Flow_ToTheCall</bpmn:incoming>
       <bpmn:outgoing>Flow_ToTheOwnTask</bpmn:outgoing>

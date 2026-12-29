@@ -54,6 +54,7 @@ import io.vanillabp.camunda8.wiring.Camunda8CancelListeners;
 import io.vanillabp.camunda8.wiring.Camunda8ConfiguredTenant;
 import io.vanillabp.camunda8.wiring.Camunda8Connectors;
 import io.vanillabp.camunda8.wiring.Camunda8FetchVariables;
+import io.vanillabp.camunda8.wiring.Camunda8IdOfTheCaller;
 import io.vanillabp.camunda8.wiring.Camunda8JobHandler;
 import io.vanillabp.camunda8.wiring.Camunda8JobTimeoutResolver;
 import io.vanillabp.camunda8.wiring.Camunda8Listeners;
@@ -725,6 +726,16 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     // the process service counts the open jobs this adapter delivers while the application
     // starts. Only this service reads the models, so it says which job types those are
     clientFactory.provideJobTypesItDelivers(this::jobTypesItDeliversFor);
+    // and the process service must not write the values of a caller into a called workflow which
+    // has an aggregate of its own
+    clientFactory.provideCalledWorkflows((
+        workflowModuleId,
+        callingBpmnProcessId,
+        calledBpmnProcessId) -> {
+      final var plainCalledId = plainProcessId(workflowModuleId, calledBpmnProcessId);
+      return workflowTaskWiring.isClaimedByAWorkflowService(workflowModuleId, plainCalledId) && !workflowTaskWiring
+          .workflowsShareTheWorkflowAggregate(workflowModuleId, callingBpmnProcessId, plainCalledId);
+    });
 
   }
 
@@ -3589,6 +3600,119 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     // cannot be linked model to model, so they hand their chain down instead. That needs the
     // graph above to be linked already, because a caller passes on what IT inherited too
     handTheChainDownWhereTheProcessIsNamedByAnExpression(workflowModuleId, bpmsProcessingContext);
+    // and a call which may reach a workflow with an aggregate of its own must not mix up the
+    // ids of the two
+    keepTheIdsOfCallersAndCalledWorkflowsApart(workflowModuleId, bpmsProcessingContext);
+
+  }
+
+  /**
+   * Writes into each call activity what keeps the id of the calling workflow and the id of the
+   * called one apart, see {@link Camunda8IdOfTheCaller}.
+   * <p>
+   * A called process on the aggregate of its caller needs the id of the caller. It gets no copy of
+   * the id, but where it reports its start it is told who called. Without that it would be told who
+   * called its caller. For a process named by an expression, and for one this application does not serve,
+   * nobody can say whether it does. The mappings do no harm there: the id still arrives, and what
+   * comes back is the caller's own.
+   * <p>
+   * A process nobody claims is not touched. It has no workflow aggregate, and nothing is written
+   * into its model.
+   *
+   * @param workflowModuleId The workflow module being deployed
+   * @param bpmsProcessingContext Everything of it, as wired
+   */
+  private void keepTheIdsOfCallersAndCalledWorkflowsApart(
+      final String workflowModuleId,
+      final Camunda8ProcessingContext bpmsProcessingContext) {
+
+    for (final var model : bpmsProcessingContext.getResources().values()) {
+      for (final var process : model.getModelElementsByType(Process.class)) {
+        final var plainCallerId = plainProcessId(workflowModuleId, process.getId());
+        if (!process.isExecutable() || !workflowTaskWiring
+            .isClaimedByAWorkflowService(workflowModuleId, plainCallerId)) {
+          continue;
+        }
+        for (final var call : Camunda8IdOfTheCaller.callsOf(model, process.getId())) {
+          final var plainCalledId = call.calledProcessId() == null
+              ? null
+              : plainProcessId(workflowModuleId, call.calledProcessId());
+          final var calledProcess = whatIsKnownAbout(workflowModuleId, plainCallerId, plainCalledId);
+          // a process which is only a part of its caller reports no start, so nobody there reads
+          // who called. What such a process calls writes its own caller
+          if ((calledProcess == Camunda8IdOfTheCaller.CalledProcess.ON_THE_SAME_AGGREGATE) && !reportsItsStart(
+              workflowModuleId, plainCalledId)) {
+            continue;
+          }
+          // asked here and not once per process. A process without such a call does not need
+          // the name, and not every persistence can answer it
+          final var idVariable = aggregateIdNameOf(workflowModuleId, plainCallerId);
+          final var protection = Camunda8IdOfTheCaller
+              .protect(model, process.getId(), call.id(), idVariable, calledProcess);
+          if (protection != Camunda8IdOfTheCaller.Protection.PROTECTED) {
+            warnThatACallMayOverwriteTheIdOfItsCaller(
+                workflowModuleId, plainCallerId, call.id(), idVariable, protection);
+          }
+        }
+      }
+    }
+
+  }
+
+  private Camunda8IdOfTheCaller.CalledProcess whatIsKnownAbout(
+      final String workflowModuleId,
+      final String callingBpmnProcessId,
+      final String calledBpmnProcessId) {
+
+    if (calledBpmnProcessId == null) {
+      return Camunda8IdOfTheCaller.CalledProcess.UNKNOWN;
+    }
+    if (workflowTaskWiring
+        .workflowsShareTheWorkflowAggregate(workflowModuleId, callingBpmnProcessId, calledBpmnProcessId)) {
+      return Camunda8IdOfTheCaller.CalledProcess.ON_THE_SAME_AGGREGATE;
+    }
+    return workflowTaskWiring.isClaimedByAWorkflowService(workflowModuleId, calledBpmnProcessId)
+        ? Camunda8IdOfTheCaller.CalledProcess.ON_ANOTHER_AGGREGATE
+        : Camunda8IdOfTheCaller.CalledProcess.UNKNOWN;
+
+  }
+
+  private boolean reportsItsStart(
+      final String workflowModuleId,
+      final String bpmnProcessId) {
+
+    return (bpmsInitiatedStartInvoker != null) && bpmsInitiatedStartInvoker
+        .startsAWorkflowOfItsOwn(workflowModuleId, bpmnProcessId);
+
+  }
+
+  private void warnThatACallMayOverwriteTheIdOfItsCaller(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final String callActivityId,
+      final String idVariable,
+      final Camunda8IdOfTheCaller.Protection protection) {
+
+    warnAboutThisAdapter(
+        StartupTopic.BPMN_MODELS,
+        """
+            The call activity '%s' of BPMN process '%s' (workflow module '%s') may overwrite the id of \
+            its own workflow. The variable '%s' holds that id. %s The call activity takes all variables \
+            of the called process back, so '%s' may hold another value after the call, and the next \
+            task then runs on another workflow aggregate or on none. Set \
+            'propagateAllChildVariables="false"' at the call activity, or add an output mapping for the \
+            values you need."""
+            .formatted(
+                callActivityId,
+                bpmnProcessId,
+                workflowModuleId,
+                idVariable,
+                protection == Camunda8IdOfTheCaller.Protection.THE_MODEL_MAPS_THE_VARIABLE
+                    ? "An input mapping of the call activity puts another value into it for the called process."
+                    : ("The call activity keeps the variables of the caller out of a process this application is "
+                        + "not known to serve ('propagateAllParentVariables=\"false\"'), so VanillaBP does not "
+                        + "protect it there."),
+                idVariable));
 
   }
 
@@ -4915,7 +5039,8 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
               .jobType(startEvent.listenerJobType())
               .handler(new Camunda8BpmsInitiatedStartHandler(
                   adapterId, workflowModuleId, plainProcessId, startEvent.startEventId(), startEvent.kind(), startEvent
-                      .signalName(), bpmsInitiatedStartInvoker, drain, this::reportErrorsAsStackTraceFor))
+                      .signalName(), bpmsInitiatedStartInvoker, drain, this::reportErrorsAsStackTraceFor, () -> aggregateIdNameOf(
+                          workflowModuleId, plainProcessId), callerId -> plainProcessId(workflowModuleId, callerId)))
               .timeout(
                   listenerLockOf(workflowModuleId, served, "start-event", startEvent
                       .listenerJobType()))
