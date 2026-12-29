@@ -4620,8 +4620,9 @@ which names the key but not what became of it.
 A key of version 1 which this version does not read ends the start, on both platforms, with one
 message. The message has one line per key. Each line names the key as it was written and what to
 write instead, with the full path. The keys are the ones of the table in UPGRADE.md which 2.0 no
-longer reads at that place: `task-timeout`, `poll-request-timeout`, `use-tenants` and `task-id-as-hex-string` below a workflow
-module, a workflow or a task, and `allow-connectors` at the three places version 1 read it.
+longer reads at that place: `task-timeout`, `poll-request-timeout`, `use-tenants` and
+`task-id-as-hex-string` below a workflow module, a workflow or a task, and `allow-connectors` at the
+three places version 1 read it.
 
 - On Spring Boot the auto-configuration of the client registry refuses them before it validates
   any adapter. A later message may be about the very value the old key meant to set.
@@ -5010,10 +5011,13 @@ a time which does not fit into a `long` of milliseconds.
 - `async-task-lock-renewal`: one millisecond. A window of zero would never renew the lock.
 - `shutdown-grace`, `health-timeout`, `startup-wait`, `workflow-visibility-timeout` and
   `ended-workflow-visibility-timeout`: zero, which switches the waiting respectively the check off.
-- `poll-interval` (all four levels): one millisecond. A worker which polls at an interval of zero never sleeps.
-- `request-timeout` (all four levels): one millisecond, as before. Below a second the start still warns.
-- `stream-timeout` and `stream-inactivity-timeout` (all four levels), `keep-alive`, `auth.connect-timeout` and `auth.read-timeout`: one millisecond.
-  The client refuses each of them when it is not positive.
+- `poll-interval` (all four levels): one millisecond. A worker which polls at an interval of zero
+  never sleeps.
+- `request-timeout` (all four levels): one millisecond, as before. Below a second the start still
+  warns.
+- `stream-timeout` and `stream-inactivity-timeout` (all four levels), `keep-alive`,
+  `auth.connect-timeout` and `auth.read-timeout`: one millisecond. The client refuses each of them
+  when it is not positive.
 
 The removed key `async-task-timeout` is left alone. It is read only to end the start with a message
 which names its new name.
