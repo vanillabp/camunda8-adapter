@@ -5,7 +5,6 @@ import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
 import io.vanillabp.camunda8.deployment.Camunda8DeploymentService;
-import io.vanillabp.camunda8.quarkus.deployment.config.Camunda8Properties;
 import io.vanillabp.camunda8.quarkus.runtime.Camunda8ClientProducer;
 import io.vanillabp.camunda8.quarkus.runtime.Camunda8DeploymentServiceProducer;
 import io.vanillabp.camunda8.quarkus.runtime.Camunda8MetricsProducer;
@@ -18,22 +17,34 @@ import io.vanillabp.integration.deployment.processservice.VanillaBpMigratablePro
  * The Quarkus extension of the VanillaBP Camunda 8 adapter. It tells the VanillaBP Quarkus
  * integration the adapter type and the process-service bean. It also registers the
  * runtime producer.
+ * <p>
+ * The module has no build-time configuration of its own. A build-time mapping with the prefix
+ * <code>vanillabp</code>, even an empty one, would make Quarkus ignore every key below
+ * <code>vanillabp</code> which no mapping knows, and a typo there would no longer end the start.
+ * <p>
+ * The class is public because Javadoc refuses to build the documentation of a module without a
+ * public class, and every jar on Maven Central needs its documentation.
  */
-class Camunda8IntegrationProcessor {
+public class Camunda8IntegrationProcessor {
 
   private static final String FEATURE = "vanillabp-camunda8";
+
+  /**
+   * Quarkus builds the processor itself while it builds the application. It holds nothing.
+   */
+  public Camunda8IntegrationProcessor() {
+
+  }
 
   /**
    * Builds the {@link VanillaBpMigratableProcessServiceBuildItem}. The VanillaBP Quarkus
    * integration reads the process-service class of the Camunda 8 adapter from it.
    *
-   * @param properties Camunda 8 build-time properties
    * @param featureProducer Feature build-item producer used to register the extension
    * @return The {@link VanillaBpMigratableProcessServiceBuildItem}
    */
   @BuildStep
   VanillaBpMigratableProcessServiceBuildItem buildProcessServices(
-      final Camunda8Properties properties,
       final BuildProducer<FeatureBuildItem> featureProducer) {
 
     featureProducer.produce(new FeatureBuildItem(FEATURE));
