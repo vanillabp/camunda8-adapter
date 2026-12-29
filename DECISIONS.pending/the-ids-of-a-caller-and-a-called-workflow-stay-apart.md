@@ -60,3 +60,4 @@ older version keeps the old behaviour until it ends.
 - Decision 5: the adapter writes two more input mappings, at call activities.
 - Decision 77: "A called process without the ID has an aggregate of its own, and the walk stops there"
   gets the second half "It also stops at a process this application serves on another aggregate."
+

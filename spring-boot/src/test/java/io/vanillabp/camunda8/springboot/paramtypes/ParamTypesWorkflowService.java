@@ -1,6 +1,7 @@
 package io.vanillabp.camunda8.springboot.paramtypes;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -53,6 +54,15 @@ public class ParamTypesWorkflowService {
     final var aggregate = new ParamTypesAggregate();
     aggregate.fillWithTheSample();
     return processService.startWorkflow(aggregate);
+
+  }
+
+  @WorkflowTask
+  public void momentToInstant(
+      final ParamTypesAggregate aggregate,
+      @TaskParam("moment") final Instant moment) {
+
+    received.put("momentToInstant", moment);
 
   }
 

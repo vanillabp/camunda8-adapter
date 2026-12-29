@@ -3003,7 +3003,7 @@ waits `retry-backoff` per attempt (default `PT10S`, resolvable per workflow modu
 workflow and task), which is the property to lower where such an incident should arrive
 quickly.
 
-`Camunda8ParamTypesIT` holds nine pairs against a cluster, five which are served and four
+`Camunda8ParamTypesIT` holds ten pairs against a cluster, six which are served and four
 which are refused:
 
 |                what the model maps in                | what the handler declares |                               what happens                               |
@@ -3017,6 +3017,7 @@ which are refused:
 | `=huge`, a shared `BigInteger` of `9007199254740993` | `long`                    | `9007199254740993`                                                       |
 | `=huge`                                              | `Double`                  | refused, naming the `9.007199254740992E15` the parameter would have held |
 | `=string(total)`, the text of the decimal            | `int`                     | refused the same way, the text of a number being a number                |
+| `=string(now())`, a moment in the text form of FEEL  | `Instant`                 | the moment the cluster wrote                                             |
 
 The two statements no test of this repository holds are the one about `@TaskParam Object`
 and the one about the missing input mapping. Both were measured on 2026-09-16 against a
