@@ -3676,7 +3676,7 @@ the model:
 
 - `=id` into `id`. The call activity then holds a copy of the caller's own id. An id which comes back
   is written into the copy, and the copy goes away with the call activity.
-- `{process, variable, id}` into `vanillabpCaller`. The job which reports the start of the called
+- `{id, process, variable}` into `vanillabpCaller`. The job which reports the start of the called
   workflow carries it, so the platform knows which id was inherited, without a search. It stands in
   front of all other mappings, because the cluster evaluates them in order.
 
@@ -3700,7 +3700,9 @@ An application which maps a value of its own into the variable names the called 
 example because it prepared the aggregate. That mapping is left alone, and `vanillabpCaller` is set to
 `null`, so no caller further up travels past it. But then the value may come back, and the start
 warns about it: set `propagateAllChildVariables="false"`, or add an output
-mapping. The same warning is written where the model says `propagateAllParentVariables="false"` for a
+mapping. The same holds where the call activity sees another value under the name of the id, for example
+the item of its loop (`inputElement="id"`), or an input mapping of a subprocess around it. The same
+warning is written where the model says `propagateAllParentVariables="false"` for a
 process this application is not known to serve. Two mappings cost a new version of the calling
 process. A workflow which was started on an older version keeps the old behaviour until it ends.
 `Camunda8IdOfTheCallerIT` holds all of this against a cluster, and

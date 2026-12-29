@@ -33,7 +33,7 @@ public class Camunda8IdOfTheCallerTest {
 
   private static final String THE_COPY = "id==id";
 
-  private static final String THE_CALLER = "vanillabpCaller=={process: \"Ordering\", variable: \"id\", id: id}";
+  private static final String THE_CALLER = "vanillabpCaller=={id: id, process: \"Ordering\", variable: \"id\"}";
 
   private static final String NOBODY = "vanillabpCaller==null";
 
@@ -189,6 +189,90 @@ public class Camunda8IdOfTheCallerTest {
     assertWritten(
         Protection.PROTECTED, aCall("propagateAllParentVariables=\"false\"", input("=prepared", "id")),
         CalledProcess.ON_THE_SAME_AGGREGATE, "id==prepared");
+
+  }
+
+  private static void assertShadowed(
+      final boolean expected,
+      final String around,
+      final String loopOfTheCall) {
+
+    final var call = """
+        <bpmn:callActivity id="Call">
+          <bpmn:extensionElements><zeebe:calledElement processId="Shipping" /></bpmn:extensionElements>
+          %s
+        </bpmn:callActivity>
+        """.formatted(loopOfTheCall);
+    final var model = Bpmn.readModelFromStream(
+        new ByteArrayInputStream("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="D" targetNamespace="http://bpmn.io/schema/bpmn">
+              <bpmn:process id="Ordering" isExecutable="true">%s</bpmn:process>
+            </bpmn:definitions>
+            """
+            .formatted(around.formatted(call)).getBytes(StandardCharsets.UTF_8)));
+
+    assertEquals(
+        expected
+            ? Protection.THE_MODEL_SHADOWS_THE_VARIABLE
+            : Protection.PROTECTED,
+        Camunda8IdOfTheCaller.protect(model, "Ordering", "Call", "id", CalledProcess.ON_ANOTHER_AGGREGATE),
+        around + loopOfTheCall);
+    final var written = inputsOf(model);
+    assertEquals(expected, written.contains(NOBODY), written::toString);
+    assertEquals(!expected, written.contains(THE_CALLER), written::toString);
+
+  }
+
+  private static String loop(
+      final String attributes) {
+
+    return """
+        <bpmn:multiInstanceLoopCharacteristics>
+          <bpmn:extensionElements><zeebe:loopCharacteristics inputCollection="=ids" %s /></bpmn:extensionElements>
+        </bpmn:multiInstanceLoopCharacteristics>
+        """.formatted(attributes);
+
+  }
+
+  @Test
+  @DisplayName("Another variable of the same name hides the id, wherever between the process and the call it is")
+  public void anotherVariableOfTheSameName() {
+
+    final var subprocess = "<bpmn:subProcess id=\"Sub\">%s%%s</bpmn:subProcess>";
+    final var extension = "<bpmn:extensionElements>%s</bpmn:extensionElements>";
+    final var adHoc = "<bpmn:adHocSubProcess id=\"Sub\"><bpmn:extensionElements><zeebe:adHoc %s /></bpmn:extensionElements>%%s</bpmn:adHocSubProcess>";
+    for (final var attributes : List.of(
+        "inputElement=\"id\"", "outputCollection=\"id\" outputElement=\"=1\"",
+        "outputCollection=\"results\" outputElement=\"= id\"",
+        "outputCollection=\"results\" outputElement=\"=id.value\"")) {
+      assertShadowed(true, "%s", loop(attributes));
+      assertShadowed(true, subprocess.formatted(loop(attributes)), "");
+    }
+    for (final var target : List.of("id", "id.value")) {
+      assertShadowed(true, subprocess.formatted(extension.formatted(
+          "<zeebe:ioMapping>%s</zeebe:ioMapping>".formatted(input("=other", target)))), "");
+    }
+    assertShadowed(true, adHoc.formatted("outputCollection=\"id\" outputElement=\"=1\""), "");
+    assertShadowed(true, adHoc.formatted("outputCollection=\"results\" outputElement=\"=id\""), "");
+    // two levels further out
+    assertShadowed(
+        true, subprocess.formatted(loop("inputElement=\"id\""))
+            .formatted("<bpmn:subProcess id=\"Inner\">%s</bpmn:subProcess>"),
+        "");
+
+  }
+
+  @Test
+  @DisplayName("A loop or a subprocess with other names changes nothing, and a copy of the id is the id")
+  public void otherNamesHideNothing() {
+
+    final var subprocess = "<bpmn:subProcess id=\"Sub\"><bpmn:extensionElements><zeebe:ioMapping>%s</zeebe:ioMapping></bpmn:extensionElements>%%s</bpmn:subProcess>";
+    assertShadowed(false, "%s",
+        loop("inputElement=\"idOfTheItem\" outputCollection=\"ids\" outputElement=\"=result\""));
+    assertShadowed(false, "%s", "<bpmn:multiInstanceLoopCharacteristics />");
+    assertShadowed(false, subprocess.formatted(input("= id", "id")), "");
+    assertShadowed(false, subprocess.formatted(input("=id", "orderId")), "");
 
   }
 

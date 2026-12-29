@@ -27,14 +27,28 @@ copy. Example: `Ordering` calls `Shipping`, which has an aggregate of its own, a
 only a part of its caller reports no start, so nobody there reads the variable, and the call stays as
 it was modelled.
 
-**Where.** At every call activity of a claimed process, with that one exception. For a process named by an expression and for one nobody here serves, the id still
-arrives, so nothing breaks there.
+**Where.** At every call activity of a claimed process, with that one exception. For a process named by
+an expression and for one nobody here serves, the id still arrives, so nothing breaks there.
+
+**An id without a value.** `=id` is `null` where the variable has no value yet. The copy is `null` then and
+the caller is not named, and nothing is lost, because there was no id to keep.
 
 **Where not.** A mapping the application wrote for the variable is left alone (decision 5). It names the
 called workflow, so `vanillabpCaller` is set to `null` there, and no caller further up travels past
-it. A model which
+it.
+
+**A shadowed variable is treated the same way.** The call activity may see another value under the name of
+the id, although the caller's own id is still there further out. That is the item of a loop, its output
+collection or its output element, at the call activity or around it, an input mapping of a subprocess
+around it, and the output collection or output element of an ad-hoc subprocess. An item is a usual way to
+name each called workflow, so it must not be taken for the id of the caller. `Camunda8IdOfTheCallerIT`
+measures each kind. An output mapping, also the one of a start event, and the payload of an event are
+different: the cluster writes them into the variable of the caller, so the caller itself has the new
+value, and naming it is right.
+
+A model which
 says `propagateAllParentVariables="false"` for a process nobody here is known to serve is left alone
-too, because the copy would hand the id down. In both cases an id may still come back, and the start
+too, because the copy would hand the id down. In all three cases an id may still come back, and the start
 warns with the way out. The start does not end, because such a model worked before.
 
 **A foreign process in between.** Its model is not changed, so it passes the variable on. If it passes

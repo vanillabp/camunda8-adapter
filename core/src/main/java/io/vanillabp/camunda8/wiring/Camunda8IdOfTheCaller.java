@@ -6,12 +6,20 @@ import java.util.Map;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
+import org.camunda.bpm.model.xml.instance.ModelElementInstance;
+
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
+import io.camunda.zeebe.model.bpmn.instance.Activity;
+import io.camunda.zeebe.model.bpmn.instance.BaseElement;
 import io.camunda.zeebe.model.bpmn.instance.CallActivity;
 import io.camunda.zeebe.model.bpmn.instance.ExtensionElements;
+import io.camunda.zeebe.model.bpmn.instance.MultiInstanceLoopCharacteristics;
+import io.camunda.zeebe.model.bpmn.instance.Process;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeAdHoc;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCalledElement;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeInput;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeIoMapping;
+import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeLoopCharacteristics;
 import io.vanillabp.integration.adapter.spi.workflowstart.CallingWorkflow;
 
 /**
@@ -91,6 +99,12 @@ public final class Camunda8IdOfTheCaller {
      * leaves that value as it is hands it back, past the copy which the mapping made.
      */
     THE_MODEL_MAPS_THE_VARIABLE,
+    /**
+     * An element around the call activity, or its own loop, has a variable of the same name. The
+     * call activity then sees that value and not the id of the caller. A called process which
+     * leaves it as it is hands it back to the scopes further out, over the caller's id.
+     */
+    THE_MODEL_SHADOWS_THE_VARIABLE,
     /**
      * The model keeps the caller's variables out of a process this application does not serve. A
      * copy of the id would be handed down against the will of the modeller, so none is written.
@@ -176,11 +190,11 @@ public final class Camunda8IdOfTheCaller {
         : mapping
             .getInputs()
             .stream()
-            .filter(input -> idVariable.equals(input.getTarget()))
+            .filter(input -> isNamed(idVariable, input.getTarget()))
             .map(ZeebeInput::getSource)
             .findFirst()
             .orElse(null);
-    if ((modelled != null) && !ownId.equals(modelled.replace(" ", ""))) {
+    if ((modelled != null) && !isTheIdItself(modelled, idVariable)) {
       // the application names the called workflow itself, so the variable means what it says. A
       // caller further up may have the same number as its id. So its name must not travel on
       if (handsVariablesDown) {
@@ -188,6 +202,15 @@ public final class Camunda8IdOfTheCaller {
       }
       return takesVariablesBack
           ? Protection.THE_MODEL_MAPS_THE_VARIABLE
+          : Protection.PROTECTED;
+    }
+    if (isShadowed(callActivity, idVariable)) {
+      // the same holds here. An item of a loop is a usual way to name one called workflow each
+      if (handsVariablesDown) {
+        writeFirst(callActivity, CALLER_VARIABLE, "=null");
+      }
+      return takesVariablesBack
+          ? Protection.THE_MODEL_SHADOWS_THE_VARIABLE
           : Protection.PROTECTED;
     }
     if (!handsVariablesDown && (modelled == null)) {
@@ -203,8 +226,10 @@ public final class Camunda8IdOfTheCaller {
     }
     // in front of every other mapping. The cluster evaluates them in order, so a mapping the
     // application wrote for the same variable must not come first
+    // the id is the first entry, because an entry of a FEEL context sees the ones before it. The
+    // variable may have the name of one of the other keys
     writeFirst(callActivity, CALLER_VARIABLE, "={%s: %s, %s: %s, %s: %s}"
-        .formatted(PROCESS_KEY, quoted(callerBpmnProcessId), VARIABLE_KEY, quoted(idVariable), ID_KEY, idVariable));
+        .formatted(ID_KEY, idVariable, PROCESS_KEY, quoted(callerBpmnProcessId), VARIABLE_KEY, quoted(idVariable)));
     return Protection.PROTECTED;
 
   }
@@ -235,6 +260,83 @@ public final class Camunda8IdOfTheCaller {
       return null;
     }
     return new CallingWorkflow(plainProcessId.apply(process), String.valueOf(caller.get(ID_KEY)));
+
+  }
+
+  /**
+   * Whether a scope between the call activity and its process has a variable of its own with the
+   * name of the id variable. The cluster creates such a variable for
+   * <ul>
+   * <li>the item of a loop, its output collection and the variable its output element names,</li>
+   * <li>the input mapping of an element around the call activity,</li>
+   * <li>the output collection and the output element of an ad-hoc subprocess.</li>
+   * </ul>
+   * An output mapping and the payload of an event are not among them. The cluster writes those
+   * into the variable which is there, so the caller itself has the new value then.
+   */
+  private static boolean isShadowed(
+      final CallActivity callActivity,
+      final String idVariable) {
+
+    for (ModelElementInstance element = callActivity; (element != null) && !(element instanceof Process); element = element
+        .getParentElement()) {
+      if ((element instanceof Activity activity) && (activity
+          .getLoopCharacteristics() instanceof MultiInstanceLoopCharacteristics loop)) {
+        final var characteristics = loop.getSingleExtensionElement(ZeebeLoopCharacteristics.class);
+        if ((characteristics != null) && (isNamed(idVariable, characteristics.getInputElement()) || isNamed(
+            idVariable, characteristics.getOutputCollection()) || isNamed(
+                idVariable, characteristics.getOutputElement()))) {
+          return true;
+        }
+      }
+      if ((element == callActivity) || !(element instanceof BaseElement around)) {
+        continue;
+      }
+      final var mapping = around.getSingleExtensionElement(ZeebeIoMapping.class);
+      if ((mapping != null) && mapping
+          .getInputs()
+          .stream()
+          // a copy of the id is still the id
+          .filter(input -> !isTheIdItself(input.getSource(), idVariable))
+          .anyMatch(input -> isNamed(idVariable, input.getTarget()))) {
+        return true;
+      }
+      final var adHoc = around.getSingleExtensionElement(ZeebeAdHoc.class);
+      if ((adHoc != null) && (isNamed(idVariable, adHoc.getOutputCollection()) || isNamed(
+          idVariable, adHoc.getOutputElement()))) {
+        return true;
+      }
+    }
+    return false;
+
+  }
+
+  /**
+   * Whether a name of the model means the variable, or a part of it like <code>id.value</code>.
+   * The output element of a loop is written as an expression.
+   */
+  private static boolean isNamed(
+      final String variable,
+      final String modelled) {
+
+    if (modelled == null) {
+      return false;
+    }
+    final var name = modelled
+        .replace(" ", "")
+        .replaceFirst("^=", "");
+    return name.equals(variable) || name.startsWith(variable
+        + ".");
+
+  }
+
+  private static boolean isTheIdItself(
+      final String source,
+      final String idVariable) {
+
+    return (source != null) && "=%s"
+        .formatted(idVariable)
+        .equals(source.replace(" ", ""));
 
   }
 

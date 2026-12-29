@@ -173,7 +173,7 @@ public class Camunda8IdOfTheCallerDeploymentTest {
   private static String callerIs(
       final String bpmnProcessId) {
 
-    return "vanillabpCaller={process: \"%s\", variable: \"id\", id: id}".formatted(bpmnProcessId);
+    return "vanillabpCaller={id: id, process: \"%s\", variable: \"id\"}".formatted(bpmnProcessId);
 
   }
 
@@ -213,6 +213,26 @@ public class Camunda8IdOfTheCallerDeploymentTest {
     assertEquals(1, warnings.size(), warnings::toString);
     assertTrue(warnings.getFirst().contains("'ToShipping' of BPMN process 'Ordering'"), warnings::toString);
     assertTrue(warnings.getFirst().contains("propagateAllChildVariables=\"false\""), warnings::toString);
+
+  }
+
+  @Test
+  @DisplayName("The item of a loop which names the called workflow is treated like a mapped id")
+  public void anItemWithTheNameOfTheId() {
+
+    final var targets = targetsAfterWiring(
+        process("Ordering",
+            call("ToShipping", "Shipping", "").replace("</bpmn:callActivity>",
+                """
+                    <bpmn:multiInstanceLoopCharacteristics>
+                      <bpmn:extensionElements><zeebe:loopCharacteristics inputCollection="=orderIds" inputElement="id" /></bpmn:extensionElements>
+                    </bpmn:multiInstanceLoopCharacteristics></bpmn:callActivity>""")),
+        process("Shipping"));
+
+    assertTrue(targets.get("ToShipping").contains("vanillabpCaller=null"), targets::toString);
+    assertTrue(!targets.get("ToShipping").contains("id=id"), targets::toString);
+    assertEquals(1, warnings.size(), warnings::toString);
+    assertTrue(warnings.getFirst().contains("for example the item of the loop"), warnings::toString);
 
   }
 

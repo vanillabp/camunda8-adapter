@@ -3612,9 +3612,9 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
    * <p>
    * A called process on the aggregate of its caller needs the id of the caller. It gets no copy of
    * the id, but where it reports its start it is told who called. Without that it would be told who
-   * called its caller. For a process named by an expression, and for one this application does not serve,
-   * nobody can say whether it does. The mappings do no harm there: the id still arrives, and what
-   * comes back is the caller's own.
+   * called its caller. For a process named by an expression, and for one this application does not
+   * serve, nobody can say whether it does. The mappings do no harm there: the id still arrives, and
+   * what comes back is the caller's own.
    * <p>
    * A process nobody claims is not touched. It has no workflow aggregate, and nothing is written
    * into its model.
@@ -3707,11 +3707,16 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
                 bpmnProcessId,
                 workflowModuleId,
                 idVariable,
-                protection == Camunda8IdOfTheCaller.Protection.THE_MODEL_MAPS_THE_VARIABLE
-                    ? "An input mapping of the call activity puts another value into it for the called process."
-                    : ("The call activity keeps the variables of the caller out of a process this application is "
-                        + "not known to serve ('propagateAllParentVariables=\"false\"'), so VanillaBP does not "
-                        + "protect it there."),
+                switch (protection) {
+                  case THE_MODEL_MAPS_THE_VARIABLE -> "An input mapping of the call activity puts another value into "
+                      + "it for the called process.";
+                  case THE_MODEL_SHADOWS_THE_VARIABLE -> "The call activity sees another value under that name. The "
+                      + "loop of the call activity or an element around it has a variable of the same name, for "
+                      + "example the item of the loop.";
+                  default -> "The call activity keeps the variables of the caller out of a process this application "
+                      + "is not known to serve ('propagateAllParentVariables=\"false\"'), so VanillaBP does not "
+                      + "protect it there.";
+                },
                 idVariable));
 
   }
@@ -4352,11 +4357,14 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
       } else if (!resolved.equals(timeout)) {
         throw new IllegalStateException(
             """
-                The %s worker '%s' of workflow module '%s' serves the BPMN processes '%s' and '%s', \
-                whose resolved job timeouts CONFLICT (%s vs. %s)! One worker serves a job type, so \
-                its lock has to be the same for every process using it - align \
-                'vanillabp.workflow-modules.%s.workflows.<workflow>.adapters.%s.job-timeout' for \
-                those processes, or the same key below 'tasks' where it is set there."""
+                The %s worker '%s' of workflow module '%s' serves %s and %s, whose resolved job timeouts \
+                CONFLICT:
+                  - %s: %s
+                  - %s: %s
+                One worker serves a job type, so its lock has to be the same for everything it serves. \
+                Write the same value under both keys. Or remove both and write it once for the whole \
+                workflow module:
+                  %s.job-timeout"""
                 .formatted(
                     kind,
                     jobType,

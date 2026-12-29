@@ -238,6 +238,190 @@ public class Camunda8IdOfTheCallerIT extends TestOnTheSharedCluster {
 
   }
 
+  /**
+   * The places where a model can put another value under the name of the id variable, so that the
+   * call activity no longer sees the id of its own workflow.
+   */
+  enum Shadow {
+    ITEM_OF_THE_CALL_ACTIVITY(77),
+    ITEM_OF_A_SUBPROCESS(77),
+    INPUT_MAPPING_OF_A_SUBPROCESS(77),
+    INPUT_MAPPING_OF_AN_AD_HOC_SUBPROCESS(77),
+    // the cluster creates these two while the element starts, before there is anything in them
+    OUTPUT_ELEMENT_OF_A_SUBPROCESS(null),
+    OUTPUT_COLLECTION_OF_AN_AD_HOC_SUBPROCESS(List.of());
+
+    private final Object value;
+
+    Shadow(
+        final Object value) {
+
+      this.value = value;
+
+    }
+
+    String around(
+        final String call) {
+
+      final var mapping = "<zeebe:ioMapping><zeebe:input source=\"=77\" target=\"id\" /></zeebe:ioMapping>";
+      return switch (this) {
+        case ITEM_OF_THE_CALL_ACTIVITY -> call
+            .replace("</bpmn:callActivity>", perItem("inputElement=\"id\"")
+                + "</bpmn:callActivity>")
+            .replace("id=\"TheCall\"", "id=\"First\"");
+        case ITEM_OF_A_SUBPROCESS -> subprocess("", perItem("inputElement=\"id\""), call);
+        case INPUT_MAPPING_OF_A_SUBPROCESS -> subprocess(mapping, "", call);
+        case INPUT_MAPPING_OF_AN_AD_HOC_SUBPROCESS -> adHoc("", mapping, call);
+        case OUTPUT_ELEMENT_OF_A_SUBPROCESS -> subprocess(
+            "", perItem("inputElement=\"item\" outputElement=\"=id\" outputCollection=\"ids\""), call);
+        case OUTPUT_COLLECTION_OF_AN_AD_HOC_SUBPROCESS ->
+          adHoc("outputCollection=\"id\" outputElement=\"=1\"", "", call);
+      };
+
+    }
+
+    private static String perItem(
+        final String attributes) {
+
+      return """
+          <bpmn:multiInstanceLoopCharacteristics>
+            <bpmn:extensionElements><zeebe:loopCharacteristics inputCollection="=[77]" %s /></bpmn:extensionElements>
+          </bpmn:multiInstanceLoopCharacteristics>
+          """.formatted(attributes);
+
+    }
+
+    private static String subprocess(
+        final String extension,
+        final String loop,
+        final String call) {
+
+      return """
+          <bpmn:subProcess id="First">
+            <bpmn:extensionElements>%s</bpmn:extensionElements>
+            %s
+            <bpmn:startEvent id="SubStart" />
+            <bpmn:sequenceFlow id="ToTheCall" sourceRef="SubStart" targetRef="TheCall" />
+            %s
+            <bpmn:sequenceFlow id="ToTheSubEnd" sourceRef="TheCall" targetRef="SubEnd" />
+            <bpmn:endEvent id="SubEnd" />
+          </bpmn:subProcess>
+          """.formatted(extension, loop, call);
+
+    }
+
+    private static String adHoc(
+        final String attributes,
+        final String extension,
+        final String call) {
+
+      return """
+          <bpmn:adHocSubProcess id="First">
+            <bpmn:extensionElements>
+              <zeebe:adHoc activeElementsCollection="=[&#34;TheCall&#34;]" %s />
+              %s
+            </bpmn:extensionElements>
+            %s
+          </bpmn:adHocSubProcess>
+          """.formatted(attributes, extension, call);
+
+    }
+
+  }
+
+  @ParameterizedTest
+  @EnumSource
+  @DisplayName("Another value under the name of the id is the name of the called workflow, and nobody else is named")
+  public void anotherValueUnderTheNameOfTheId(
+      final Shadow shadow) {
+
+    try (final var client = client()) {
+      final var called = "CalledBehindShadow"
+          + shadow.ordinal();
+      final var caller = "CallerWithShadow"
+          + shadow.ordinal();
+      deployCalled(client, called);
+      deploy(client,
+          protectedBy(model(caller,
+              shadow.around(
+                  """
+                      <bpmn:callActivity id="TheCall">
+                        <bpmn:extensionElements><zeebe:calledElement processId="%s" propagateAllChildVariables="false" /></bpmn:extensionElements>
+                      </bpmn:callActivity>
+                      """
+                      .formatted(called)) + """
+                          <bpmn:sequenceFlow id="ToTheTask" sourceRef="First" targetRef="Last" />
+                          """ + task("Last", caller))));
+      start(client, caller, called);
+
+      final var job = jobOf(client, called);
+      assertEquals(shadow.value, job.getVariablesAsMap().get("id"));
+      assertNull(callerNamedIn(job), "the value is not the id of the caller, so the platform must not ignore it");
+      assertNull(
+          job.getVariablesAsMap().get(Camunda8IdOfTheCaller.CALLER_VARIABLE), "and no other caller is passed on");
+    }
+
+  }
+
+  @Test
+  @DisplayName("The item which named the called workflow comes back over the id, unless the model keeps it out")
+  public void theItemComesBack() {
+
+    try (final var client = client()) {
+      for (final var takesBack : List.of(true, false)) {
+        final var called = "CalledByItem"
+            + takesBack;
+        final var caller = "CallerByItem"
+            + takesBack;
+        deployCalled(client, called);
+        deploy(client,
+            protectedBy(caller(caller,
+                BY_NAME.formatted(called) + " propagateAllChildVariables=\"%s\"".formatted(takesBack), "", ONE_PER_ITEM
+                    .replace("[1, 2]", "[77]")
+                    .replace("\"item\"", "\"id\""))));
+        start(client, caller, called);
+        complete(client, jobOf(client, called), Map.of());
+
+        assertEquals(
+            takesBack ? 77 : 5, jobOf(client, caller).getVariablesAsMap().get("id"),
+            "this is what the start warns about, and the way out it names");
+      }
+    }
+
+  }
+
+  @Test
+  @DisplayName("The name of the id variable may be a word the adapter uses itself")
+  public void anIdVariableWithTheNameOfAKey() {
+
+    try (final var client = client()) {
+      deployCalled(client, "CalledWithAnOddName");
+      for (final var idVariable : List.of("process", "variable")) {
+        final var caller = "CallerWithAnOddName_"
+            + idVariable;
+        final var model = caller(caller, BY_NAME.formatted("CalledWithAnOddName"), "", "").clone();
+        Camunda8IdOfTheCaller
+            .protect(model, caller, "First", idVariable, CalledProcess.ON_ANOTHER_AGGREGATE);
+        deploy(client, model);
+        client
+            .newCreateInstanceCommand()
+            .bpmnProcessId(caller)
+            .latestVersion()
+            .variables(Map.of(idVariable, 5))
+            .send()
+            .join();
+
+        final var called = jobOf(client, "CalledWithAnOddName");
+        assertEquals(
+            new CallingWorkflow(caller, "5"),
+            Camunda8IdOfTheCaller.of(called.getVariablesAsMap(), () -> idVariable, process -> process));
+        complete(client, called, Map.of(idVariable, 900));
+        assertEquals(5, jobOf(client, caller).getVariablesAsMap().get(idVariable));
+      }
+    }
+
+  }
+
   @Test
   @DisplayName("A workflow which runs on the old model keeps the old behaviour")
   public void aWorkflowOnTheOldModel() {
