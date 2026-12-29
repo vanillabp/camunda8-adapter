@@ -104,6 +104,12 @@ public class Camunda8AdapterBeanRegistrar implements BeanRegistrar {
                     taskDefinition) -> overlay
                         .jobTimeoutFor(workflowModuleId, bpmnProcessId, taskDefinition, adapterId);
                 clientFactory.provideJobTimeoutResolver(jobTimeoutResolver);
+                // and how a worker is set up, for the workers of this adapter and of an extension
+                clientFactory.provideWorkerSettingsResolver((
+                    workflowModuleId,
+                    bpmnProcessId,
+                    taskDefinition) -> overlay
+                        .workerSettingsFor(workflowModuleId, bpmnProcessId, taskDefinition, adapterId));
                 final var deploymentService = new Camunda8DeploymentService(
                     adapterId, clientFactory, AdapterBeanRegistrarSupport
                         .collaborators(supplierContext,

@@ -880,9 +880,11 @@ and so is a time which does not fit into a `long` of milliseconds.
 | `startup-wait`                              | adapter                         | `PT0S`, switches the waiting off                    |
 | `workflow-visibility-timeout`               | adapter                         | `PT0S`, switches the waiting off                    |
 | `ended-workflow-visibility-timeout`         | adapter                         | `PT0S`, switches the waiting off                    |
-| `poll-interval`                             | adapter                         | `PT0.001S`, a worker has to sleep between two polls |
-| `request-timeout`                           | adapter                         | `PT0.001S`, and below `PT1S` the start warns        |
-| `stream-timeout`, `keep-alive`              | adapter                         | `PT0.001S`, the client refuses zero                 |
+| `poll-interval`                             | adapter, module, workflow, task | `PT0.001S`, a worker has to sleep between two polls |
+| `request-timeout`                           | adapter, module, workflow, task | `PT0.001S`, and below `PT1S` the start warns        |
+| `stream-timeout`                            | adapter, module, workflow, task | `PT0.001S`, the client refuses zero                 |
+| `stream-inactivity-timeout`                 | adapter, module, workflow, task | `PT0.001S`, the client refuses zero                 |
+| `keep-alive`                                | adapter                         | `PT0.001S`, the client refuses zero                 |
 | `auth.connect-timeout`, `auth.read-timeout` | adapter                         | `PT0.001S`, the client refuses zero                 |
 | `connect-timeout`                           | adapter                         | `PT0S`, switches the limit off                      |
 
@@ -894,7 +896,7 @@ and names the default they then get where the adapter section has one:
 'vanillabp.adapters.c8.job-timeout' is empty. Write an ISO-8601 duration such as 'PT5S', or remove the key to keep the default 'PT5M'.
 ```
 
-Where the client's default applies (`poll-interval`, `stream-timeout`, `keep-alive`,
+Where the client's default applies (`poll-interval`, `stream-timeout`, `stream-inactivity-timeout`, `keep-alive`,
 `connect-timeout` and the `auth` timeouts), or a key at a workflow module, a workflow or a task takes the value of a wider level, the
 message ends with "or remove the key." On Quarkus, SmallRye drops an empty value, so the check asks
 the configuration for the value as it was written. A YAML key without any value (`key:`) is no
@@ -1864,10 +1866,11 @@ client wraps whatever executor it got in its own semaphore of `max-jobs-active` 
 acquiring a permit waits up to the job timeout. The effective limit is then the smaller of the
 two.
 
-**The worker settings are set on the CLIENT, not on every worker.** A worker builder inherits
+**What the adapter level says is set on the CLIENT, not on every worker.** A worker builder inherits
 the client's defaults, and setting them per worker would defeat the environment variables the
-next paragraph is about. Only `stream-timeout` has no client-wide equivalent and is therefore
-set per worker. `max-jobs-active` defaults to eight per execution slot, capped at the client's
+next paragraph is about. The client has no default for `stream-timeout`, `stream-inactivity-timeout`
+and the lease, so these are set per worker. A value written for a workflow module, a workflow or a
+task is set on the worker as well, see [the next section](#the-settings-of-one-worker). `max-jobs-active` defaults to eight per execution slot, capped at the client's
 32. That gives the familiar 32 at four slots and scales down to 8 at one slot, so the last job
 of a batch waits for seven handler runtimes instead of thirty-one. A value below the slot count
 fails the boot, because some slots could never be busy.
@@ -1881,8 +1884,9 @@ fifteen times that many jobs in front of four slots, which is why the gate above
 **The three hard coded one-minute locks are gone.** The user-task lifecycle listener, the
 BPMS-initiated start and the workflow-ended worker run application code in a transaction exactly
 like a task does. So their lock resolves through `Camunda8JobTimeoutResolver` at adapter,
-workflow-module and workflow level (no task level, because there is no task to key them by), and
-it defaults to the same five minutes as `job-timeout`. There is no reason for two rules. One
+workflow-module and workflow level. A listener has the task level too, because it carries the task
+definition of its element. The other two serve no task, so nothing could key them. The lock
+defaults to the same five minutes as `job-timeout`. There is no reason for two rules. One
 user-task listener job type may belong to several BPMN processes of a module. If those resolve
 to different locks, the deployment fails with a guiding message, the same way conflicting job
 timeouts of one task definition do.
@@ -1908,6 +1912,99 @@ cluster, `Camunda8DeploymentServiceTest#listenerLockDefaultsToTheJobTimeout` and
 `#conflictingListenerLocksFailGuiding` for the three locks which are no longer hard coded, and
 `Camunda8EnvironmentOverridesTest` for the WARN a variable earns. The two numbers above are
 measurements: they say what one setup did on one day, and no test repeats them.
+
+### The settings of one worker
+
+Some tasks take minutes. Without a limit, the worker of such a task takes enough jobs to fill every
+execution slot, and the jobs of all other tasks wait behind it. So a worker setting can be written
+for one task:
+
+```yaml
+vanillabp:
+  workflow-modules:
+    loans:
+      workflows:
+        LoanApproval:
+          tasks:
+            createReport:
+              adapters:
+                c8:
+                  max-jobs-active: 1    # one report at a time in this instance
+```
+
+This limits one instance of the application. Two instances create two reports at a time.
+
+Every setting below is read at the adapter, at a workflow module, at a workflow and at a task. The
+most specific value wins, for each key on its own. `job-timeout` and `retry-backoff` follow the same
+rule.
+
+|             Key             |                       What it does                       |                Default                |
+|-----------------------------|----------------------------------------------------------|---------------------------------------|
+| `max-jobs-active`           | how many jobs the worker may hold at the same time       | eight per execution slot, at most 32  |
+| `poll-interval`             | the pause between two activation requests                | `PT0.1S`                              |
+| `request-timeout`           | how long an activation request waits at the cluster      | `PT10S`                               |
+| `stream-enabled`            | whether the cluster pushes jobs to the worker            | `false`                               |
+| `stream-timeout`            | how long a job stream stays open                         | `PT8H`                                |
+| `stream-inactivity-timeout` | how long a stream may bring no job before it opens again | `PT10M`, on the 8.10 line and later   |
+| `job-lease`                 | whether the worker leases its activations                | none, the adapter level has to say it |
+| `name`                      | the worker name which Operate shows next to a job        | the worker id, see below              |
+
+**Workers which serve no task have no task level.** These are the workers for start events which the
+cluster fires, for `@WorkflowEnded` and the cancel listener of a process. For them the workflow is the
+most specific level. A user-task listener and a listener somebody modelled have the task level. Their
+key below `tasks` is the task definition, as everywhere: for a user task that is its external form
+reference, not the id of the element.
+
+**One worker, one value.** A worker subscribes to a job type. Where two tasks share a job type, they
+share the worker. If they resolve to different values, the start ends with a message which names both
+places. The value of the client's default counts as "not set" there, so write the value for both.
+
+**Values which cannot work end the start.** `max-jobs-active` below 1 is one of them. The check
+that `max-jobs-active` is not below the number of execution slots is about the adapter level only,
+because there it holds for all workers. `stream-inactivity-timeout` has to be shorter than
+`stream-timeout`, otherwise it never fires. On a line before 8.10 the client has no inactivity timeout. The
+key is accepted there, and one line in the log says that it does nothing.
+
+**With `stream-enabled`, `max-jobs-active` limits what runs, not what arrives.** Each worker has a
+semaphore of its own with `max-jobs-active` permits. A handler holds one permit while it runs. A worker
+which polls asks for no more jobs than it has free permits. But the cluster pushes jobs into a
+stream without asking. A pushed job waits in the client for a permit, up to its job timeout, and its lock
+runs meanwhile. So for a slow task with `max-jobs-active: 1`, write `stream-enabled: false` next to it
+where the adapter streams.
+
+**A longer `request-timeout` makes a shutdown longer.** Closing a worker does not cancel the request
+it has at the cluster. So the check of `shutdown-grace` takes the longest `request-timeout` of all
+open workers. The warning about a value below `PT1S` is written for every level.
+
+**A lease for an asynchronous task is refused.** The worker of a task whose method takes a `@TaskId`
+never leases, see [the lease of an activation](#the-lease-of-an-activation). `job-lease: use` at the
+adapter, a workflow module or a workflow leaves such a task out. Written for the task itself, it could
+never do anything, so the start ends.
+
+**The name of a worker.** Where no level sets `name`, the worker takes the id of this instance: the
+environment variable `WORKER_ID`, else the system property `WORKER_ID`, else the system property
+`workerId`. Version 1 read the same three. In Kubernetes, set it to the name of the pod:
+
+```yaml
+env:
+  - name: WORKER_ID
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.name
+```
+
+Without a worker id the name is `vanillabp-<adapter id>-<job type>`.
+
+**A value of a worker wins over an environment variable.** The client puts its `CAMUNDA_*` variables
+over its own defaults, and a worker starts with these defaults. A value set on the worker comes
+after that. `CAMUNDA_CLIENT_WORKER_STREAM_ENABLED` is the only variable about one of these
+settings. It changes the workers which use the adapter level, and no other.
+
+`Camunda8WorkerSettingsTest` holds these rules, `Camunda8WorkerSettingsLevelsTest` and
+`Camunda8JobTimeoutOverlayTest` the four levels on both platforms, and
+`Camunda8OneJobAtATimePerTaskIT` the one job at a time against a cluster. An extension gets the settings
+from `Camunda8ClientFactory#getWorkerSettingsResolver`. Why it is this way is in
+[`DECISIONS.pending/worker-settings-per-task.md`](./DECISIONS.pending/worker-settings-per-task.md).
 
 ### Task processing
 

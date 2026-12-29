@@ -43,17 +43,8 @@ public final class Camunda8VersionOneKeys {
           new ScopedKey(
               "task-timeout", "It was renamed. Write '%1$s.job-timeout' instead. It is read at the same levels."),
           new ScopedKey(
-              "poll-interval", "It is read at adapter level only now. Write 'vanillabp.adapters.%2$s.poll-interval' "
-                  + "instead."),
-          new ScopedKey(
-              "poll-request-timeout", "It was renamed and is read at adapter level only now. Write "
-                  + "'vanillabp.adapters.%2$s.request-timeout' instead."),
-          new ScopedKey(
-              "stream-enabled", "It is read at adapter level only now. Write 'vanillabp.adapters.%2$s.stream-enabled' "
-                  + "instead."),
-          new ScopedKey(
-              "stream-timeout", "It is read at adapter level only now. Write 'vanillabp.adapters.%2$s.stream-timeout' "
-                  + "instead."),
+              "poll-request-timeout", "It was renamed. Write '%1$s.request-timeout' instead. It is read at the same "
+                  + "levels."),
           new ScopedKey(
               "use-tenants", "It is gone. 'use-tenants: true' is what this version does by default, so just remove "
                   + "the key. For 'use-tenants: false' write 'vanillabp.adapters.%2$s.name-clash-avoidance: "

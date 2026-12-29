@@ -12,6 +12,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
 import io.vanillabp.camunda8.client.Camunda8AuthConfiguration;
+import io.vanillabp.camunda8.client.Camunda8WorkerKeys;
+import io.vanillabp.camunda8.client.Camunda8WorkerSettings;
 import io.vanillabp.camunda8.wiring.Camunda8AllowConnectorsResolver;
 import io.vanillabp.camunda8.wiring.Camunda8AllowListenersResolver;
 import io.vanillabp.camunda8.wiring.Camunda8ConfiguredTenant;
@@ -89,6 +91,7 @@ public class VanillaBpCamunda8Properties {
    * <ul>
    * <li><code>job-timeout</code>, <code>retry-backoff</code> and
    * <code>report-errors-as-stack-trace</code>, over all four levels.</li>
+   * <li>The settings of a worker, see {@link Camunda8WorkerKeys}, over all four levels.</li>
    * <li><code>allow-connectors</code> and <code>allow-listeners</code>, with the workflow
    * as the most specific level.</li>
    * <li><code>tenant-id</code>, with the workflow module as the ONLY level below the
@@ -245,6 +248,99 @@ public class VanillaBpCamunda8Properties {
     return adapter == null
         ? null
         : adapter.getReportErrorsAsStackTrace();
+
+  }
+
+  /**
+   * Resolves the settings of a worker over the four levels, each setting on its own. The most
+   * specific level wins.
+   *
+   * @param workflowModuleId The workflow module ID
+   * @param bpmnProcessId The PLAIN BPMN process ID
+   * @param taskDefinition The task definition, or <code>null</code> for a worker which serves
+   *          no task. Then the workflow is the most specific level
+   * @param adapterId The adapter ID
+   * @return The settings, empty where no level says anything
+   */
+  public Camunda8WorkerSettings workerSettingsFor(
+      final String workflowModuleId,
+      final String bpmnProcessId,
+      final String taskDefinition,
+      final String adapterId) {
+
+    final var levels = new ArrayList<Camunda8WorkerKeys>();
+    final var module = workflowModuleId != null
+        ? workflowModules.get(workflowModuleId)
+        : null;
+    final var workflow = (module != null) && (bpmnProcessId != null)
+        ? module.getWorkflows().get(bpmnProcessId)
+        : null;
+    final var perTask = taskLevelKeys(workflowModuleId, bpmnProcessId, taskDefinition, adapterId);
+    if (perTask != null) {
+      levels.add(perTask.workerKeys(Camunda8WorkerKeys.Level.TASK,
+          Camunda8WorkerKeys.sectionOfATask(workflowModuleId, bpmnProcessId, taskDefinition, adapterId)));
+    }
+    final var perWorkflow = workflow != null
+        ? workflow.getAdapters().get(adapterId)
+        : null;
+    if (perWorkflow != null) {
+      levels.add(perWorkflow.workerKeys(Camunda8WorkerKeys.Level.WORKFLOW,
+          Camunda8WorkerKeys.sectionOfAWorkflow(workflowModuleId, bpmnProcessId, adapterId)));
+    }
+    final var perModule = module != null
+        ? module.getAdapters().get(adapterId)
+        : null;
+    if (perModule != null) {
+      levels.add(perModule.workerKeys(Camunda8WorkerKeys.Level.WORKFLOW_MODULE,
+          Camunda8WorkerKeys.sectionOfAWorkflowModule(workflowModuleId, adapterId)));
+    }
+    final var adapter = adapters.get(adapterId);
+    if (adapter != null) {
+      levels.add(adapter.workerKeys(adapterId));
+    }
+    return Camunda8WorkerSettings.resolve(levels);
+
+  }
+
+  /**
+   * What every workflow module, workflow and task of the configuration says about the workers of
+   * one adapter id. The checks at startup read all of it, also a section no worker uses.
+   *
+   * @param adapterId The adapter ID
+   * @return One entry per section which exists
+   */
+  public List<Camunda8WorkerKeys> workerKeysBelowTheAdapter(
+      final String adapterId) {
+
+    final var sections = new ArrayList<Camunda8WorkerKeys>();
+    workflowModules.forEach((
+        moduleId,
+        module) -> {
+      final var perModule = module.getAdapters().get(adapterId);
+      if (perModule != null) {
+        sections.add(perModule.workerKeys(Camunda8WorkerKeys.Level.WORKFLOW_MODULE,
+            Camunda8WorkerKeys.sectionOfAWorkflowModule(moduleId, adapterId)));
+      }
+      module.getWorkflows().forEach((
+          workflowId,
+          workflow) -> {
+        final var perWorkflow = workflow.getAdapters().get(adapterId);
+        if (perWorkflow != null) {
+          sections.add(perWorkflow.workerKeys(Camunda8WorkerKeys.Level.WORKFLOW,
+              Camunda8WorkerKeys.sectionOfAWorkflow(moduleId, workflowId, adapterId)));
+        }
+        workflow.getTasks().forEach((
+            taskId,
+            task) -> {
+          final var perTask = task.getAdapters().get(adapterId);
+          if (perTask != null) {
+            sections.add(perTask.workerKeys(Camunda8WorkerKeys.Level.TASK,
+                Camunda8WorkerKeys.sectionOfATask(moduleId, workflowId, taskId, adapterId)));
+          }
+        });
+      });
+    });
+    return sections;
 
   }
 
@@ -661,6 +757,246 @@ public class VanillaBpCamunda8Properties {
         final Boolean reportErrorsAsStackTrace) {
 
       this.reportErrorsAsStackTrace = reportErrorsAsStackTrace;
+
+    }
+
+    /**
+     * How many jobs one worker of this scope may hold at the same time.
+     */
+    private Integer maxJobsActive;
+
+    /**
+     * How many jobs one worker of this scope may hold at the same time.
+     *
+     * @return The number, or <code>null</code> where this level says nothing
+     */
+    public Integer getMaxJobsActive() {
+
+      return maxJobsActive;
+
+    }
+
+    /**
+     * How many jobs one worker of this scope may hold at the same time.
+     *
+     * @param maxJobsActive The number, or <code>null</code> where this level says nothing
+     */
+    public void setMaxJobsActive(
+        final Integer maxJobsActive) {
+
+      this.maxJobsActive = maxJobsActive;
+
+    }
+
+    /**
+     * How long a worker of this scope waits between two activation requests.
+     */
+    private Duration pollInterval;
+
+    /**
+     * How long a worker of this scope waits between two activation requests.
+     *
+     * @return The interval, or <code>null</code> where this level says nothing
+     */
+    public Duration getPollInterval() {
+
+      return pollInterval;
+
+    }
+
+    /**
+     * How long a worker of this scope waits between two activation requests.
+     *
+     * @param pollInterval The interval, or <code>null</code> where this level says nothing
+     */
+    public void setPollInterval(
+        final Duration pollInterval) {
+
+      this.pollInterval = pollInterval;
+
+    }
+
+    /**
+     * How long an activation request of this scope waits at the cluster.
+     */
+    private Duration requestTimeout;
+
+    /**
+     * How long an activation request of this scope waits at the cluster.
+     *
+     * @return The timeout, or <code>null</code> where this level says nothing
+     */
+    public Duration getRequestTimeout() {
+
+      return requestTimeout;
+
+    }
+
+    /**
+     * How long an activation request of this scope waits at the cluster.
+     *
+     * @param requestTimeout The timeout, or <code>null</code> where this level says nothing
+     */
+    public void setRequestTimeout(
+        final Duration requestTimeout) {
+
+      this.requestTimeout = requestTimeout;
+
+    }
+
+    /**
+     * Whether the cluster pushes the jobs of this scope to the worker.
+     */
+    private Boolean streamEnabled;
+
+    /**
+     * Whether the cluster pushes the jobs of this scope to the worker.
+     *
+     * @return The setting, or <code>null</code> where this level says nothing
+     */
+    public Boolean getStreamEnabled() {
+
+      return streamEnabled;
+
+    }
+
+    /**
+     * Whether the cluster pushes the jobs of this scope to the worker.
+     *
+     * @param streamEnabled The setting, or <code>null</code> where this level says nothing
+     */
+    public void setStreamEnabled(
+        final Boolean streamEnabled) {
+
+      this.streamEnabled = streamEnabled;
+
+    }
+
+    /**
+     * How long a job stream of this scope stays open before the client opens it again.
+     */
+    private Duration streamTimeout;
+
+    /**
+     * How long a job stream of this scope stays open before the client opens it again.
+     *
+     * @return The timeout, or <code>null</code> where this level says nothing
+     */
+    public Duration getStreamTimeout() {
+
+      return streamTimeout;
+
+    }
+
+    /**
+     * How long a job stream of this scope stays open before the client opens it again.
+     *
+     * @param streamTimeout The timeout, or <code>null</code> where this level says nothing
+     */
+    public void setStreamTimeout(
+        final Duration streamTimeout) {
+
+      this.streamTimeout = streamTimeout;
+
+    }
+
+    /**
+     * How long a job stream of this scope may bring no job before the client opens it again.
+     */
+    private Duration streamInactivityTimeout;
+
+    /**
+     * How long a job stream of this scope may bring no job before the client opens it again.
+     *
+     * @return The timeout, or <code>null</code> where this level says nothing
+     */
+    public Duration getStreamInactivityTimeout() {
+
+      return streamInactivityTimeout;
+
+    }
+
+    /**
+     * How long a job stream of this scope may bring no job before the client opens it again.
+     *
+     * @param streamInactivityTimeout The timeout, or <code>null</code> where this level says nothing
+     */
+    public void setStreamInactivityTimeout(
+        final Duration streamInactivityTimeout) {
+
+      this.streamInactivityTimeout = streamInactivityTimeout;
+
+    }
+
+    /**
+     * Whether the workers of this scope lease their activations.
+     */
+    private Camunda8AdapterConfiguration.JobLease jobLease;
+
+    /**
+     * Whether the workers of this scope lease their activations.
+     *
+     * @return The setting, or <code>null</code> where this level says nothing
+     */
+    public Camunda8AdapterConfiguration.JobLease getJobLease() {
+
+      return jobLease;
+
+    }
+
+    /**
+     * Whether the workers of this scope lease their activations.
+     *
+     * @param jobLease The setting, or <code>null</code> where this level says nothing
+     */
+    public void setJobLease(
+        final Camunda8AdapterConfiguration.JobLease jobLease) {
+
+      this.jobLease = jobLease;
+
+    }
+
+    /**
+     * The name of the workers of this scope, which Operate shows next to a job.
+     */
+    private String name;
+
+    /**
+     * The name of the workers of this scope, which Operate shows next to a job.
+     *
+     * @return The name, or <code>null</code> where this level says nothing
+     */
+    public String getName() {
+
+      return name;
+
+    }
+
+    /**
+     * The name of the workers of this scope, which Operate shows next to a job.
+     *
+     * @param name The name, or <code>null</code> where this level says nothing
+     */
+    public void setName(
+        final String name) {
+
+      this.name = name;
+
+    }
+
+    /**
+     * What this level says about the workers of its scope.
+     *
+     * @param level Which level this is
+     * @param section The path of this section
+     * @return The keys of this level
+     */
+    Camunda8WorkerKeys workerKeys(
+        final Camunda8WorkerKeys.Level level,
+        final String section) {
+
+      return new Camunda8WorkerKeys(
+          level, section, maxJobsActive, pollInterval, requestTimeout, streamEnabled, streamTimeout, streamInactivityTimeout, jobLease, name);
 
     }
 

@@ -254,7 +254,7 @@
     {
       "name": "vanillabp.adapters.camunda8.job-lease",
       "type": "io.vanillabp.camunda8.client.Camunda8AdapterConfiguration$JobLease",
-      "description": "Whether the adapter leases every job it holds, from the activation to the answer: 'use' or 'do-not-use'. There is no default. On a line which can lease, the start stops until the application says which one it wants."
+      "description": "Whether the adapter leases every job it holds, from the activation to the answer: 'use' or 'do-not-use'. There is no default. On a line which can lease, the start stops until the application says which one it wants. It is also read per workflow module, per workflow and per task, and the most specific value wins: 'vanillabp.workflow-modules.<module>.workflows.<workflow>.tasks.<task-definition>.adapters.<id>.job-lease'."
     },
     {
       "name": "vanillabp.adapters.camunda8.accept-unscoped-identifiers",
@@ -293,27 +293,37 @@
     {
       "name": "vanillabp.adapters.camunda8.max-jobs-active",
       "type": "java.lang.Integer",
-      "description": "How many jobs one worker may hold at the same time. Default: 8 per thread, at most 32."
+      "description": "How many jobs one worker may hold at the same time. Default: 8 per thread, at most 32. It is also read per workflow module, per workflow and per task, and the most specific value wins: 'vanillabp.workflow-modules.<module>.workflows.<workflow>.tasks.<task-definition>.adapters.<id>.max-jobs-active'."
     },
     {
       "name": "vanillabp.adapters.camunda8.poll-interval",
       "type": "java.time.Duration",
-      "description": "How long a worker waits between two activation requests. Default: the client's 100 milliseconds. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
+      "description": "How long a worker waits between two activation requests. Default: the client's 100 milliseconds. It is also read per workflow module, per workflow and per task, and the most specific value wins: 'vanillabp.workflow-modules.<module>.workflows.<workflow>.tasks.<task-definition>.adapters.<id>.poll-interval'. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
       "name": "vanillabp.adapters.camunda8.request-timeout",
       "type": "java.time.Duration",
-      "description": "How long a request to the cluster may take. For an activation request it is also the long-polling window. Default: the client's 10 seconds. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
+      "description": "How long a request to the cluster may take. For an activation request it is also the long-polling window. Default: the client's 10 seconds. It is also read per workflow module, per workflow and per task, and the most specific value wins: 'vanillabp.workflow-modules.<module>.workflows.<workflow>.tasks.<task-definition>.adapters.<id>.request-timeout'. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
     },
     {
       "name": "vanillabp.adapters.camunda8.stream-enabled",
       "type": "java.lang.Boolean",
-      "description": "Whether the cluster pushes jobs to the workers instead of only answering their polls. Default: the client's 'false'."
+      "description": "Whether the cluster pushes jobs to the workers instead of only answering their polls. Default: the client's 'false'. It is also read per workflow module, per workflow and per task, and the most specific value wins: 'vanillabp.workflow-modules.<module>.workflows.<workflow>.tasks.<task-definition>.adapters.<id>.stream-enabled'."
     },
     {
       "name": "vanillabp.adapters.camunda8.stream-timeout",
       "type": "java.time.Duration",
-      "description": "How long a job stream stays open before the client opens it again. Only used with 'stream-enabled'. Default: the client's. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
+      "description": "How long a job stream stays open before the client opens it again. Only used with 'stream-enabled'. Default: the client's. It is also read per workflow module, per workflow and per task, and the most specific value wins: 'vanillabp.workflow-modules.<module>.workflows.<workflow>.tasks.<task-definition>.adapters.<id>.stream-timeout'. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
+    },
+    {
+      "name": "vanillabp.adapters.camunda8.stream-inactivity-timeout",
+      "type": "java.time.Duration",
+      "description": "How long a job stream may bring no job before the client opens it again. It has to be shorter than 'stream-timeout'. Only used with 'stream-enabled', on the 8.10 line and later. Default: the client's 10 minutes. It is also read per workflow module, per workflow and per task, and the most specific value wins: 'vanillabp.workflow-modules.<module>.workflows.<workflow>.tasks.<task-definition>.adapters.<id>.stream-inactivity-timeout'. Write an ISO-8601 duration such as 'PT10S' or 'P7D'. A number without a unit or a short form like '10s' ends the startup."
+    },
+    {
+      "name": "vanillabp.adapters.camunda8.name",
+      "type": "java.lang.String",
+      "description": "The name of the workers, which Operate shows next to a job. Default: the environment variable WORKER_ID, or the system property WORKER_ID or workerId, and without them the adapter id and the job type. It is also read per workflow module, per workflow and per task, and the most specific value wins: 'vanillabp.workflow-modules.<module>.workflows.<workflow>.tasks.<task-definition>.adapters.<id>.name'."
     },
     {
       "name": "vanillabp.adapters.camunda8.max-message-size",
@@ -375,10 +385,10 @@
     {
       "name": "vanillabp.adapters.camunda8.poll-request-timeout",
       "type": "java.time.Duration",
-      "description": "A key of VanillaBP 1 which this version does not read. It ends the start. Write 'request-timeout' instead, at the adapter level only.",
+      "description": "A key of VanillaBP 1 which this version does not read. It ends the start. Write 'request-timeout' instead, at the same level.",
       "deprecation": {
         "level": "error",
-        "reason": "Renamed in 2.0, and read at the adapter level only.",
+        "reason": "Renamed in 2.0.",
         "replacement": "vanillabp.adapters.camunda8.request-timeout"
       }
     },

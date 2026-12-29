@@ -90,6 +90,8 @@ public class Camunda8ClientProducer {
         .map(Map.Entry::getKey)
         .forEach(adapterId -> {
           final var configuration = toConfiguration(overlay.adapters().get(adapterId));
+          // the checks at startup look at the workers of every level
+          configuration.provideWorkerKeysBelowTheAdapter(overlay.workerKeysBelowTheAdapter(adapterId));
           // a removed key is refused before anything else, wherever it is set. The
           // workers no longer read it, and silence would hide that from the application
           Camunda8FetchVariables.rejectTheRemovedKey(adapterId, overlay.fetchVariablesKeys(adapterId));
@@ -158,6 +160,8 @@ public class Camunda8ClientProducer {
     keys.requestTimeout().map(IsoDuration::parse).ifPresent(configuration::setRequestTimeout);
     keys.streamEnabled().ifPresent(configuration::setStreamEnabled);
     keys.streamTimeout().map(IsoDuration::parse).ifPresent(configuration::setStreamTimeout);
+    keys.streamInactivityTimeout().map(IsoDuration::parse).ifPresent(configuration::setStreamInactivityTimeout);
+    keys.name().ifPresent(configuration::setName);
     keys.maxMessageSize().ifPresent(configuration::setMaxMessageSize);
     keys.keepAlive().map(IsoDuration::parse).ifPresent(configuration::setKeepAlive);
     keys.connectTimeout().map(IsoDuration::parse).ifPresent(configuration::setConnectTimeout);

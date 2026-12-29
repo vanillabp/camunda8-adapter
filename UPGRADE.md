@@ -345,11 +345,16 @@ means the adapter level `vanillabp.adapters.<id>` plus the three levels version 
 | `report-errors-as-stack-trace` | Same name and default, at all four levels. See the next section.                                         |
 | `task-timeout`                 | Renamed to `job-timeout`, at all four levels.                                                            |
 | `retry-backoff`                | Same name, at all four levels.                                                                           |
-| `poll-interval`                | Same name, at the adapter level only: `vanillabp.adapters.<id>.poll-interval`.                           |
-| `poll-request-timeout`         | Renamed to `request-timeout`, at the adapter level only.                                                 |
-| `stream-enabled`               | Same name, at the adapter level only.                                                                    |
-| `stream-timeout`               | Same name, at the adapter level only.                                                                    |
+| `poll-interval`                | Same name, at all four levels from 2.1 on. 2.0 read it at the adapter level only.                        |
+| `poll-request-timeout`         | Renamed to `request-timeout`, at all four levels from 2.1 on. 2.0 read it at the adapter level only.     |
+| `stream-enabled`               | Same name, at all four levels from 2.1 on. 2.0 read it at the adapter level only.                        |
+| `stream-timeout`               | Same name, at all four levels from 2.1 on. 2.0 read it at the adapter level only.                        |
 | `allow-connectors`             | Moved into the adapter section, see "`allow-connectors` moved under the adapter" below.                  |
+
+A worker is named after the worker id again from 2.1 on, as in version 1: the environment variable
+`WORKER_ID`, else the system property `WORKER_ID`, else the system property `workerId`. Operate shows
+that name next to a job. Without a worker id the name is `vanillabp-<adapter id>-<job type>`, which is
+what 2.0 always used. The key `name` sets another name.
 
 You do not have to find these keys yourself. A key of the table which 2.0 no longer reads at that
 place ends the start. The message has one line for each such key. The line names the key you wrote

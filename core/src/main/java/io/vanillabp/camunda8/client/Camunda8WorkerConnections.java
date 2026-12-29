@@ -221,8 +221,8 @@ public final class Camunda8WorkerConnections {
         grace is the budget of that one wait, so it is what the whole shutdown of this adapter has. \
         %d of these workers found no \
         connection, so their request is queued inside the client: it goes out once a connection \
-        frees and then waits a whole 'vanillabp.adapters.<adapter id>.request-timeout' of its own, \
-        which is %s here. The workers are %d rounds of the pool, so this shutdown cannot end before \
+        frees and then waits a whole request timeout of its own ('vanillabp.adapters.<adapter id>.request-timeout' \
+        or a longer one set for a workflow module, a workflow or a task), which is up to %s here. The workers are %d rounds of the pool, so this shutdown cannot end before \
         %s and the grace above gives up in the middle of it. A job created in the window such a \
         shutdown leaves open is activated into a request nobody answers and is served only once \
         'vanillabp.adapters.<adapter id>.job-timeout' expired. %s"""

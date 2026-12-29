@@ -17,6 +17,8 @@ vanillabp:
       request-timeout: PT20S
       stream-enabled: true
       stream-timeout: PT30M
+      stream-inactivity-timeout: PT4M
+      name: of-the-adapter
       max-message-size: 8388608
       keep-alive: PT30S
       connect-timeout: PT2S
@@ -40,6 +42,14 @@ vanillabp:
           tenant-id: test-app-tenant
           job-timeout: PT20S
           retry-backoff: PT20S
+          max-jobs-active: 3
+          poll-interval: PT3S
+          request-timeout: PT13S
+          stream-enabled: false
+          stream-timeout: PT3H
+          stream-inactivity-timeout: PT3M
+          job-lease: do-not-use
+          name: of-the-module
           report-errors-as-stack-trace: false
           allow-connectors: false
           allow-listeners: false
@@ -50,6 +60,14 @@ vanillabp:
             c8:
               job-timeout: PT10S
               retry-backoff: PT10S
+              max-jobs-active: 2
+              poll-interval: PT2S
+              request-timeout: PT12S
+              stream-enabled: true
+              stream-timeout: PT2H
+              stream-inactivity-timeout: PT2M
+              job-lease: use
+              name: of-the-workflow
               report-errors-as-stack-trace: true
               allow-connectors: true
               allow-listeners: true
@@ -59,6 +77,14 @@ vanillabp:
                 c8:
                   job-timeout: PT2S
                   retry-backoff: PT2S
+                  max-jobs-active: 1
+                  poll-interval: PT1S
+                  request-timeout: PT11S
+                  stream-enabled: false
+                  stream-timeout: PT1H
+                  stream-inactivity-timeout: PT1M
+                  job-lease: do-not-use
+                  name: of-the-task
                   report-errors-as-stack-trace: false
           messages:
             OfferRequested:

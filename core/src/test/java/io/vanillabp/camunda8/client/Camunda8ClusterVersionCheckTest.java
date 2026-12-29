@@ -155,7 +155,7 @@ public class Camunda8ClusterVersionCheckTest {
     for (final var cluster : new String[]{
         "8.10.0", "8.10.0-alpha5", "8.10.0-rc1", "8.10.5", "8.10.9"
     }) {
-      final var advice = Camunda8ClusterVersionCheck.leaseAdvice("c8", cluster, true);
+      final var advice = Camunda8ClusterVersionCheck.leaseAdvice("c8", cluster, "vanillabp.adapters.c8.job-lease");
       assertTrue(advice.isPresent(), "a lease on "
           + cluster
           + " costs a job timeout now and then");
@@ -180,12 +180,12 @@ public class Camunda8ClusterVersionCheckTest {
         "8.10.10", "8.10.11", "8.10.10-SNAPSHOT", "8.11.0", "8.11.0-alpha1", "8.9.26", "8.8.46", "9.0.0", "8.10", "dev", "", null
     }) {
       assertTrue(
-          Camunda8ClusterVersionCheck.leaseAdvice("c8", cluster, true).isEmpty(),
+          Camunda8ClusterVersionCheck.leaseAdvice("c8", cluster, "vanillabp.adapters.c8.job-lease").isEmpty(),
           "a lease costs nothing of the kind on "
               + cluster);
     }
     assertTrue(
-        Camunda8ClusterVersionCheck.leaseAdvice("c8", "8.10.9", false).isEmpty(),
+        Camunda8ClusterVersionCheck.leaseAdvice("c8", "8.10.9", null).isEmpty(),
         "an adapter which does not lease is not affected");
 
   }
@@ -195,8 +195,8 @@ public class Camunda8ClusterVersionCheckTest {
   public void theLeaseAdviceIsAWarn(
       final CapturedOutput output) {
 
-    Camunda8ClusterVersionCheck.logTheLeaseAdvice("c8", "8.10.9", true);
-    Camunda8ClusterVersionCheck.logTheLeaseAdvice("c8", "8.10.10", true);
+    Camunda8ClusterVersionCheck.logTheLeaseAdvice("c8", "8.10.9", "vanillabp.adapters.c8.job-lease");
+    Camunda8ClusterVersionCheck.logTheLeaseAdvice("c8", "8.10.10", "vanillabp.adapters.c8.job-lease");
 
     // only what this test logged, because the last assertion asks for a line which is NOT
     // there, and over the whole class it would also cover what every other test printed

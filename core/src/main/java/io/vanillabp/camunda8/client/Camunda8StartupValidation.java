@@ -82,6 +82,8 @@ public final class Camunda8StartupValidation {
     // and for the certificates of the connection. A file which is not there, or a key which
     // this release line cannot apply, would connect without the certificate it names
     configuration.validateMtls(adapterId);
+    // the same holds for what a workflow module, a workflow or a task says about its workers
+    configuration.validateWorkerKeysBelowTheAdapter(adapterId, warnLogger, infoLogger);
     // the same holds for how an open asynchronous task is kept alive. A window which
     // cannot work outlives the record which answers its redelivery, and nothing says so
     // at runtime

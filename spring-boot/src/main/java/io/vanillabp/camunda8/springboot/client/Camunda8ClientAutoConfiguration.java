@@ -124,6 +124,8 @@ public class Camunda8ClientAutoConfiguration {
           final var configuration = overlay
               .getAdapters()
               .getOrDefault(adapterId, new Camunda8AdapterConfiguration());
+          // the checks at startup look at the workers of every level
+          configuration.provideWorkerKeysBelowTheAdapter(overlay.workerKeysBelowTheAdapter(adapterId));
           // a removed key is refused before anything else, wherever it is set. The
           // workers no longer read it, and silence would hide that from the application
           Camunda8FetchVariables.rejectTheRemovedKey(adapterId, overlay.fetchVariablesKeys(adapterId));

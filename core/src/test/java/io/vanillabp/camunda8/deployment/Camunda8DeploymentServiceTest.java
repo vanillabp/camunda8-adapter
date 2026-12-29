@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,8 @@ import io.vanillabp.camunda8.Camunda8ProcessingContext;
 import io.vanillabp.camunda8.TestCollaborators;
 import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
 import io.vanillabp.camunda8.client.Camunda8ClientFactory;
+import io.vanillabp.camunda8.client.Camunda8WorkerKeys;
+import io.vanillabp.camunda8.client.Camunda8WorkerSettings;
 import io.vanillabp.camunda8.wiring.Camunda8JobTimeoutResolver;
 import io.vanillabp.camunda8.wiring.Camunda8MultiInstance;
 import io.vanillabp.camunda8.wiring.Camunda8Scoping;
@@ -245,6 +248,55 @@ public class Camunda8DeploymentServiceTest {
   }
 
   @Test
+  @DisplayName("one job type with conflicting worker settings fails naming both places")
+  public void conflictingWorkerSettingsFailGuiding() {
+
+    final var clientFactory = new Camunda8ClientFactory("c8", new Camunda8AdapterConfiguration());
+    clientFactory.provideWorkerSettingsResolver((
+        workflowModuleId,
+        bpmnProcessId,
+        taskDefinition) -> Camunda8WorkerSettings.resolve(List.of(
+            new Camunda8WorkerKeys(
+                Camunda8WorkerKeys.Level.WORKFLOW, Camunda8WorkerKeys
+                    .sectionOfAWorkflow(workflowModuleId, bpmnProcessId, "c8"), "Slow".equals(bpmnProcessId)
+                        ? 1
+                        : 8, null, null, null, null, null, null, null))));
+    final var deploymentService = DeploymentServiceUnderTest.of(
+        "c8", clientFactory, TestCollaborators
+            .of(new NoOpInvoker()),
+        (
+            m,
+            p,
+            t) -> Camunda8JobTimeoutResolver.DEFAULT_JOB_TIMEOUT,
+        Duration.ofDays(14));
+
+    assertEquals(
+        1, deploymentService
+            .workerSettingsOf("m", served("Slow", "Slow"), "task", "report")
+            .maxJobsActive()
+            .orElseThrow()
+            .value());
+    final var message = assertThrows(
+        IllegalStateException.class,
+        () -> deploymentService.workerSettingsOf("m", served("Fast", "Slow"), "task", "report"))
+        .getMessage();
+
+    assertTrue(message.contains("'vanillabp.workflow-modules.m.workflows.Fast.adapters.c8.max-jobs-active'"), message);
+    assertTrue(message.contains("'vanillabp.workflow-modules.m.workflows.Slow.adapters.c8.max-jobs-active'"), message);
+
+  }
+
+  private static List<Camunda8DeploymentService.ServedElement> served(
+      final String... bpmnProcessIds) {
+
+    return Arrays
+        .stream(bpmnProcessIds)
+        .map(bpmnProcessId -> new Camunda8DeploymentService.ServedElement(bpmnProcessId, null, null))
+        .toList();
+
+  }
+
+  @Test
   @DisplayName("a listener worker's lock is resolved like a task's, defaulting to the same five minutes")
   public void listenerLockDefaultsToTheJobTimeout() {
 
@@ -252,7 +304,7 @@ public class Camunda8DeploymentServiceTest {
 
     assertEquals(
         Camunda8JobTimeoutResolver.DEFAULT_JOB_TIMEOUT,
-        deploymentService.listenerLockOf("m", List.of("Process"), "workflow-end", "jobType"),
+        deploymentService.listenerLockOf("m", served("Process"), "workflow-end", "jobType"),
         "the user-task listener, the BPMS-initiated start and the workflow end run application code "
             + "in a transaction just like a task, so there is no second rule");
 
@@ -276,7 +328,7 @@ public class Camunda8DeploymentServiceTest {
 
     assertEquals(
         Duration.ofMinutes(2),
-        deploymentService.listenerLockOf("m", List.of("Process"), "start-event", "jobType"),
+        deploymentService.listenerLockOf("m", served("Process"), "start-event", "jobType"),
         "there is no task to key a listener by, so it resolves at adapter, module and workflow level");
 
   }
@@ -299,7 +351,7 @@ public class Camunda8DeploymentServiceTest {
     final var exception = assertThrows(
         IllegalStateException.class,
         () -> deploymentService.listenerLockOf(
-            "m", List.of("Fast", "Slow"), "user-task listener", "io.vanillabp.userTask:form"));
+            "m", served("Fast", "Slow"), "user-task listener", "io.vanillabp.userTask:form"));
 
     assertTrue(exception.getMessage().contains("Fast"), exception.getMessage());
     assertTrue(exception.getMessage().contains("Slow"), exception.getMessage());
@@ -387,7 +439,8 @@ public class Camunda8DeploymentServiceTest {
         .when(builder.streamTimeout(ArgumentMatchers.any()))
         .thenReturn(builder);
 
-    deploymentService.applyWorkerOptions(builder, "approve");
+    deploymentService.applyWorkerOptions(
+        builder, "approve", deploymentService.workerSettingsOf("m", served("Process"), "task", "approve"));
 
     Mockito
         .verify(builder)
@@ -406,7 +459,8 @@ public class Camunda8DeploymentServiceTest {
         .when(builder.metrics(ArgumentMatchers.any()))
         .thenReturn(builder);
 
-    assertNotNull(deploymentService.applyWorkerOptions(builder, "approve"));
+    assertNotNull(deploymentService.applyWorkerOptions(
+        builder, "approve", deploymentService.workerSettingsOf("m", served("Process"), "task", "approve")));
 
     // The metrics hook is the ONE thing every worker gets. Without a metrics backend it is
     // the client's own no-op

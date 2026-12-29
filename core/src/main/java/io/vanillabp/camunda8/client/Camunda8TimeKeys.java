@@ -19,8 +19,9 @@ import io.vanillabp.integration.adapter.migration.config.IsoDuration;
  * restart shows every value to fix (see decision 113 in the repository's DECISIONS.md).
  * <p>
  * A key is known by its last step, because each of these names stands for one kind of time
- * wherever it is written: <code>job-timeout</code> and <code>retry-backoff</code> at all four
- * levels, <code>connect-timeout</code> and <code>read-timeout</code> in the <code>auth</code>
+ * wherever it is written: <code>job-timeout</code>, <code>retry-backoff</code> and the times of a
+ * worker (<code>poll-interval</code>, <code>request-timeout</code>, <code>stream-timeout</code>,
+ * <code>stream-inactivity-timeout</code>) at all four levels, <code>connect-timeout</code> and <code>read-timeout</code> in the <code>auth</code>
  * section, the others at the adapter level. <code>connect-timeout</code> is the one name which
  * stands at two places, in the <code>auth</code> section and right in the adapter section. The
  * two are for two different connections, and they differ at their lower end, so
@@ -56,11 +57,12 @@ public final class Camunda8TimeKeys {
           // zero switches the waiting for the query API off
           Map.entry("workflow-visibility-timeout", IsoDuration.Lowest.ZERO),
           Map.entry("ended-workflow-visibility-timeout", IsoDuration.Lowest.ZERO),
-          // the keys the adapter passes on to the client
+          // the keys the adapter passes on to the client, the ones of a worker at all four levels
           Map.entry("poll-interval", IsoDuration.Lowest.ONE_MILLISECOND),
           // below one second the start warns, see Camunda8AdapterConfiguration#validateRequestTimeout
           Map.entry("request-timeout", IsoDuration.Lowest.ONE_MILLISECOND),
           Map.entry("stream-timeout", IsoDuration.Lowest.ONE_MILLISECOND),
+          Map.entry("stream-inactivity-timeout", IsoDuration.Lowest.ONE_MILLISECOND),
           Map.entry("keep-alive", IsoDuration.Lowest.ONE_MILLISECOND),
           // the auth section
           Map.entry("connect-timeout", IsoDuration.Lowest.ONE_MILLISECOND),
