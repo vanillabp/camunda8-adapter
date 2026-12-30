@@ -173,7 +173,8 @@ public class Camunda8IdOfTheCallerDeploymentTest {
   private static String callerIs(
       final String bpmnProcessId) {
 
-    return "vanillabpCaller={id: id, process: \"%s\", variable: \"id\"}".formatted(bpmnProcessId);
+    return "vanillabpCaller={id: id, module: \"%s\", process: \"%s\", variable: \"id\"}".formatted(MODULE,
+        bpmnProcessId);
 
   }
 

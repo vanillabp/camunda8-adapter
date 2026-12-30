@@ -14,10 +14,12 @@ import io.vanillabp.camunda8.client.Camunda8Drain;
 import io.vanillabp.camunda8.client.Camunda8UserTaskProbe;
 import io.vanillabp.camunda8.processservice.Camunda8ProcessService;
 import io.vanillabp.integration.adapter.spi.NameClashAvoidanceSupport;
+import io.vanillabp.integration.adapter.spi.observability.DeliveryLogContext;
 import io.vanillabp.integration.adapter.spi.workflowtask.MultiInstanceValue;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskInvocationContext;
 import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskInvoker;
 import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskOutcome;
+import io.vanillabp.integration.spi.observability.LogContext;
 import io.vanillabp.spi.service.TaskEvent;
 import lombok.Builder;
 import lombok.extern.slf4j.Slf4j;
@@ -203,75 +205,85 @@ public class Camunda8ModelledListenerHandler implements JobHandler {
     final var taskDefinition = NameClashAvoidanceSupport
         .plainTaskDefinition(scoping, workflowModuleId, bpmnProcessId, job.getType(), adapterId);
 
-    Camunda8ListenerJobs
-        .completeOrFail(
-            adapterId,
-            client,
-            job,
-            drain,
-            KIND,
-            taskDefinition,
+    // the id of the aggregate is not read yet. Reading it can fail, and the lines about that
+    // failure have to name the job as well
+    try (var ignored = DeliveryLogContext
+        .ofTask(
+            workflowModuleId,
             bpmnProcessId,
-            () -> howToFailThisJob(job, bpmnProcessId, taskDefinition),
-            () -> {
-              if (Camunda8UserTaskProbe.isOurOwnProbe(job)) {
-                // this job exists because THIS adapter asked whether the user task is
-                // still open. The empty update fires a modelled 'updating' listener,
-                // although it changes nothing. Closing it here keeps the question away
-                // from the application. A method serving an 'updating' listener is written
-                // for an update somebody made, and a probe made none.
-                // Returning early also skips the check of the other open tasks below.
-                // That matters more than it looks. That check sent this probe. Running it
-                // again from the job it caused would probe the next user task, fire the
-                // next listener and start over.
-                log
-                    .debug(
-                        "Camunda8[{}]: the {} job '{}' (type '{}') was fired by this adapter's own "
-                            + "user-task probe - completing it without calling the application",
-                        adapterId,
-                        KIND,
-                        job.getKey(),
-                        job.getType());
-                return Map.of();
-              }
-              final var aggregateIdName = workflowTaskInvoker
-                  .resolveWorkflowAggregateIdName(workflowModuleId, bpmnProcessId);
-              final var aggregateId = job.getVariablesAsMap().get(aggregateIdName);
-              if (aggregateId == null) {
-                throw new IllegalStateException(
-                    Camunda8FetchVariables
-                        .missingAggregateId(
-                            "The listener job",
-                            job.getKey(),
-                            job.getType(),
-                            bpmnProcessId,
-                            aggregateIdName,
-                            fetchVariables));
-              }
-              final var context = new Camunda8ModelledListenerInvocationContext(
-                  adapterId, taskDefinition, String
-                      .valueOf(aggregateId), job, multiInstanceRegistry, fetchVariables);
-              final var outcome = workflowTaskInvoker
-                  .invokeWorkflowTask(workflowModuleId, bpmnProcessId, context);
-              if (outcome.kind() == WorkflowTaskOutcome.Kind.BPMN_ERROR) {
-                throw new IllegalStateException(
-                    ("The @WorkflowTask method serving the listener '%s' (BPMN process '%s' of workflow "
-                        + "module '%s') threw a TaskException! A listener cannot raise a BPMN error: the "
-                        + "cluster is inside a transition of its own while the listener job runs and has no "
-                        + "token to route. Model the logic as a task of the process where an error has to "
-                        + "change the path.")
-                        .formatted(taskDefinition, bpmnProcessId, workflowModuleId));
-              }
-              // a listener firing is a wake-up of its workflow like any other. So the
-              // other tasks which the core believes are open in it are looked at here too.
-              // It runs INSIDE the listener work, because the drain of this workflow
-              // module brackets that work. So a shutdown waits for it and does not close
-              // the client under it.
-              if (openTaskProbe != null) {
-                openTaskProbe.reportWhatTheClusterNoLongerHas(bpmnProcessId, context);
-              }
-              return whatTheCompletionCarries(job, bpmnProcessId, aggregateIdName, aggregateId);
-            });
+            new Camunda8ModelledListenerInvocationContext(
+                adapterId, taskDefinition, null, job, multiInstanceRegistry, fetchVariables))) {
+      Camunda8ListenerJobs
+          .completeOrFail(
+              adapterId,
+              client,
+              job,
+              drain,
+              KIND,
+              taskDefinition,
+              bpmnProcessId,
+              () -> howToFailThisJob(job, bpmnProcessId, taskDefinition),
+              () -> {
+                if (Camunda8UserTaskProbe.isOurOwnProbe(job)) {
+                  // this job exists because THIS adapter asked whether the user task is
+                  // still open. The empty update fires a modelled 'updating' listener,
+                  // although it changes nothing. Closing it here keeps the question away
+                  // from the application. A method serving an 'updating' listener is written
+                  // for an update somebody made, and a probe made none.
+                  // Returning early also skips the check of the other open tasks below.
+                  // That matters more than it looks. That check sent this probe. Running it
+                  // again from the job it caused would probe the next user task, fire the
+                  // next listener and start over.
+                  log
+                      .debug(
+                          "Camunda8[{}]: the {} job '{}' (type '{}') was fired by this adapter's own "
+                              + "user-task probe - completing it without calling the application",
+                          adapterId,
+                          KIND,
+                          job.getKey(),
+                          job.getType());
+                  return Map.of();
+                }
+                final var aggregateIdName = workflowTaskInvoker
+                    .resolveWorkflowAggregateIdName(workflowModuleId, bpmnProcessId);
+                final var aggregateId = job.getVariablesAsMap().get(aggregateIdName);
+                if (aggregateId == null) {
+                  throw new IllegalStateException(
+                      Camunda8FetchVariables
+                          .missingAggregateId(
+                              "The listener job",
+                              job.getKey(),
+                              job.getType(),
+                              bpmnProcessId,
+                              aggregateIdName,
+                              fetchVariables));
+                }
+                LogContext.add(LogContext.WORKFLOW_AGGREGATE_ID, String.valueOf(aggregateId));
+                final var context = new Camunda8ModelledListenerInvocationContext(
+                    adapterId, taskDefinition, String
+                        .valueOf(aggregateId), job, multiInstanceRegistry, fetchVariables);
+                final var outcome = workflowTaskInvoker
+                    .invokeWorkflowTask(workflowModuleId, bpmnProcessId, context);
+                if (outcome.kind() == WorkflowTaskOutcome.Kind.BPMN_ERROR) {
+                  throw new IllegalStateException(
+                      ("The @WorkflowTask method serving the listener '%s' (BPMN process '%s' of workflow "
+                          + "module '%s') threw a TaskException! A listener cannot raise a BPMN error: the "
+                          + "cluster is inside a transition of its own while the listener job runs and has no "
+                          + "token to route. Model the logic as a task of the process where an error has to "
+                          + "change the path.")
+                          .formatted(taskDefinition, bpmnProcessId, workflowModuleId));
+                }
+                // a listener firing is a wake-up of its workflow like any other. So the
+                // other tasks which the core believes are open in it are looked at here too.
+                // It runs INSIDE the listener work, because the drain of this workflow
+                // module brackets that work. So a shutdown waits for it and does not close
+                // the client under it.
+                if (openTaskProbe != null) {
+                  openTaskProbe.reportWhatTheClusterNoLongerHas(bpmnProcessId, context);
+                }
+                return whatTheCompletionCarries(job, bpmnProcessId, aggregateIdName, aggregateId);
+              });
+    }
 
   }
 
@@ -395,7 +407,7 @@ public class Camunda8ModelledListenerHandler implements JobHandler {
       return;
     }
     log
-        .info(
+        .debug(
             "Camunda8[{}]: the listener '{}' of element '{}' (BPMN process '{}', version {}) writes no "
                 + "'retries' in the model, so a failed job of it raises the incident at once. Write "
                 + "'retries' on the listener where running it again is safe",

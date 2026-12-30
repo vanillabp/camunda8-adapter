@@ -13,7 +13,6 @@ import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,6 +23,7 @@ import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.worker.JobClient;
 import io.vanillabp.camunda8.client.Camunda8Drain;
 import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskInvoker;
+import io.vanillabp.integration.spi.observability.DebugTrail;
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -116,7 +116,13 @@ public class Camunda8RetryBackoffHeaderTest {
       final CapturedOutput output,
       final String what) {
 
-    return output.getAllOfThisTest().split(Pattern.quote(what), -1).length - 1;
+    // the trail names the element of every job, and it is not what is counted here
+    return (int) output
+        .getAllOfThisTest()
+        .lines()
+        .filter(line -> !line.contains(DebugTrail.LOGGER_NAME))
+        .filter(line -> line.contains(what))
+        .count();
 
   }
 

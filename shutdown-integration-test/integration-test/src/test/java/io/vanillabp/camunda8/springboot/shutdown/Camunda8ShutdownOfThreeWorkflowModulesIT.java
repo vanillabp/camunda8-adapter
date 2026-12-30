@@ -217,7 +217,7 @@ public class Camunda8ShutdownOfThreeWorkflowModulesIT {
     final var graceKey = Camunda8AdapterConfiguration.propertyKey(ADAPTER_ID, "shutdown-grace");
     return events
         .stream()
-        .filter(event -> event.getLevel() == Level.INFO)
+        .filter(event -> event.getLevel() == Level.DEBUG)
         .map(ILoggingEvent::getArgumentArray)
         .filter(arguments -> (arguments != null) && (arguments.length == 4))
         .filter(arguments -> ADAPTER_ID.equals(arguments[0]))
@@ -280,7 +280,10 @@ public class Camunda8ShutdownOfThreeWorkflowModulesIT {
 
     final var appender = new ListAppender<ILoggingEvent>();
     appender.start();
-    ((Logger) LoggerFactory.getLogger(loggingClass)).addAppender(appender);
+    // a shutdown is normal work, so its lines are at DEBUG
+    final var logger = (Logger) LoggerFactory.getLogger(loggingClass);
+    logger.setLevel(Level.DEBUG);
+    logger.addAppender(appender);
     return appender;
 
   }
@@ -289,7 +292,9 @@ public class Camunda8ShutdownOfThreeWorkflowModulesIT {
       final Class<?> loggingClass,
       final ListAppender<ILoggingEvent> appender) {
 
-    ((Logger) LoggerFactory.getLogger(loggingClass)).detachAppender(appender);
+    final var logger = (Logger) LoggerFactory.getLogger(loggingClass);
+    logger.detachAppender(appender);
+    logger.setLevel(null);
     appender.stop();
 
   }

@@ -2230,7 +2230,7 @@ over gRPC and over the push path, the cluster releases what a gone client held. 
 poll, which `prefer-rest-over-grpc` defaults to, keeps it. The wait is part of `shutdown-grace`
 and cost 8,2 to 8,5 seconds in those runs, which is the remainder of the ten-second request
 window. `PT0S` switches it off together with the handler drain, and the shutdown then says at
-INFO what stays open.
+DEBUG what stays open.
 
 The line the drain writes reports what this adapter knows: how many workers IT closed, and
 whether the cluster released them. A worker which still holds its request when the grace passes
@@ -3684,9 +3684,12 @@ the model:
 
 - `=id` into `id`. The call activity then holds a copy of the caller's own id. An id which comes back
   is written into the copy, and the copy goes away with the call activity.
-- `{id, process, variable}` into `vanillabpCaller`. The job which reports the start of the called
-  workflow carries it, so the platform knows which id was inherited, without a search. It stands in
-  front of all other mappings, because the cluster evaluates them in order.
+- `{id, module, process, variable}` into `vanillabpCaller`. The job which reports the start of the
+  called workflow carries it, so the platform knows which id was inherited, without a search. It
+  stands in front of all other mappings, because the cluster evaluates them in order. The workflow
+  module is there because two modules may each have a process of the same id. A caller on a version
+  which was deployed before may name no module. Then the process is looked up in the module of the
+  called one.
 
 The mapping is not `null`, although that looks simpler. The cluster hands a variable which the called
 process did not change past the copy. Measured against `camunda/camunda:8.10.13`: with `null`, a called
@@ -4524,19 +4527,54 @@ The reasoning behind its shape (why the client's Micrometer implementation is no
 health check has a timeout of its own and where the slot gauges are read from) is in
 [`core/README.md`](./core/README.md).
 
-A task probe which answers that the BPMS does not know the task writes one INFO line saying
+A task probe which answers that the BPMS does not know the task writes one DEBUG line saying
 which of its two branches decided. Either the cluster reports the key in another scope, and the
 line carries the scope it reported next to the scopes the probe was asked about. Or the cluster
 refused the probe's own command, and the line carries the code and the reason it refused with.
 The platform turns that answer into a `WorkflowNotFoundException` on the spot, because a task is
-an exact question with no visibility window. So a run which ended there used to leave only the
-platform's exception, and not one word from the adapter.
+an exact question with no visibility window. Where two adapter ids share a cluster, the answer is
+normal work, because the election asks one after the other. One case is a WARN: the application
+handed over a job key instead of a user-task key. Then somebody has to change the model or the call,
+and the line says which.
 
 `MicrometerCamunda8MetricsTest` covers the meters and the gauges, `Camunda8HealthTest` the
 health contribution with its own timeout, `Camunda8UnknownTaskProbeTest` both lines of the
 probe, and `Camunda8HealthBootTest` with
 `Camunda8AdapterDiscoveryTest#anAdapterWithoutAConnectionIsNotUnhealthy` the booted
 application's side of it.
+
+### The steps between this adapter and its cluster
+
+After the start, this adapter writes nothing at INFO. What somebody has to act on is a WARN or an
+ERROR. Everything else is at DEBUG. The start itself still says a few lines at INFO: the release
+line, the client and its sizing, the wait for the cluster, its version, and what was deployed per
+workflow module. A line per process, task or worker is DEBUG there as well.
+
+With DEBUG on `io.vanillabp.trail`, one line per step shows what happened to one workflow. The
+platform writes its steps, and this adapter the ones to the cluster and back. Section 3.10 of
+[`ADAPTER-AUTHORS.md`](https://github.com/vanillabp/adapter-platform-integration/blob/main/migration-adapter/ADAPTER-AUTHORS.md)
+says what the steps mean. Three more come from this adapter (`Camunda8Step`):
+
+|          Step           |                                         When                                         |
+|-------------------------|--------------------------------------------------------------------------------------|
+| `REPEATING_CALL`        | the cluster was busy or the task was changing, and the same command is sent again    |
+| `OUTCOME_CAME_TOO_LATE` | the cluster no longer holds the job, or another activation of it answers             |
+| `JOB_LEFT_TO_ITS_LOCK`  | the application goes down, so the cluster hands the job out again when its lock ends |
+
+Every command and every search goes through `Camunda8Trail.call`. It writes `CALLING_BPMS`, and then
+`BPMS_ANSWERED` with the ids of the answer or `BPMS_REFUSED` with the HTTP or gRPC code.
+`Camunda8EveryCallIsInTheTrailTest` reads the sources of all lines and fails for a request which is
+sent past it, and for an INFO line outside the start. Two things are not in the trail, because the
+Camunda client does them on its own: the polling of the workers, and the one repetition after a 503
+over REST.
+
+`Camunda8LogContext` opens the logging context where the platform has none. That is a call of the
+start, of the housekeeping or of the health check, and the check in front of a commit, which runs
+after the call it belongs to has returned.
+
+`Camunda8TrailTest` and `Camunda8TrailOfADeliveryTest` cover every kind of call and of job.
+`Camunda8TheTrailIT` (Spring Boot) and `Camunda8TheTrailTest` (Quarkus) follow a workflow to a real
+cluster and back.
 
 ## What this adapter says about a value type
 

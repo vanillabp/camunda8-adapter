@@ -174,7 +174,7 @@ public class Camunda8DrainTest {
         + logged);
     assertTrue(logged.contains("someTask"), "and the task with it: "
         + logged);
-    assertTrue(logged.contains("retries intact"), "and what happens to it: "
+    assertTrue(logged.contains("The job keeps its retries"), "and what happens to it: "
         + logged);
 
   }
@@ -283,7 +283,7 @@ public class Camunda8DrainTest {
         "the consequence is still said: "
             + events);
     assertEquals(
-        ch.qos.logback.classic.Level.INFO,
+        ch.qos.logback.classic.Level.DEBUG,
         events.getFirst().getLevel(),
         "but a shutdown which was configured to wait for nothing is not warned about on every restart");
 

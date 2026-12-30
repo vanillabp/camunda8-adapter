@@ -3,8 +3,8 @@ package io.vanillabp.camunda8.wiring;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BinaryOperator;
 import java.util.function.Supplier;
-import java.util.function.UnaryOperator;
 
 import org.camunda.bpm.model.xml.instance.ModelElementInstance;
 
@@ -53,6 +53,12 @@ public final class Camunda8IdOfTheCaller {
    * The variable which tells a called instance who called it.
    */
   public static final String CALLER_VARIABLE = "vanillabpCaller";
+
+  /**
+   * The workflow module of the calling process. A model which was deployed before this entry was
+   * written has none.
+   */
+  private static final String MODULE_KEY = "module";
 
   /** The calling process, as the cluster knows it. */
   private static final String PROCESS_KEY = "process";
@@ -157,6 +163,7 @@ public final class Camunda8IdOfTheCaller {
    * Writes the two mappings into a call activity, as far as it needs them.
    *
    * @param model The BPMN model, about to be deployed
+   * @param callerWorkflowModuleId The workflow module of the calling process
    * @param callerBpmnProcessId The calling process, as the cluster knows it
    * @param callActivityId The call activity
    * @param idVariable The variable which holds the id of the caller's workflow aggregate
@@ -165,6 +172,7 @@ public final class Camunda8IdOfTheCaller {
    */
   public static Protection protect(
       final BpmnModelInstance model,
+      final String callerWorkflowModuleId,
       final String callerBpmnProcessId,
       final String callActivityId,
       final String idVariable,
@@ -228,8 +236,16 @@ public final class Camunda8IdOfTheCaller {
     // application wrote for the same variable must not come first
     // the id is the first entry, because an entry of a FEEL context sees the ones before it. The
     // variable may have the name of one of the other keys
-    writeFirst(callActivity, CALLER_VARIABLE, "={%s: %s, %s: %s, %s: %s}"
-        .formatted(ID_KEY, idVariable, PROCESS_KEY, quoted(callerBpmnProcessId), VARIABLE_KEY, quoted(idVariable)));
+    writeFirst(callActivity, CALLER_VARIABLE, "={%s: %s, %s: %s, %s: %s, %s: %s}"
+        .formatted(
+            ID_KEY,
+            idVariable,
+            MODULE_KEY,
+            quoted(callerWorkflowModuleId),
+            PROCESS_KEY,
+            quoted(callerBpmnProcessId),
+            VARIABLE_KEY,
+            quoted(idVariable)));
     return Protection.PROTECTED;
 
   }
@@ -240,7 +256,9 @@ public final class Camunda8IdOfTheCaller {
    * @param variables The variables of the job which reports the start
    * @param idVariable Answers which variable holds the id of the started workflow, or
    *          <code>null</code> where nobody knows it. It is asked only where a caller is named
-   * @param plainProcessId Turns a process id of the cluster into the one the application wrote
+   * @param plainProcessId Turns a process id of the cluster into the one the application wrote. It
+   *          gets the workflow module of the caller first, or <code>null</code> where the caller
+   *          does not say it
    * @return The calling workflow, or <code>null</code> where nothing says who called, or where the
    *         caller keeps its id in a variable of another name. Then the variable of the started
    *         workflow cannot hold the id of the caller by inheritance
@@ -248,7 +266,7 @@ public final class Camunda8IdOfTheCaller {
   public static CallingWorkflow of(
       final Map<String, Object> variables,
       final Supplier<String> idVariable,
-      final UnaryOperator<String> plainProcessId) {
+      final BinaryOperator<String> plainProcessId) {
 
     // nothing here trusts the value. An application may write a variable of any name
     if (!(variables.get(CALLER_VARIABLE) instanceof Map<?, ?> caller) || !(caller
@@ -259,7 +277,13 @@ public final class Camunda8IdOfTheCaller {
     if ((idOfTheStartedWorkflow == null) || !idOfTheStartedWorkflow.equals(caller.get(VARIABLE_KEY))) {
       return null;
     }
-    return new CallingWorkflow(plainProcessId.apply(process), String.valueOf(caller.get(ID_KEY)));
+    // a caller on a version which was deployed before names no module. The platform then looks
+    // the process up in the module of the called one, as it did before
+    final var workflowModuleId = caller.get(MODULE_KEY) instanceof String module
+        ? module
+        : null;
+    return new CallingWorkflow(
+        workflowModuleId, plainProcessId.apply(workflowModuleId, process), String.valueOf(caller.get(ID_KEY)));
 
   }
 

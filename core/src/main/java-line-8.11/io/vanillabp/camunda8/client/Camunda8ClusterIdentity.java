@@ -64,7 +64,7 @@ public final class Camunda8ClusterIdentity {
       Camunda8BoundedRequest
           .answerWithin(client
               .newGloballyScopedClusterVariableCreateRequest()
-              .create(NAME, identity), timePerRequest);
+              .create(NAME, identity), timePerRequest, "CreateClusterVariable for the identity of the cluster");
       return identity;
     } catch (final RuntimeException refused) {
       if (!alreadyExists(refused)) {
@@ -95,7 +95,7 @@ public final class Camunda8ClusterIdentity {
       final var variable = Camunda8BoundedRequest
           .answerWithin(client
               .newGloballyScopedClusterVariableGetRequest()
-              .withName(NAME), timePerRequest);
+              .withName(NAME), timePerRequest, "GetClusterVariable for the identity of the cluster");
       return withoutJsonQuotes(variable.getValue());
     } catch (final RuntimeException e) {
       if (Camunda8Errors.notFound(e)) {

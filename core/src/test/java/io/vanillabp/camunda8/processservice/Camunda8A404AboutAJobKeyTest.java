@@ -16,7 +16,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
 import org.slf4j.LoggerFactory;
 
-import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -143,6 +142,10 @@ public class Camunda8A404AboutAJobKeyTest {
         line.contains("zeebe:userTask") && line.contains("External form reference"),
         () -> "and it names the way out, which is the model: "
             + line);
+    assertTrue(
+        line.startsWith("WARN"),
+        () -> "somebody has to change the model, so the line is a warning: "
+            + line);
 
   }
 
@@ -192,6 +195,10 @@ public class Camunda8A404AboutAJobKeyTest {
     assertTrue(
         line.contains("is gone (completed or canceled meanwhile)"),
         () -> "this is the sentence which was right all along: "
+            + line);
+    assertTrue(
+        line.startsWith("DEBUG"),
+        () -> "and nobody has to act on it: "
             + line);
     assertFalse(
         line.contains("is a JOB key"),
@@ -377,8 +384,7 @@ public class Camunda8A404AboutAJobKeyTest {
     }
     return logWatcher.list
         .stream()
-        .filter(event -> event.getLevel() == Level.INFO)
-        .map(ILoggingEvent::getFormattedMessage)
+        .map(event -> "%s %s".formatted(event.getLevel(), event.getFormattedMessage()))
         .toList();
 
   }

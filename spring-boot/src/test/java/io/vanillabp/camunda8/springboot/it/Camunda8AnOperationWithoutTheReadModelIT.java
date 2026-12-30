@@ -139,8 +139,7 @@ public class Camunda8AnOperationWithoutTheReadModelIT extends SpringBootTestOnTh
           () -> output
               .getAllOfThisTest()
               .contains(
-                  "pushed the changed aggregate '%s' into process instance '%s'"
-                      .formatted(aggregateId, started.workflowId())),
+                  "BPMS_ANSWERED: SetVariables of process instance %s: accepted".formatted(started.workflowId())),
           WAIT_AT_MOST, ASK_EVERY,
           "the push to be written into the instance the start row names");
     } finally {

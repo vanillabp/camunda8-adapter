@@ -24,8 +24,11 @@ import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
 import io.camunda.zeebe.model.bpmn.instance.CallActivity;
 import io.camunda.zeebe.model.bpmn.instance.zeebe.ZeebeCalledElement;
 import io.vanillabp.camunda8.client.Camunda8ClientFactory;
+import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8QueryApi;
+import io.vanillabp.camunda8.client.Camunda8Trail;
 import io.vanillabp.camunda8.deployment.Camunda8DeployedProcesses;
+import io.vanillabp.integration.spi.observability.LogContext;
 import io.vanillabp.spi.process.ProcessDefinition;
 import io.vanillabp.spi.process.WorkflowElementHistory;
 import io.vanillabp.spi.process.WorkflowElementType;
@@ -179,25 +182,25 @@ public class Camunda8WorkflowViewer {
 
     // a PREVIOUS application version deployed it, so only the cluster still has it
     try {
-      final var xml = clientFactory
+      final var xml = Camunda8Trail.call(clientFactory
           .getClient()
-          .newProcessDefinitionGetXmlRequest(Long.parseLong(processDefinitionId))
-          .send()
-          .join();
+          .newProcessDefinitionGetXmlRequest(Long.parseLong(processDefinitionId)), "GetProcessDefinitionXml {}",
+          processDefinitionId);
       return xml == null
           ? null
           : toInputStream(xml);
     } catch (final NumberFormatException e) {
       return null;
     } catch (final Exception e) {
-      log.info(
-          "Camunda8[{}]: the process definition '{}' was not deployed by this application version "
-              + "and the cluster did not answer for it, so only the definitions of the RUNNING "
-              + "application version are available until it does ({})",
-          adapterId,
-          processDefinitionId,
-          Camunda8QueryApi.WHY_A_SEARCH_FAILS_AFTER_THE_DEPLOYMENT,
-          e);
+      if (Camunda8Errors.notFound(e)) {
+        log.debug(
+            "Camunda8[{}]: the process definition '{}' was not deployed by this application version "
+                + "and the cluster does not hold it either",
+            adapterId,
+            processDefinitionId);
+      } else {
+        theClusterDidNotAnswerTheViewer(e, "the BPMN model of a process definition");
+      }
       return null;
     }
 
@@ -462,6 +465,7 @@ public class Camunda8WorkflowViewer {
 
     final var tenantId = tenantIdOf.apply(workflowModuleId);
     final var primaryInstance = searchOne(
+        "of workflow aggregate '%s'".formatted(workflowAggregateId),
         filter -> Camunda8Searches
             .scopedTo(
                 filter,
@@ -469,6 +473,9 @@ public class Camunda8WorkflowViewer {
                 tenantId,
                 aggregateIdName,
                 workflowAggregateId));
+    if (primaryInstance != null) {
+      LogContext.add(LogContext.WORKFLOW_ID, String.valueOf(primaryInstance.getProcessInstanceKey()));
+    }
     if (historyContext == null) {
       return primaryInstance;
     }
@@ -482,7 +489,8 @@ public class Camunda8WorkflowViewer {
     } catch (final NumberFormatException e) {
       return null;
     }
-    final var calledInstance = searchOne(filter -> filter.processInstanceKey(calledInstanceKey));
+    final var calledInstance = searchOne("of key %d".formatted(calledInstanceKey),
+        filter -> filter.processInstanceKey(calledInstanceKey));
     if (calledInstance == null) {
       return null;
     }
@@ -518,7 +526,7 @@ public class Camunda8WorkflowViewer {
       if (parentKey == null) {
         return false;
       }
-      current = searchOne(filter -> filter.processInstanceKey(parentKey));
+      current = searchOne("of key %d".formatted(parentKey), filter -> filter.processInstanceKey(parentKey));
       if (current == null) {
         return false;
       }
@@ -528,15 +536,14 @@ public class Camunda8WorkflowViewer {
   }
 
   private ProcessInstance searchOne(
+      final String whichInstances,
       final Consumer<ProcessInstanceFilter> filter) {
 
     try {
-      return clientFactory
+      return Camunda8Trail.call(clientFactory
           .getClient()
           .newProcessInstanceSearchRequest()
-          .filter(filter)
-          .send()
-          .join()
+          .filter(filter), "SearchProcessInstances {}", whichInstances)
           .items()
           .stream()
           .findFirst()
@@ -563,7 +570,7 @@ public class Camunda8WorkflowViewer {
     try {
       final var read = Camunda8SearchPages
           .everyPage(
-              cursor -> clientFactory
+              cursor -> Camunda8Trail.call(clientFactory
                   .getClient()
                   .newElementInstanceSearchRequest()
                   .filter(filter -> filter.processInstanceKey(processInstanceKey))
@@ -575,9 +582,7 @@ public class Camunda8WorkflowViewer {
                     if (cursor != null) {
                       page.after(cursor);
                     }
-                  })
-                  .send()
-                  .join());
+                  }), "SearchElementInstances of process instance {}", processInstanceKey));
       if (read.theClusterHadMore()) {
         // the history record cannot say "and there was more", so the log says it. A reader
         // of the returned history cannot tell
@@ -607,7 +612,7 @@ public class Camunda8WorkflowViewer {
       // looks like an element which ran cleanly
       Camunda8SearchPages
           .everyPage(
-              cursor -> clientFactory
+              cursor -> Camunda8Trail.call(clientFactory
                   .getClient()
                   .newIncidentsByProcessInstanceSearchRequest(processInstanceKey)
                   .page(page -> {
@@ -615,9 +620,7 @@ public class Camunda8WorkflowViewer {
                     if (cursor != null) {
                       page.after(cursor);
                     }
-                  })
-                  .send()
-                  .join())
+                  }), "SearchIncidents of process instance {}", processInstanceKey))
           .items()
           .forEach(incident -> {
             if (incident.getState() == IncidentState.ACTIVE) {
@@ -648,6 +651,7 @@ public class Camunda8WorkflowViewer {
     }
     final var elementInstanceKey = elementInstance.getElementInstanceKey();
     final var calledInstance = searchOne(
+        "which element instance %d called".formatted(elementInstanceKey),
         filter -> filter.parentElementInstanceKey(elementInstanceKey));
     return calledInstance == null
         ? null

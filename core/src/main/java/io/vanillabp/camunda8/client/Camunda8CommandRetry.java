@@ -5,6 +5,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
+import io.vanillabp.integration.spi.observability.DebugTrail;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -75,7 +76,7 @@ import lombok.extern.slf4j.Slf4j;
  * <b>A job somebody else holds.</b> One answer ends HERE and not at the caller. If the
  * cluster says that another activation holds the job
  * ({@link Camunda8Errors#jobHeldByAnotherActivation}), the command is dropped with one
- * line. The handler goes on as if the command had been accepted. A leased job gives this
+ * step in the trail. The handler goes on as if the command had been accepted. A leased job gives this
  * answer to the run whose lock expired while it worked. A handler cannot do anything about
  * it. The newer run answered already, and failing the job would take it away from whoever
  * holds it now.
@@ -158,15 +159,6 @@ public final class Camunda8CommandRetry {
     while (true) {
       try {
         send.run();
-        if (attempt > 1) {
-          log.info(
-              "Camunda8[{}]: the {} of job {} ('{}') went through on attempt {}",
-              adapterId,
-              command,
-              jobKey,
-              taskName,
-              attempt);
-        }
         return;
       } catch (final RuntimeException e) {
         if (Camunda8Errors.jobHeldByAnotherActivation(e)) {
@@ -176,19 +168,13 @@ public final class Camunda8CommandRetry {
           // every command about the job until it is resumed, a failure included. Either way
           // this answer is not sent again and is no failure of anything. Telling the two
           // apart would cost two searches per refusal and change nothing that follows
-          log.info(
-              """
-                  Camunda8[{}]: the {} of job {} ('{}') was refused with a 409. Usually another activation \
-                  holds the job - the run converged with a redelivery, and what the cluster keeps is what \
-                  that run answered. The lock of this run had expired while its work was still running, \
-                  so the work was done twice. Or the workflow of the job is suspended - then the cluster \
-                  hands the job out again when the lock of this run ends, after the workflow is resumed. \
-                  Where the application keeps a delivery log, the record of this delivery answers that \
-                  redelivery without running the work again.""",
-              adapterId,
-              command,
-              jobKey,
-              taskName);
+          DebugTrail
+              .step(
+                  Camunda8Step.OUTCOME_CAME_TOO_LATE,
+                  "the {} of job {}: another activation holds the job, or its workflow is suspended. The cluster "
+                      + "keeps what that activation answers, or hands the job out again after the resume",
+                  command,
+                  jobKey);
           return;
         }
         final var reason = whyToStop(e, attempt, lockDeadline, shuttingDown);
@@ -208,15 +194,14 @@ public final class Camunda8CommandRetry {
           }
           throw e;
         }
-        log.debug(
-            "Camunda8[{}]: the {} of job {} ('{}') was rejected on attempt {} - retrying in {} ms",
-            adapterId,
-            command,
-            jobKey,
-            taskName,
-            attempt,
-            backoffMillis(attempt),
-            e);
+        DebugTrail
+            .step(
+                Camunda8Step.REPEATING_CALL,
+                "the {} of job {}, attempt {} in {} ms",
+                command,
+                jobKey,
+                attempt + 1,
+                backoffMillis(attempt));
         if (!sleep(nextBackoff(attempt))) {
           throw e;
         }
@@ -237,7 +222,7 @@ public final class Camunda8CommandRetry {
    * for example because a boundary event fired or the instance was canceled. Either way the
    * cluster has moved on. Failing the job instead would meet the same <code>404</code>, and
    * the only effect would be a warning about a failure that never happened. So the answer is
-   * a debug line, and the caller goes on.
+   * a step of the trail, and the caller goes on.
    * <p>
    * Only the <code>404</code> is taken this way. A <code>400</code> to a completion, a
    * failure or a BPMN error is a refusal of the request itself, such as variables the cluster
@@ -273,14 +258,13 @@ public final class Camunda8CommandRetry {
       if (!Camunda8Errors.jobAlreadyGone(e)) {
         throw e;
       }
-      log.debug(
-          "Camunda8[{}]: the {} of job {} ('{}') found no job - a redelivery answered it already, "
-              + "or its element or workflow ended in the meantime, so there is nothing left to answer",
-          adapterId,
-          command,
-          jobKey,
-          taskName,
-          e);
+      DebugTrail
+          .step(
+              Camunda8Step.OUTCOME_CAME_TOO_LATE,
+              "the {} of job {}: the cluster no longer holds the job. A redelivery answered it, or its element or "
+                  + "workflow ended in the meantime",
+              command,
+              jobKey);
       return false;
     }
 
@@ -397,9 +381,6 @@ public final class Camunda8CommandRetry {
     while (true) {
       try {
         send.run();
-        if (attempt > 1) {
-          log.info("Camunda8[{}]: {} went through on attempt {}", adapterId, what, attempt);
-        }
         return;
       } catch (final RuntimeException e) {
         if (!worthAnotherAttempt.test(e)) {
@@ -411,14 +392,14 @@ public final class Camunda8CommandRetry {
           }
           throw e;
         }
-        log.debug(
-            "Camunda8[{}]: {} was refused on attempt {} {} - retrying in {} ms",
-            adapterId,
-            what,
-            attempt,
-            why,
-            backoffMillis(attempt),
-            e);
+        DebugTrail
+            .step(
+                Camunda8Step.REPEATING_CALL,
+                "{} {}, attempt {} in {} ms",
+                what,
+                why,
+                attempt + 1,
+                backoffMillis(attempt));
         if (!sleep(nextBackoff(attempt))) {
           throw e;
         }

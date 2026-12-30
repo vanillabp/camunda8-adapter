@@ -225,7 +225,9 @@ public class Camunda8ClientFactory implements AutoCloseable {
     if ((client == null) || !clusterWaitedFor.compareAndSet(false, true)) {
       return;
     }
-    Camunda8ClusterWait.untilTheClusterAnswers(adapterId, configuration, client);
+    try (var ignored = Camunda8LogContext.unlessThereIsOne(adapterId, null, null, null)) {
+      Camunda8ClusterWait.untilTheClusterAnswers(adapterId, configuration, client);
+    }
 
   }
 
@@ -267,7 +269,7 @@ public class Camunda8ClientFactory implements AutoCloseable {
       return clusterIdentity;
     }
     clusterIdentityAsked = true;
-    try {
+    try (var ignored = Camunda8LogContext.unlessThereIsOne(adapterId, null, null, null)) {
       clusterIdentity = Camunda8ClusterIdentity.readOrCreate(getClient(), TIME_PER_IDENTITY_REQUEST);
       log.debug("Camunda8[{}]: the cluster has the identity '{}'", adapterId, clusterIdentity);
     } catch (final RuntimeException e) {
@@ -1032,7 +1034,7 @@ public class Camunda8ClientFactory implements AutoCloseable {
       slotWatch = null;
     }
     if (client != null) {
-      log.info("Closing Camunda 8 client of adapter '{}'", adapterId);
+      log.debug("Closing Camunda 8 client of adapter '{}'", adapterId);
       client.close();
       client = null;
     }

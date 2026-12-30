@@ -164,8 +164,7 @@ public class Camunda8SharedClusterElectionIT {
     // the restart, where the prefixed adapter is already deployed. The instance which the
     // election has to find would then be created seconds before the message asks for it.
     Await.until(
-        () -> output.getAllOfThisTest()
-            .contains("Started Camunda 8 workflow 'ElectionProcess' (adapter 'c8-plain'"),
+        () -> theClusterAnswered(output, "CreateProcessInstance of process 'ElectionProcess'", "c8-plain"),
         Duration.ofMinutes(1), ASK_EVERY,
         "the workflow to reach the cluster while only 'c8-plain' exists");
     application.close();
@@ -192,18 +191,34 @@ public class Camunda8SharedClusterElectionIT {
     // waits for the line it judges by. If you delay that line on purpose, the test fails
     // without this wait and passes with it.
     Await.until(
-        () -> output.getAllOfThisTest().contains("Camunda8[c8-plain]: published message"),
+        () -> theClusterAnswered(output, "PublishMessage", "c8-plain"),
         Duration.ofMinutes(1), ASK_EVERY,
         "the adapter holding the workflow to report that IT published the message - the one in first "
             + "priority publishing instead is what the scope check prevents");
 
     // only the output of the running test. A sentence which is absent is only absent for the
     // test which says so
-    final var logged = output.getAllOfThisTest();
     assertFalse(
-        logged.contains("Camunda8[c8-prefix]: published message"),
-        "the adapter of the new deployment must not answer for a workflow of the old one: "
-            + logged);
+        theClusterAnswered(output, "PublishMessage", "c8-prefix"),
+        () -> "the adapter of the new deployment must not answer for a workflow of the old one: "
+            + output.getAllOfThisTest());
+
+  }
+
+  /**
+   * Whether the trail says that the cluster took a command of an adapter.
+   */
+  private static boolean theClusterAnswered(
+      final CapturedOutput output,
+      final String command,
+      final String adapterId) {
+
+    return output
+        .getAllOfThisTest()
+        .lines()
+        .filter(line -> line.contains("BPMS_ANSWERED: "
+            + command))
+        .anyMatch(line -> line.contains("adapter=%s,".formatted(adapterId)));
 
   }
 

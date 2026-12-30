@@ -10,11 +10,13 @@ import io.camunda.client.api.worker.JobClient;
 import io.camunda.client.api.worker.JobHandler;
 import io.vanillabp.camunda8.client.Camunda8Drain;
 import io.vanillabp.integration.adapter.spi.NameClashAvoidanceSupport;
+import io.vanillabp.integration.adapter.spi.observability.DeliveryLogContext;
 import io.vanillabp.integration.adapter.spi.workflowtask.MultiInstanceValue;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskInvocationContext;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskKind;
 import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskInvoker;
 import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskOutcome;
+import io.vanillabp.integration.spi.observability.LogContext;
 import io.vanillabp.spi.service.TaskEvent;
 import lombok.Builder;
 import lombok.extern.slf4j.Slf4j;
@@ -195,95 +197,105 @@ public class Camunda8UserTaskListenerHandler implements JobHandler {
     // no notification happened at all.
     final var theNotification = new AtomicReference<TaskInvocationContext>();
 
-    Camunda8ListenerJobs
-        .completeOrFail(
-            adapterId,
-            client,
-            job,
-            drain,
-            KIND,
-            taskDefinition,
+    // the id of the aggregate is not read yet. Reading it can fail, and the lines about that
+    // failure have to name the job as well
+    try (var ignored = DeliveryLogContext
+        .ofTask(
+            workflowModuleId,
             bpmnProcessId,
-            // a notification which failed has no attempt left, whatever the model says. The
-            // failure IS the incident, and there is no next attempt a backoff could delay.
-            () -> Camunda8ListenerJobs.Failure.NO_RETRIES_LEFT
-                .withStackTrace(Camunda8ReportErrorsAsStackTraceResolver
-                    .resolve(reportErrorsAsStackTraceResolver, workflowModuleId, bpmnProcessId, taskDefinition)),
-            () -> {
-              if (event == null) {
-                log
-                    .warn(
-                        "Camunda8[{}]: the listener job '{}' of user task '{}' (BPMN process '{}' of "
-                            + "workflow module '{}') reports the event '{}', which this adapter does not "
-                            + "serve - completing the job without a notification. The deployment adds a "
-                            + "'creating' and a 'canceling' task listener and nothing else, so either "
-                            + "the deployed model carries another one, or this cluster is newer than "
-                            + "the Camunda 8 client this build was compiled against.",
-                        adapterId,
-                        job.getKey(),
-                        taskDefinition,
-                        bpmnProcessId,
-                        workflowModuleId,
-                        job.getListenerEventType());
+            new Camunda8UserTaskInvocationContext(
+                adapterId, taskDefinition, null, userTaskKey, event, job, multiInstanceRegistry, fetchVariables))) {
+      Camunda8ListenerJobs
+          .completeOrFail(
+              adapterId,
+              client,
+              job,
+              drain,
+              KIND,
+              taskDefinition,
+              bpmnProcessId,
+              // a notification which failed has no attempt left, whatever the model says. The
+              // failure IS the incident, and there is no next attempt a backoff could delay.
+              () -> Camunda8ListenerJobs.Failure.NO_RETRIES_LEFT
+                  .withStackTrace(Camunda8ReportErrorsAsStackTraceResolver
+                      .resolve(reportErrorsAsStackTraceResolver, workflowModuleId, bpmnProcessId, taskDefinition)),
+              () -> {
+                if (event == null) {
+                  log
+                      .warn(
+                          "Camunda8[{}]: the listener job '{}' of user task '{}' (BPMN process '{}' of "
+                              + "workflow module '{}') reports the event '{}', which this adapter does not "
+                              + "serve - completing the job without a notification. The deployment adds a "
+                              + "'creating' and a 'canceling' task listener and nothing else, so either "
+                              + "the deployed model carries another one, or this cluster is newer than "
+                              + "the Camunda 8 client this build was compiled against.",
+                          adapterId,
+                          job.getKey(),
+                          taskDefinition,
+                          bpmnProcessId,
+                          workflowModuleId,
+                          job.getListenerEventType());
+                  return Map.of();
+                }
+                if (workflowTaskInvoker.workflowTaskHandlerExists(workflowModuleId, bpmnProcessId, taskDefinition)) {
+                  final var aggregateIdName = workflowTaskInvoker
+                      .resolveWorkflowAggregateIdName(workflowModuleId, bpmnProcessId);
+                  final var aggregateId = job.getVariablesAsMap().get(aggregateIdName);
+                  if (aggregateId == null) {
+                    throw new IllegalStateException(
+                        Camunda8FetchVariables
+                            .missingAggregateId(
+                                "The user-task listener job",
+                                job.getKey(),
+                                job.getType(),
+                                bpmnProcessId,
+                                aggregateIdName,
+                                fetchVariables));
+                  }
+                  LogContext.add(LogContext.WORKFLOW_AGGREGATE_ID, String.valueOf(aggregateId));
+                  final var context = new Camunda8UserTaskInvocationContext(
+                      adapterId, taskDefinition, String
+                          .valueOf(
+                              aggregateId), userTaskKey, event, job, multiInstanceRegistry, fetchVariables);
+                  final var outcome = workflowTaskInvoker
+                      .invokeWorkflowTask(workflowModuleId, bpmnProcessId, context);
+                  if (outcome.kind() == WorkflowTaskOutcome.Kind.BPMN_ERROR) {
+                    throw new IllegalStateException(
+                        ("The @WorkflowTask method notified about the %s event of user task '%s' (BPMN "
+                            + "process '%s' of workflow module '%s') threw a TaskException! User-task "
+                            + "notification handlers must not raise BPMN errors - route errors via "
+                            + "ProcessService#cancelUserTask instead.")
+                            .formatted(event, taskDefinition, bpmnProcessId, workflowModuleId));
+                  }
+                  theNotification.set(context);
+                } else {
+                  log
+                      .trace(
+                          "Camunda8[{}]: no @WorkflowTask handler for user task '{}' of BPMN process '{}' - "
+                              + "completing the {} listener job without a notification",
+                          adapterId,
+                          taskDefinition,
+                          bpmnProcessId,
+                          event);
+                }
+                // the listener completion carries NO variables, see the class javadoc
                 return Map.of();
-              }
-              if (workflowTaskInvoker.workflowTaskHandlerExists(workflowModuleId, bpmnProcessId, taskDefinition)) {
-                final var aggregateIdName = workflowTaskInvoker
-                    .resolveWorkflowAggregateIdName(workflowModuleId, bpmnProcessId);
-                final var aggregateId = job.getVariablesAsMap().get(aggregateIdName);
-                if (aggregateId == null) {
-                  throw new IllegalStateException(
-                      Camunda8FetchVariables
-                          .missingAggregateId(
-                              "The user-task listener job",
-                              job.getKey(),
-                              job.getType(),
-                              bpmnProcessId,
-                              aggregateIdName,
-                              fetchVariables));
+              },
+              () -> {
+                // the creation or the cancelation of a user task is a wake-up of its workflow
+                // like any other. So the other tasks which the core believes are open in it
+                // are looked at here too. This happens AFTER the listener job was answered,
+                // not inside the work. On a 'creating' listener, the completion of that job
+                // ends state CREATING. Until it reaches the partition, the cluster refuses
+                // the completion which the application may have sent for this very task. It
+                // still runs inside the drain of this workflow module. So a shutdown waits
+                // for it and does not close the client under it.
+                final var wakeUp = theNotification.get();
+                if ((openTaskProbe != null) && (wakeUp != null)) {
+                  openTaskProbe.reportWhatTheClusterNoLongerHas(bpmnProcessId, wakeUp);
                 }
-                final var context = new Camunda8UserTaskInvocationContext(
-                    adapterId, taskDefinition, String
-                        .valueOf(
-                            aggregateId), userTaskKey, event, job, multiInstanceRegistry, fetchVariables);
-                final var outcome = workflowTaskInvoker
-                    .invokeWorkflowTask(workflowModuleId, bpmnProcessId, context);
-                if (outcome.kind() == WorkflowTaskOutcome.Kind.BPMN_ERROR) {
-                  throw new IllegalStateException(
-                      ("The @WorkflowTask method notified about the %s event of user task '%s' (BPMN "
-                          + "process '%s' of workflow module '%s') threw a TaskException! User-task "
-                          + "notification handlers must not raise BPMN errors - route errors via "
-                          + "ProcessService#cancelUserTask instead.")
-                          .formatted(event, taskDefinition, bpmnProcessId, workflowModuleId));
-                }
-                theNotification.set(context);
-              } else {
-                log
-                    .trace(
-                        "Camunda8[{}]: no @WorkflowTask handler for user task '{}' of BPMN process '{}' - "
-                            + "completing the {} listener job without a notification",
-                        adapterId,
-                        taskDefinition,
-                        bpmnProcessId,
-                        event);
-              }
-              // the listener completion carries NO variables, see the class javadoc
-              return Map.of();
-            },
-            () -> {
-              // the creation or the cancelation of a user task is a wake-up of its workflow
-              // like any other. So the other tasks which the core believes are open in it
-              // are looked at here too. This happens AFTER the listener job was answered,
-              // not inside the work. On a 'creating' listener, the completion of that job
-              // ends state CREATING. Until it reaches the partition, the cluster refuses
-              // the completion which the application may have sent for this very task. It
-              // still runs inside the drain of this workflow module. So a shutdown waits
-              // for it and does not close the client under it.
-              final var wakeUp = theNotification.get();
-              if ((openTaskProbe != null) && (wakeUp != null)) {
-                openTaskProbe.reportWhatTheClusterNoLongerHas(bpmnProcessId, wakeUp);
-              }
-            });
+              });
+    }
 
   }
 

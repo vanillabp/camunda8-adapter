@@ -107,13 +107,11 @@ public class Camunda8QueryApi {
     if (remembered != null) {
       return remembered;
     }
-    try {
-      client
+    try (var ignored = Camunda8LogContext.unlessThereIsOne(adapterId, null, null, null)) {
+      Camunda8Trail.call(client
           .get()
           .newProcessInstanceSearchRequest()
-          .page(page -> page.limit(1))
-          .send()
-          .join();
+          .page(page -> page.limit(1)), "SearchProcessInstances to see whether the cluster answers searches");
       answers = Boolean.TRUE;
     } catch (final Exception e) {
       if (!Camunda8Errors.queryApiRefused(e)) {

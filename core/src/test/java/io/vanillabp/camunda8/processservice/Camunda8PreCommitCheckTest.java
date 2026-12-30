@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -12,12 +13,15 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
 import io.vanillabp.camunda8.client.Camunda8ClientFactory;
+import io.vanillabp.camunda8.client.TrailRecorder;
 import io.vanillabp.integration.adapter.spi.PreCommitRegistrar;
 import io.vanillabp.integration.spi.PhaseOperation;
 import io.vanillabp.integration.spi.PhaseTwoCall;
+import io.vanillabp.integration.spi.observability.LogContext;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
@@ -51,6 +55,9 @@ public class Camunda8PreCommitCheckTest {
     }
 
   }
+
+  @RegisterExtension
+  private final TrailRecorder trail = new TrailRecorder();
 
   private final RecordingRegistrar registrar = new RecordingRegistrar();
 
@@ -105,6 +112,34 @@ public class Camunda8PreCommitCheckTest {
     // an ExceptionInInitializerError, and this line made it visible. Camunda8ProtobufPinTest
     // guards that number now.
     assertThrows(Exception.class, check::run);
+
+  }
+
+  @Test
+  @DisplayName("the check runs after the call returned, and its lines still name the call")
+  public void theCheckNamesTheCallWhichAskedForIt() {
+
+    final var service = service();
+    try (var call = LogContext.open("COMPLETE_TASK", "module", "Process", "42")) {
+      call.with(LogContext.ADAPTER, "c8");
+      PhaseOperations.phaseOne(service, PhaseOperation.COMPLETE_TASK, "module", "Process",
+          null, new Object(), PhaseOperations.args(PhaseTwoCall.ARG_TASK_ID, "123"));
+      PhaseOperations.phaseOne(service, PhaseOperation.COMPLETE_USER_TASK, "module", "Process",
+          null, new Object(), PhaseOperations.args(PhaseTwoCall.ARG_TASK_ID, "124"));
+    }
+    assertEquals(List.of(), trail.lines(), "nothing is asked while the call runs");
+
+    registrar.registered.forEach(check -> assertThrows(Exception.class, check::run));
+
+    assertEquals(List.of("CALLING_BPMS", "BPMS_REFUSED", "CALLING_BPMS", "BPMS_REFUSED"), trail.steps());
+    trail
+        .lines()
+        .forEach(line -> assertTrue(
+            line
+                .endsWith(
+                    "[action=COMPLETE_TASK, adapter=c8, workflow.module=module, bpmn.process=Process, "
+                        + "workflow.aggregate.id=42]"),
+            line));
 
   }
 

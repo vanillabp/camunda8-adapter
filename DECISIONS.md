@@ -2044,7 +2044,8 @@ has no time limit of its own. Twenty frames, because everything below that is th
 executor and looks the same every time.
 
 It is said once. The state lasts until somebody acts, and a WARN every ten seconds would bury the
-line which said it first. One WARN when it begins, one INFO when a slot comes free again. Alerts are
+line which said it first. One WARN when it begins, and one WARN when a slot comes free again,
+because it takes the alarm back. Alerts are
 built on the gauges; the log is what the operator reads afterwards.
 
 `Camunda8SlotWatch` is where the watch lives.

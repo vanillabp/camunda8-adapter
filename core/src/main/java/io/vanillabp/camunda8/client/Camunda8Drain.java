@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 
+import io.vanillabp.integration.spi.observability.DebugTrail;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -434,7 +435,7 @@ public class Camunda8Drain {
       final DrainOutcome outcome) {
 
     if (outcome.isQuiet()) {
-      log.info(
+      log.debug(
           "Camunda8[{}]: workflow module '{}' drained after {} ms ({} workers closed, no activation "
               + "request of theirs left at the cluster)",
           adapterId,
@@ -450,7 +451,7 @@ public class Camunda8Drain {
       return;
     }
     // a grace of zero is a decision, not an accident. The operator asked for a shutdown
-    // which waits for nothing. So the consequence comes at INFO, and not as a warning on
+    // which waits for nothing. So the consequence comes at DEBUG, and not as a warning on
     // every single restart
     final var message = """
         Camunda8[{}]: workflow module '{}' was stopped after {} ms with at least one of its {} closed \
@@ -465,7 +466,7 @@ public class Camunda8Drain {
                 "job-timeout"), Camunda8AdapterConfiguration.propertyKey(adapterId, "shutdown-grace")
     };
     if (grace.isZero()) {
-      log.info(message, arguments);
+      log.debug(message, arguments);
     } else {
       log.warn(message, arguments);
     }
@@ -510,8 +511,8 @@ public class Camunda8Drain {
    * <p>
    * If it is the shutdown, the job is left to its lock on purpose. There is no
    * {@code newFailCommand}, so the cluster delivers the job again after the lock expires,
-   * with its retries intact. It is logged at INFO with the job key. A job left behind by a
-   * restart is a normal event, but it should not be invisible.
+   * with its retries intact. The trail names the job key. A job left behind by a restart
+   * is a normal event, but it should not be invisible.
    *
    * @param jobKey The job key
    * @param kind What kind of worker delivered it
@@ -528,19 +529,18 @@ public class Camunda8Drain {
     if (!shuttingDown) {
       return false;
     }
-    log.info(
-        "Camunda8[{}]: the {} '{}' (job {}, workflow module '{}') did not finish before the adapter shut "
-            + "down. The job is left to its lock instead of being failed, so the cluster redelivers it "
-            + "with its retries intact and VanillaBP answers the redelivery from its delivery record. "
-            + "Reason: {}",
-        adapterId,
-        kind,
-        name,
-        jobKey,
-        workflowModuleId,
-        failure == null
-            ? "none given"
-            : failure.toString());
+    // the class of the failure and not its message, which may repeat a value of the application
+    DebugTrail
+        .step(
+            Camunda8Step.JOB_LEFT_TO_ITS_LOCK,
+            "the {} '{}' (job {}) did not finish before the adapter shut down ({}). The job keeps its retries, "
+                + "and the cluster hands it out again when its lock ends",
+            kind,
+            name,
+            jobKey,
+            failure == null
+                ? "no failure"
+                : failure.getClass().getName());
     return true;
 
   }

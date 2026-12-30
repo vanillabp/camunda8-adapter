@@ -535,6 +535,34 @@ public final class Camunda8Errors {
   }
 
   /**
+   * The code of a failure and not one word more. The words of the cluster may repeat what the
+   * request carried, and that may be personal data. So the trail ({@link Camunda8Trail}) gets
+   * this instead of {@link #rejection(Throwable)}.
+   *
+   * @param throwable What the request failed with
+   * @return The HTTP or gRPC code. Where nobody answered, the classes of the failure and of its
+   *         innermost cause
+   */
+  public static String kindOf(
+      final Throwable throwable) {
+
+    final var rejected = firstCauseAnswering(
+        throwable,
+        cause -> (cause instanceof ClientHttpException) || (cause instanceof ClientStatusException));
+    if (rejected instanceof ClientHttpException http) {
+      return "HTTP %d".formatted(Integer.valueOf(http.code()));
+    }
+    if (rejected instanceof ClientStatusException status) {
+      return "gRPC %s".formatted(status.getStatusCode());
+    }
+    final var innermost = firstCauseAnswering(throwable, cause -> cause.getCause() == null);
+    return (innermost == null) || (innermost == throwable)
+        ? throwable.getClass().getName()
+        : "%s caused by %s".formatted(throwable.getClass().getName(), innermost.getClass().getName());
+
+  }
+
+  /**
    * What the cluster wrote around a code, as one line. It is the reason the transport
    * carries, or the message of the exception where the transport carries none. A problem
    * detail arrives with line breaks in it. A log line with line breaks of its own is one
