@@ -995,6 +995,17 @@ public class Camunda8TaskProcessingIT extends SpringBootTestOnTheSharedCluster {
         invocations("failsWithoutRetries", aggregateId),
         "the job was delivered once and not handed out again");
 
+    // the process asks for 'report-errors-as-stack-trace'. The incident shows where the
+    // application failed, and one line instead of the way from the thread pool to there
+    final var text = incident.getErrorMessage();
+    assertTrue(text.startsWith("java.lang.IllegalStateException: boom-without-retries"), text);
+    assertTrue(text.contains("\tat "
+        + TaskDockerWorkflowService.class.getName()
+        + ".failsWithoutRetries("), text);
+    assertTrue(text.contains(" frames left out ("), text);
+    assertFalse(text.contains("ThreadPoolExecutor.runWorker"), text);
+    assertFalse(text.contains("cut by VanillaBP"), text);
+
   }
 
   @Test

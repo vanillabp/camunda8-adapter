@@ -382,9 +382,12 @@ workflow and for one task.
 The text looks different. Version 1 wrote the stack trace as Java prints it, and the version 1
 README warned about the length: a long trace was cut at the end, and with an exception of Spring
 that often took away the cause. 2.0 starts the text with the chain of causes, one line per cause,
-with type and message, and the innermost cause last. The stack trace follows. Where the text is
-longer than the 4000 characters the cluster keeps, the adapter cuts the end of the stack trace
-itself and says so in a last line. So the cause is always in the incident.
+with type and message, and the innermost cause last. The stack trace follows. From 2.1 on, it
+comes without the frames of proxies, interceptors, thread pools and the adapter. One line in their
+place says how many are missing. Where the text is still longer than the 4000 characters every
+cluster keeps, the adapter leaves out more of the trace and says so in a last line. So the cause and
+the place where your code failed are always in the incident. The whole stack trace is in the log of
+your application. 2.0 cuts the end of the trace instead.
 
 The key now covers every job which runs your code: a service task, a user-task notification, a
 listener somebody modelled, a start event the cluster fires and the end of a workflow. A job the

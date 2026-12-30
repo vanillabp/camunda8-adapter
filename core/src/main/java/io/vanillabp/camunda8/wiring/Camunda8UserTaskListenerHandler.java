@@ -117,7 +117,7 @@ public class Camunda8UserTaskListenerHandler implements JobHandler {
   private final Camunda8OpenTaskProbe openTaskProbe;
 
   /**
-   * Whether the incident of a failed notification carries the whole stack trace. May be
+   * Whether the incident of a failed notification carries the stack trace. May be
    * <code>null</code>. Then the default of the resolver applies.
    */
   private final Camunda8ReportErrorsAsStackTraceResolver reportErrorsAsStackTraceResolver;

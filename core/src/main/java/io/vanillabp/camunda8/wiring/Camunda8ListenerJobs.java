@@ -106,7 +106,7 @@ public final class Camunda8ListenerJobs {
    * @param retryBackoff How long the cluster waits before handing the job out again, or
    *          <code>null</code> for no backoff. There is nothing to delay where no attempt
    *          is left
-   * @param withStackTrace Whether the incident carries the whole stack trace, as
+   * @param withStackTrace Whether the incident carries the stack trace, as
    *          <code>report-errors-as-stack-trace</code> asks for
    */
   public record Failure(
@@ -138,7 +138,7 @@ public final class Camunda8ListenerJobs {
     /**
      * The same failure, with or without the stack trace in its incident.
      *
-     * @param stackTrace Whether the incident carries the whole stack trace
+     * @param stackTrace Whether the incident carries the stack trace
      * @return The failure
      */
     public Failure withStackTrace(

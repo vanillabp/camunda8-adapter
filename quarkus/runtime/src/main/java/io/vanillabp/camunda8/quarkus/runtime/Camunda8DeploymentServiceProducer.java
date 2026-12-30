@@ -156,7 +156,7 @@ public class Camunda8DeploymentServiceProducer {
           deploymentService.setAllowListenersResolver((
               workflowModuleId,
               bpmnProcessId) -> overlay.allowListenersFor(workflowModuleId, bpmnProcessId, adapterId));
-          // whether an incident carries the whole stack trace; it can be set down to the
+          // whether an incident carries the stack trace; it can be set down to the
           // level of the task
           deploymentService.setReportErrorsAsStackTraceResolver((
               workflowModuleId,

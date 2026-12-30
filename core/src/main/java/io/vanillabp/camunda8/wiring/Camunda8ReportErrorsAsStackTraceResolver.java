@@ -1,7 +1,7 @@
 package io.vanillabp.camunda8.wiring;
 
 /**
- * Resolves whether the incident of a failed job carries the whole stack trace of what the
+ * Resolves whether the incident of a failed job carries the stack trace of what the
  * application threw, or only its type and message. The platform modules implement it on top
  * of the configuration overlay of the adapter. The most specific value wins, across the four
  * levels (task &gt; workflow &gt; workflow-module &gt; adapter):
@@ -37,7 +37,7 @@ public interface Camunda8ReportErrorsAsStackTraceResolver {
   boolean DEFAULT_REPORT_ERRORS_AS_STACK_TRACE = false;
 
   /**
-   * Whether a failure of this task writes the whole stack trace into its incident.
+   * Whether a failure of this task writes the stack trace into its incident.
    *
    * @param workflowModuleId The workflow module ID
    * @param bpmnProcessId The PLAIN BPMN process ID

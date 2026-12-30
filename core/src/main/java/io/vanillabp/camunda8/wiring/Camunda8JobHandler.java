@@ -165,7 +165,7 @@ public class Camunda8JobHandler implements JobHandler {
   private final Camunda8RetryBackoffHeader retryBackoffHeader;
 
   /**
-   * Whether the incident of a failed job carries the whole stack trace, resolved per task.
+   * Whether the incident of a failed job carries the stack trace, resolved per task.
    * May be <code>null</code> (tests). Then
    * {@link Camunda8ReportErrorsAsStackTraceResolver#DEFAULT_REPORT_ERRORS_AS_STACK_TRACE}
    * applies.

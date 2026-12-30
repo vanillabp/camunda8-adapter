@@ -219,7 +219,7 @@ public class VanillaBpCamunda8Properties {
   }
 
   /**
-   * Resolves whether the incident of a failed job carries the whole stack trace, in the same
+   * Resolves whether the incident of a failed job carries the stack trace, in the same
    * way: the most specific level wins, both for on and for off. Without a value at a scope
    * level, the adapter level counts.
    *
@@ -731,13 +731,13 @@ public class VanillaBpCamunda8Properties {
     }
 
     /**
-     * Whether the incident of a failed job of this scope carries the whole stack trace. It is
+     * Whether the incident of a failed job of this scope carries the stack trace. It is
      * a {@code Boolean}, so a more specific level can switch it off again.
      */
     private Boolean reportErrorsAsStackTrace;
 
     /**
-     * Whether the incident of a failed job of this scope carries the whole stack trace.
+     * Whether the incident of a failed job of this scope carries the stack trace.
      *
      * @return The setting, or <code>null</code> where this level says nothing
      */
@@ -748,7 +748,7 @@ public class VanillaBpCamunda8Properties {
     }
 
     /**
-     * Whether the incident of a failed job of this scope carries the whole stack trace.
+     * Whether the incident of a failed job of this scope carries the stack trace.
      *
      * @param reportErrorsAsStackTrace The setting, or <code>null</code> where this level says
      *          nothing
