@@ -29,8 +29,7 @@ behind them, on all three lines and before any storage sees the text. That is wh
 comes from which users report. It shows on Elasticsearch, which adds no limit of its own. A command
 of more than 4 MB is refused as a whole, with the settings the cluster comes with. A database cuts
 once more, to 4000 characters. Read in the artifacts of the clusters, `errorMessage.size=4000` holds
-for every database, and on Oracle it counts bytes. So decision 81 is wrong in one sentence, "Neither
-the client nor the engine cuts the text".
+for every database, and on Oracle it counts bytes. Decision 81 names both cuts now.
 
 **The limit stays 4000 bytes in UTF-8, on every line and every storage.** It is the smallest limit
 of all of them. One application does not know which storage its cluster uses, and what the storage

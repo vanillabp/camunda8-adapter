@@ -3590,7 +3590,8 @@ last. The chain takes at most half of the limit below. A longer chain keeps the 
 as many of the innermost ones as fit, and one line says how many were left out. The stack trace
 follows, as Java prints it.
 
-**The limit.** Neither the client nor the engine cuts the text. The client puts it into the fail
+**The limit.** The client does not cut the text. The engine keeps 10000 characters of it and writes
+`...` behind them. The client puts it into the fail
 command as it is, over REST and over gRPC. The secondary storage cuts it, which is what Operate and
 the search API read from. In the 8.10 artifacts every database the cluster can keep that storage
 in has `errorMessage.size=4000`: H2, PostgreSQL, MySQL, MariaDB, SQL Server and Oracle. The incident
