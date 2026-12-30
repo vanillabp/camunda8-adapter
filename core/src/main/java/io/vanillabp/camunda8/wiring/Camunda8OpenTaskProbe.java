@@ -9,6 +9,7 @@ import io.camunda.client.CamundaClient;
 import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8InstanceProbe;
+import io.vanillabp.camunda8.client.Camunda8Trail;
 import io.vanillabp.camunda8.client.Camunda8UserTaskProbe;
 import io.vanillabp.integration.adapter.spi.workflowtask.OpenTaskProbe;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskExistence;
@@ -332,12 +333,10 @@ public class Camunda8OpenTaskProbe {
       return TaskExistence.CANNOT_SAY;
     }
     try {
-      client
+      Camunda8Trail.call(client
           .get()
           .newUpdateTimeoutCommand(key)
-          .timeout(asyncTaskLockRenewal)
-          .send()
-          .join();
+          .timeout(asyncTaskLockRenewal), "UpdateJobTimeout as a probe of job {}", key);
       return TaskExistence.STILL_THERE;
     } catch (final Exception e) {
       if (Camunda8Errors.jobIsThereButNotActive(e)) {

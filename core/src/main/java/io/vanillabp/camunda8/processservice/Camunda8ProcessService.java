@@ -13,6 +13,8 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.slf4j.event.Level;
+
 import io.camunda.client.api.response.ProcessInstanceEvent;
 import io.camunda.client.api.search.enums.ElementInstanceType;
 import io.camunda.client.api.search.enums.ProcessInstanceState;
@@ -32,9 +34,11 @@ import io.vanillabp.camunda8.client.Camunda8ClientFactory;
 import io.vanillabp.camunda8.client.Camunda8CommandRetry;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8InstanceProbe;
+import io.vanillabp.camunda8.client.Camunda8LogContext;
 import io.vanillabp.camunda8.client.Camunda8OpenJobsItDelivers;
 import io.vanillabp.camunda8.client.Camunda8QueryApi;
 import io.vanillabp.camunda8.client.Camunda8RefusedStart;
+import io.vanillabp.camunda8.client.Camunda8Trail;
 import io.vanillabp.camunda8.client.Camunda8UserTaskProbe;
 import io.vanillabp.camunda8.deployment.Camunda8ModelsTheClusterHolds;
 import io.vanillabp.camunda8.wiring.Camunda8ConfiguredTenant;
@@ -59,6 +63,7 @@ import io.vanillabp.integration.spi.AggregatePersistenceAware;
 import io.vanillabp.integration.spi.PhaseOperation;
 import io.vanillabp.integration.spi.PhaseTwoRetryLater;
 import io.vanillabp.integration.spi.TaskDelivery;
+import io.vanillabp.integration.spi.observability.LogContext;
 import io.vanillabp.spi.process.ProcessDefinition;
 import io.vanillabp.spi.process.TaskNotFoundException;
 import io.vanillabp.spi.process.WorkflowHistory;
@@ -589,7 +594,7 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
     if (jobTypesItDelivers == null) {
       return null;
     }
-    try {
+    try (var ignored = Camunda8LogContext.unlessThereIsOne(adapterId, workflowModuleId, bpmnProcessId, null)) {
       final var jobTypes = jobTypesItDelivers.of(workflowModuleId, bpmnProcessId);
       if (jobTypes == null) {
         return null;
@@ -636,7 +641,7 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
         // the platform throws on this answer at once. So the rejection which caused it is
         // logged here, not at a level nobody had turned on. answersForTheScopeOf gives the
         // same reason for the other branch
-        log.info(
+        log.debug(
             "Camunda8[{}]: task '{}' is unknown to the cluster - it refused the probe's "
                 + "UpdateJobTimeout with {}",
             adapterId,
@@ -682,12 +687,10 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
   private void updateJobTimeout(
       final String taskId) {
 
-    clientFactory
+    Camunda8Trail.call(clientFactory
         .getClient()
         .newUpdateTimeoutCommand(taskKeyOf(taskId))
-        .timeout(asyncTaskLockRenewal)
-        .send()
-        .join();
+        .timeout(asyncTaskLockRenewal), "UpdateJobTimeout as a probe of job {}", taskId);
 
   }
 
@@ -781,7 +784,7 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
       final String operationDescription) {
 
     final var taskId = request.taskId();
-    preCommitRegistrar.beforeCommit(aggregateClassOf(request.aggregatePersistence()), () -> {
+    beforeTheCallerCommits(request, () -> {
       try {
         // a busy cluster says nothing about the task, so its refusal is waited out for a
         // moment instead of rolling the caller's work back
@@ -810,6 +813,23 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
   }
 
   /**
+   * Runs a check when the transaction of the caller commits. The call has returned by then, and
+   * its logging context is closed. So the check gets the same context once more.
+   */
+  private void beforeTheCallerCommits(
+      final PhaseOneRequest<A> request,
+      final Runnable check) {
+
+    final var contextOfThisCall = Camunda8LogContext.ofThisMoment();
+    preCommitRegistrar.beforeCommit(aggregateClassOf(request.aggregatePersistence()), () -> {
+      try (var ignored = contextOfThisCall.get()) {
+        check.run();
+      }
+    });
+
+  }
+
+  /**
    * What a pre-commit check throws once the cluster has said the task is gone.
    * <p>
    * The type is the one which the SPI documents for exactly this outcome. So an
@@ -829,7 +849,7 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
       final String message,
       final Exception rejection) {
 
-    log.info(
+    log.debug(
         "Camunda8[{}]: the pre-commit check found task '{}' gone - the cluster refused it with {}",
         adapterId,
         taskId,
@@ -859,13 +879,16 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
    *
    * @param taskId The id the caller named
    * @param whatTheCommandWas What was sent, for the sentence
+   * @param isAJobKey Whether the cluster holds a job of that key, see
+   *          {@link #theClusterHoldsAJobOfThatKey(String)}
    * @return The sentence, naming a job where the cluster holds one under that key
    */
   private String whatThe404WasAbout(
       final String taskId,
-      final String whatTheCommandWas) {
+      final String whatTheCommandWas,
+      final boolean isAJobKey) {
 
-    if (!theClusterHoldsAJobOfThatKey(taskId)) {
+    if (!isAJobKey) {
       return ("The user task '%s' is gone (completed or canceled meanwhile) - the cluster holds no "
           + "user task of that key and no job either.")
           .formatted(taskId);
@@ -979,13 +1002,21 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
       return WorkflowAwareness.ACTIVE;
     } catch (final Exception e) {
       if (Camunda8Errors.jobAlreadyGone(e)) {
-        log.info(
-            "Camunda8[{}]: user task '{}' is unknown to the cluster - it refused the probe's "
-                + "UpdateUserTask with {}. {}",
-            adapterId,
-            taskId,
-            Camunda8Errors.rejection(e),
-            whatThe404WasAbout(taskId, "probe's UpdateUserTask"));
+        final var isAJobKey = theClusterHoldsAJobOfThatKey(taskId);
+        // a job key instead of a user-task key needs somebody who changes the model or the call.
+        // Every other 404 is normal work, because a task ends or belongs to another adapter
+        log
+            .atLevel(
+                isAJobKey
+                    ? Level.WARN
+                    : Level.DEBUG)
+            .log(
+                "Camunda8[{}]: user task '{}' is unknown to the cluster - it refused the probe's "
+                    + "UpdateUserTask with {}. {}",
+                adapterId,
+                taskId,
+                Camunda8Errors.rejection(e),
+                whatThe404WasAbout(taskId, "probe's UpdateUserTask", isAJobKey));
         return WorkflowAwareness.UNKNOWN_TO_BPMS;
       }
       if (Camunda8Errors.refusedAboutAUserTaskItHolds(e)) {
@@ -1012,12 +1043,10 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
 
     // an update which carries ONLY an 'action' (an audit metadatum) is the smallest valid
     // update. No task attribute changes, and nothing advances
-    clientFactory
+    Camunda8Trail.call(clientFactory
         .getClient()
         .newUpdateUserTaskCommand(taskKeyOf(taskId))
-        .action(Camunda8UserTaskProbe.ACTION)
-        .send()
-        .join();
+        .action(Camunda8UserTaskProbe.ACTION), "UpdateUserTask as a probe of user task {}", taskId);
 
   }
 
@@ -1026,7 +1055,7 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
 
     // pre-commit existence check (an empty update which advances nothing). The same shape
     // as for service tasks, see registerPreCommitExistenceCheck
-    preCommitRegistrar.beforeCommit(aggregateClassOf(request.aggregatePersistence()), () -> {
+    beforeTheCallerCommits(request, () -> {
       try {
         Camunda8CommandRetry
             .sendWhileTheClusterIsBusy(adapterId, "pre-commit check of user task '%s'".formatted(request.taskId()),
@@ -1036,7 +1065,8 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
           throw newTaskNotFound(
               request.taskId(),
               "%s Aborting the transaction completing it!"
-                  .formatted(whatThe404WasAbout(request.taskId(), "empty UpdateUserTask of this check")),
+                  .formatted(whatThe404WasAbout(request.taskId(), "empty UpdateUserTask of this check",
+                      theClusterHoldsAJobOfThatKey(request.taskId()))),
               e);
         }
         final var suspended = suspendedWorkflow.suspendedInstanceOfTheUserTask(e, taskKeyOf(request.taskId()));
@@ -1112,11 +1142,9 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
 
     final UserTaskState state;
     try {
-      state = clientFactory
+      state = Camunda8Trail.call(clientFactory
           .getClient()
-          .newUserTaskGetRequest(taskKeyOf(taskId))
-          .send()
-          .join()
+          .newUserTaskGetRequest(taskKeyOf(taskId)), "GetUserTask {}", taskId)
           .getState();
     } catch (final RuntimeException e) {
       // a task which is still being created may not be in the search yet. And a search
@@ -1150,18 +1178,10 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
               adapterId,
               "completion",
               request.taskId(),
-              () -> clientFactory
+              () -> Camunda8Trail.call(clientFactory
                   .getClient()
                   .newCompleteUserTaskCommand(taskKey)
-                  .variables(variables)
-                  .send()
-                  .join());
-      log.info(
-          "Camunda8[{}]: completed user task '{}' of BPMN process '{}' of workflow module '{}'",
-          adapterId,
-          request.taskId(),
-          request.bpmnProcessId(),
-          request.workflowModuleId());
+                  .variables(variables), "CompleteUserTask {}", taskKey));
     } catch (final RuntimeException e) {
       final var suspended = suspendedWorkflow.suspendedInstanceOfTheUserTask(e, taskKeyOf(request.taskId()));
       if (suspended.isPresent()) {
@@ -1219,20 +1239,13 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
       final PhaseTwoRequest<A> request) {
 
     try {
-      clientFactory
+      Camunda8Trail.call(clientFactory
           .getClient()
           .newCompleteCommand(taskKeyOf(request.taskId()))
           // the aggregate changed before the task was completed, and the
           // cluster only sees what VanillaBP pushes
-          .variables(variablesOf(request.aggregatePersistence(), request.workflowAggregateId()))
-          .send()
-          .join();
-      log.info(
-          "Camunda8[{}]: completed task '{}' of BPMN process '{}' of workflow module '{}'",
-          adapterId,
-          request.taskId(),
-          request.bpmnProcessId(),
-          request.workflowModuleId());
+          .variables(variablesOf(request.aggregatePersistence(), request.workflowAggregateId())), "CompleteJob {}",
+          request.taskId());
     } catch (final RuntimeException e) {
       final var suspended = suspendedWorkflow.suspendedInstanceOfTheJob(e, taskKeyOf(request.taskId()));
       if (suspended.isPresent()) {
@@ -1255,7 +1268,7 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
       final PhaseTwoRequest<A> request) {
 
     try {
-      clientFactory
+      Camunda8Trail.call(clientFactory
           .getClient()
           .newThrowErrorCommand(taskKeyOf(request.taskId()))
           // the model's error codes are prefixed too
@@ -1263,16 +1276,8 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
           .errorMessage("canceled via ProcessService#cancelTask")
           // the outgoing path of the error boundary may branch on the
           // aggregate, which the caller changed before canceling the task
-          .variables(variablesOf(request.aggregatePersistence(), request.workflowAggregateId()))
-          .send()
-          .join();
-      log.info(
-          "Camunda8[{}]: canceled task '{}' (error code '{}') of BPMN process '{}' of workflow module '{}'",
-          adapterId,
-          request.taskId(),
-          request.bpmnErrorCode(),
-          request.bpmnProcessId(),
-          request.workflowModuleId());
+          .variables(variablesOf(request.aggregatePersistence(), request.workflowAggregateId())),
+          "ThrowError '{}' for job {}", request.bpmnErrorCode(), request.taskId());
     } catch (final RuntimeException e) {
       final var suspended = suspendedWorkflow.suspendedInstanceOfTheJob(e, taskKeyOf(request.taskId()));
       if (suspended.isPresent()) {
@@ -1339,15 +1344,14 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
     // a second after a worker finally took the job. ACTIVE is the right answer for all of
     // that time. The instance is there, and an operation sent to it is taken. The 404 of
     // the engine is NOT an answer, and that is why nothing here reads one.
-    try {
-      final var found = clientFactory
+    try (var ignored = contextOfAProbe(scope, workflowAggregateId)) {
+      final var found = Camunda8Trail.call(clientFactory
           .getClient()
           .newProcessInstanceSearchRequest()
           .filter(filter -> Camunda8Searches
               .byAggregateId(
-                  filter, aggregateIdVariableName(aggregatePersistence), workflowAggregateId))
-          .send()
-          .join();
+                  filter, aggregateIdVariableName(aggregatePersistence), workflowAggregateId)),
+          "SearchProcessInstances of workflow aggregate '{}'", workflowAggregateId);
       // on a cluster shared with another adapter id, the variable alone also finds the
       // instance of the other deployment. Only what THIS adapter deployed counts
       final var mine = found
@@ -1358,6 +1362,7 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
       if (mine.isEmpty()) {
         return WorkflowAwareness.UNKNOWN_TO_BPMS;
       }
+      nameTheWorkflowInTheLog(mine);
       return mine
           .stream()
           .anyMatch(instance -> !hasEnded(instance.getState()))
@@ -1424,9 +1429,34 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
       final Object workflowAggregateId,
       final String workflowId) {
 
-    return theEngineHoldsTheInstance(scope, workflowAggregateId, workflowId)
-        ? WorkflowAwareness.ACTIVE
-        : awarenessOfWorkflow(scope, aggregatePersistence, workflowAggregateId);
+    try (var ignored = contextOfAProbe(scope, workflowAggregateId)) {
+      return theEngineHoldsTheInstance(scope, workflowAggregateId, workflowId)
+          ? WorkflowAwareness.ACTIVE
+          : awarenessOfWorkflow(scope, aggregatePersistence, workflowAggregateId);
+    }
+
+  }
+
+  /**
+   * The logging context of a probe which no action asked for. The housekeeping of the core sends
+   * such probes.
+   *
+   * @param scope What the probe is asked about
+   * @param workflowAggregateId The workflow aggregate
+   * @return The context, or <code>null</code> where the action which asks has one already
+   */
+  private LogContext contextOfAProbe(
+      final WorkflowScope scope,
+      final Object workflowAggregateId) {
+
+    return Camunda8LogContext
+        .unlessThereIsOne(
+            adapterId,
+            scope.workflowModuleId(),
+            scope.bpmnProcessIds().size() == 1
+                ? scope.bpmnProcessIds().iterator().next()
+                : null,
+            workflowAggregateId);
 
   }
 
@@ -1616,15 +1646,14 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
       final Object workflowAggregateId,
       final java.time.Instant plannedAt) {
 
-    try {
-      final var found = clientFactory
+    try (var ignored = contextOfAProbe(scope, workflowAggregateId)) {
+      final var found = Camunda8Trail.call(clientFactory
           .getClient()
           .newProcessInstanceSearchRequest()
           .filter(filter -> Camunda8Searches
               .byAggregateId(
-                  filter, aggregateIdVariableName(aggregatePersistence), workflowAggregateId))
-          .send()
-          .join();
+                  filter, aggregateIdVariableName(aggregatePersistence), workflowAggregateId)),
+          "SearchProcessInstances of workflow aggregate '{}'", workflowAggregateId);
       return found
           .items()
           .stream()
@@ -1745,11 +1774,9 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
     }
     try {
       if (userTask) {
-        final var task = clientFactory
+        final var task = Camunda8Trail.call(clientFactory
             .getClient()
-            .newUserTaskGetRequest(taskKeyOf(taskId))
-            .send()
-            .join();
+            .newUserTaskGetRequest(taskKeyOf(taskId)), "GetUserTask {}", taskId);
         return answersForTheScopeOf(scope, taskId, task.getTenantId(), task.getBpmnProcessId());
       }
       final var job = jobOf(taskId);
@@ -1778,13 +1805,10 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
    * Whether the scope which the cluster reports for a task is one the probe was asked
    * about. If it is not, this writes the line which says why the task is unknown.
    * <p>
-   * <b>Why this is not a DEBUG line.</b> On <code>false</code>, the caller answers
-   * UNKNOWN_TO_BPMS, and the platform turns that into a {@code WorkflowNotFoundException}
-   * at once. A task is an exact question, so there is no visibility window and no second
-   * attempt. A run which ended that way used to leave only the exception of the platform,
-   * and not one word from the adapter. The next run would have looked exactly the same. So
-   * both values which decided it are kept, not filtered away by a level nobody had turned
-   * on.
+   * On <code>false</code>, the caller answers UNKNOWN_TO_BPMS. That is normal work where two
+   * adapter ids share a cluster, because the election asks one after the other. If none of them
+   * claims the task, the platform throws a {@code WorkflowNotFoundException}, and this line
+   * says why.
    *
    * @param scope What the probe was asked about
    * @param taskId The task id, which is the job respectively user-task key
@@ -1801,7 +1825,7 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
     if (isInScope(scope, tenantId, processDefinitionId)) {
       return true;
     }
-    log.info(
+    log.debug(
         "Camunda8[{}]: task '{}' is not this adapter id's to answer for - the cluster reports it "
             + "in scope '{}', while the probe asks about {}",
         adapterId,
@@ -2145,17 +2169,8 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
       command = command.timeToLive(timeToLive);
     }
     try {
-      command
-          .send()
-          .join();
-      log.info(
-          "Camunda8[{}]: published message '{}' (correlation key '{}') for BPMN process '{}' of "
-              + "workflow module '{}'",
-          adapterId,
-          request.messageName(),
-          correlationKey,
-          request.bpmnProcessId(),
-          request.workflowModuleId());
+      Camunda8Trail.call(command, "PublishMessage '{}' with correlation key '{}'", request.messageName(),
+          correlationKey);
     } catch (final Exception e) {
       if (!Camunda8Errors.messageAlreadyPublished(e)) {
         throw e;
@@ -2328,14 +2343,7 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
     if (signalTenantId != null) {
       command = command.tenantId(signalTenantId);
     }
-    command
-        .send()
-        .join();
-    log.info(
-        "Camunda8[{}]: broadcast signal '{}' of workflow module '{}'",
-        adapterId,
-        request.signalName(),
-        request.workflowModuleId());
+    Camunda8Trail.call(command, "BroadcastSignal '{}'", request.signalName());
 
   }
 
@@ -2373,20 +2381,13 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
         return;
       }
       final long processInstanceKey = found.getProcessInstanceKey();
-      clientFactory
+      Camunda8Trail.call(clientFactory
           .getClient()
           .newSetVariablesCommand(processInstanceKey)
           .variables(variables)
           // the workflow's own scope, which is what a gateway behind the current
           // element and every other branch reads
-          .local(false)
-          .send()
-          .join();
-      log.info(
-          "Camunda8[{}]: pushed the changed aggregate '{}' into process instance '{}'",
-          adapterId,
-          request.workflowAggregateId(),
-          processInstanceKey);
+          .local(false), "SetVariables of process instance {}", processInstanceKey);
       reportTheWorkflowTheSearchFound(request, found);
       pushIntoTheCalledInstances(request, processInstanceKey, variables);
       return;
@@ -2422,15 +2423,13 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
       return;
     }
     try {
-      clientFactory
+      Camunda8Trail.call(clientFactory
           .getClient()
           .newSetVariablesCommand(elementInstanceKey)
           .variables(variables)
           // the scope the task RUNS IN. A write for the whole workflow would be a lost
           // update between the iterations of a multi-instance subprocess
-          .local(true)
-          .send()
-          .join();
+          .local(true), "SetVariables of element instance {}", elementInstanceKey);
     } catch (final Exception e) {
       if (!Camunda8Errors.notFound(e)) {
         throw e;
@@ -2448,12 +2447,6 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
           Camunda8Errors.rejection(e));
       return;
     }
-    log.info(
-        "Camunda8[{}]: pushed the changed aggregate '{}' into element instance '{}' (task '{}')",
-        adapterId,
-        request.workflowAggregateId(),
-        elementInstanceKey,
-        request.taskId());
 
   }
 
@@ -2497,15 +2490,13 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
       return null;
     }
     try {
-      clientFactory
+      Camunda8Trail.call(clientFactory
           .getClient()
           .newSetVariablesCommand(processInstanceKey)
           .variables(variables)
           // the workflow's own scope, which is what a gateway behind the current
           // element and every other branch reads
-          .local(false)
-          .send()
-          .join();
+          .local(false), "SetVariables of process instance {}", processInstanceKey);
     } catch (final Exception e) {
       if (!Camunda8Errors.notFound(e)) {
         throw e;
@@ -2519,12 +2510,6 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
               request.workflowAggregateId());
       return null;
     }
-    log
-        .info(
-            "Camunda8[{}]: pushed the changed aggregate '{}' into process instance '{}'",
-            adapterId,
-            request.workflowAggregateId(),
-            processInstanceKey);
     return processInstanceKey;
 
   }
@@ -2559,16 +2544,14 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
     while (!callers.isEmpty()) {
       final var called = new java.util.ArrayList<Long>();
       for (final var caller : callers) {
-        clientFactory
+        Camunda8Trail.call(clientFactory
             .getClient()
             .newProcessInstanceSearchRequest()
             .filter(filter -> {
               filter.state(ProcessInstanceState.ACTIVE);
               filter.parentProcessInstanceKey(caller);
               Camunda8Searches.byAggregateId(filter, idName, request.workflowAggregateId());
-            })
-            .send()
-            .join()
+            }), "SearchProcessInstances which process instance {} called", caller)
             .items()
             .stream()
             // both aggregates may have numbers as ids. So a called workflow with an aggregate of
@@ -2581,13 +2564,11 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
       }
       for (final var calledInstanceKey : called) {
         try {
-          clientFactory
+          Camunda8Trail.call(clientFactory
               .getClient()
               .newSetVariablesCommand(calledInstanceKey)
               .variables(variables)
-              .local(false)
-              .send()
-              .join();
+              .local(false), "SetVariables of the called process instance {}", calledInstanceKey);
         } catch (final Exception e) {
           if (!Camunda8Errors.notFound(e)) {
             throw e;
@@ -2596,12 +2577,6 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
           // nothing in it to tell
           continue;
         }
-        log
-            .info(
-                "Camunda8[{}]: pushed the changed aggregate '{}' into called process instance '{}'",
-                adapterId,
-                request.workflowAggregateId(),
-                calledInstanceKey);
       }
       callers = called;
     }
@@ -2744,16 +2719,14 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
     // a failing search is not caught here, on purpose. The cluster of the adapter can be
     // searched, because the deployment refuses one which cannot. So a failure is an
     // outage. The outbox entry behind the push is retried for exactly such an outage
-    final var found = clientFactory
+    final var found = Camunda8Trail.call(clientFactory
         .getClient()
         .newProcessInstanceSearchRequest()
         .filter(filter -> {
           filter.state(ProcessInstanceState.ACTIVE);
           Camunda8Searches
               .byAggregateId(filter, aggregateIdVariableName(aggregatePersistence), workflowAggregateId);
-        })
-        .send()
-        .join();
+        }), "SearchProcessInstances of workflow aggregate '{}'", workflowAggregateId);
     // writing into the instance of ANOTHER adapter id of this cluster would put the
     // values of one half of a migration into the other half
     final var inScope = found
@@ -2761,6 +2734,7 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
         .stream()
         .filter(instance -> isInScope(scope, instance.getTenantId(), instance.getProcessDefinitionId()))
         .toList();
+    nameTheWorkflowInTheLog(inScope);
     return inScope
         .stream()
         .filter(Camunda8ProcessService::isAtTheTop)
@@ -2768,6 +2742,25 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
         .orElse(inScope.isEmpty()
             ? null
             : inScope.getFirst());
+
+  }
+
+  /**
+   * Adds the id of the workflow to the logging context, once a search found it. Where several
+   * workflows of one aggregate were found, nobody can say which one the action is about.
+   *
+   * @param found The instances of the aggregate, the called ones included
+   */
+  private static void nameTheWorkflowInTheLog(
+      final List<ProcessInstance> found) {
+
+    final var workflows = found
+        .stream()
+        .filter(Camunda8ProcessService::isAtTheTop)
+        .toList();
+    if (workflows.size() == 1) {
+      LogContext.add(LogContext.WORKFLOW_ID, String.valueOf(workflows.getFirst().getProcessInstanceKey()));
+    }
 
   }
 
@@ -2819,7 +2812,7 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
     }
     request.reportFoundWorkflow(String.valueOf(found.getProcessInstanceKey()));
     log
-        .info(
+        .debug(
             "Camunda8[{}]: found process instance '{}' of aggregate '{}' by a search and reported it, "
                 + "so the next operation addresses it by its key",
             adapterId,
@@ -2971,12 +2964,10 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
       final String taskId,
       final String indexVariable) {
 
-    final var found = clientFactory
+    final var found = Camunda8Trail.call(clientFactory
         .getClient()
         .newUserTaskVariableSearchRequest(taskKeyOf(taskId))
-        .filter(filter -> filter.name(indexVariable))
-        .send()
-        .join()
+        .filter(filter -> filter.name(indexVariable)), "SearchUserTaskVariables of user task {}", taskId)
         .items();
     return found.isEmpty()
         ? null
@@ -3016,12 +3007,10 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
         return null;
       }
     }
-    final var found = clientFactory
+    final var found = Camunda8Trail.call(clientFactory
         .getClient()
         .newUserTaskSearchRequest()
-        .filter(filter -> filter.userTaskKey(taskKeyOf(taskId)))
-        .send()
-        .join()
+        .filter(filter -> filter.userTaskKey(taskKeyOf(taskId))), "SearchUserTasks of key {}", taskId)
         .items();
     return found.isEmpty()
         ? null
@@ -3095,7 +3084,7 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
         .pagesUntil(
             child -> elementInstanceKey.equals(child.getElementInstanceKey()),
             Camunda8SearchPages.MAX_PAGES,
-            cursor -> clientFactory
+            cursor -> Camunda8Trail.call(clientFactory
                 .getClient()
                 .newElementInstanceSearchRequest()
                 .filter(filter -> filter.elementInstanceScopeKey(scope.key()))
@@ -3104,9 +3093,7 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
                   if (cursor != null) {
                     page.after(cursor);
                   }
-                })
-                .send()
-                .join());
+                }), "SearchElementInstances in the scope {}", scope.key()));
     final var children = read.items();
     for (final var child : children) {
       if (elementInstanceKey.equals(child.getElementInstanceKey())) {
@@ -3148,12 +3135,10 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
   private Job jobOf(
       final String taskId) {
 
-    final var found = clientFactory
+    final var found = Camunda8Trail.call(clientFactory
         .getClient()
         .newJobSearchRequest()
-        .filter(filter -> filter.jobKey(taskKeyOf(taskId)))
-        .send()
-        .join();
+        .filter(filter -> filter.jobKey(taskKeyOf(taskId))), "SearchJobs of key {}", taskId);
     return found.items().isEmpty()
         ? null
         : found.items().getFirst();
@@ -3196,25 +3181,15 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
       // message carries the key of the message, not of the instance it started. The key is
       // still written down by the worker of the start event. It reports the key as the
       // native instance id of the start it was handed
-      startCommand
-          .send()
-          .join();
-      log.info(
-          "Camunda8[{}]: published start message '{}' for BPMN process '{}' of workflow module "
-              + "'{}' (aggregate '{}')",
-          adapterId,
-          request.messageName(),
-          request.bpmnProcessId(),
-          request.workflowModuleId(),
-          request.workflowAggregateId());
+      Camunda8Trail.call(startCommand, "PublishMessage '{}' as a start message", request.messageName());
     } catch (final Exception e) {
       if (!Camunda8Errors.messageAlreadyPublished(e)) {
         throw e;
       }
       // a start is different from a correlation. A workflow is started at most once per
       // aggregate anyway. So a refused start message says that the start happened, and this
-      // stays an INFO, not a warning about something which may be lost
-      log.info(
+      // is no warning about something which may be lost
+      log.debug(
           "Camunda8[{}]: the cluster refused the start message '{}' for aggregate '{}' because a "
               + "message of the same id was published before, within the message time-to-live - the "
               + "workflow was started already and the entry counts as done",
@@ -3335,14 +3310,10 @@ public class Camunda8ProcessService<A> implements MigratableProcessService<A> {
 
     final ProcessInstanceEvent event;
     try {
-      event = command
-          .send()
-          .join();
+      event = Camunda8Trail.call(command, "CreateProcessInstance of process '{}'", bpmnProcessId);
     } catch (final RuntimeException e) {
       throw refusedForGood(e, bpmnProcessId, workflowAggregateId);
     }
-    log.info("Started Camunda 8 workflow '{}' (adapter '{}', process-instance key {}) for aggregate '{}'",
-        bpmnProcessId, adapterId, event.getProcessInstanceKey(), workflowAggregateId);
     return event;
 
   }

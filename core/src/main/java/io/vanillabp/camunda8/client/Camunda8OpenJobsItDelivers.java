@@ -72,7 +72,7 @@ public final class Camunda8OpenJobsItDelivers {
       final List<String> jobTypes,
       final List<JobState> states) {
 
-    final var found = client
+    final var found = Camunda8Trail.call(client
         .newJobSearchRequest()
         .filter(filter -> {
           filter
@@ -84,9 +84,7 @@ public final class Camunda8OpenJobsItDelivers {
         })
         // the TOTAL and not the page which came back. Only one item is fetched, because
         // only the number is wanted
-        .page(page -> page.limit(1))
-        .send()
-        .join();
+        .page(page -> page.limit(1)), "SearchJobs of process '{}'", scopedBpmnProcessId);
     final var total = found.page().totalItems();
     return total == null
         ? 0L

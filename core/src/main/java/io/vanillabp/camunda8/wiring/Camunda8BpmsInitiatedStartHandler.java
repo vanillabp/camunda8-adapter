@@ -13,10 +13,15 @@ import io.vanillabp.camunda8.client.Camunda8CommandRetry;
 import io.vanillabp.camunda8.client.Camunda8Drain;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
+import io.vanillabp.camunda8.client.Camunda8Trail;
 import io.vanillabp.integration.adapter.spi.AggregateSyncMode;
+import io.vanillabp.integration.adapter.spi.observability.DeliveryLogContext;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartContext;
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartInvoker;
 import io.vanillabp.integration.adapter.spi.workflowstart.CallingWorkflow;
+import io.vanillabp.integration.spi.observability.BpmsStep;
+import io.vanillabp.integration.spi.observability.DebugTrail;
+import io.vanillabp.integration.spi.observability.LogContext;
 import io.vanillabp.spi.service.BpmsStartTrigger;
 import lombok.extern.slf4j.Slf4j;
 
@@ -187,10 +192,32 @@ public class Camunda8BpmsInitiatedStartHandler implements JobHandler {
       final ActivatedJob job) {
 
     drain.jobStarted(job.getKey(), KIND, startEventId, bpmnProcessId);
+    final var start = contextOf(job);
+    try (var ignored = DeliveryLogContext.ofStart(workflowModuleId, bpmnProcessId, start)) {
+      LogContext.add(LogContext.DELIVERY_ID, String.valueOf(job.getKey()));
+      Camunda8Trail.received(KIND, job);
+      try {
+        reportTheStart(client, job, start);
+      } catch (final RuntimeException e) {
+        Camunda8Trail.leftToTheClient(job, e);
+        throw e;
+      }
+    } finally {
+      drain.jobFinished(job.getKey());
+    }
+
+  }
+
+  private void reportTheStart(
+      final JobClient client,
+      final ActivatedJob job,
+      final BpmsInitiatedStartContext start) {
+
     try {
 
       final var result = bpmsInitiatedStartInvoker
-          .startWorkflowByBpms(workflowModuleId, bpmnProcessId, contextOf(job));
+          .startWorkflowByBpms(workflowModuleId, bpmnProcessId, start);
+      LogContext.add(LogContext.WORKFLOW_AGGREGATE_ID, result.workflowAggregateId());
 
       log
           .debug(
@@ -206,6 +233,7 @@ public class Camunda8BpmsInitiatedStartHandler implements JobHandler {
                   : "exists already, so this workflow is already ours");
 
       final var variables = result.variables();
+      DebugTrail.step(BpmsStep.HANDED_BACK_TO_BPMS, "job {} is complete", job.getKey());
       Camunda8CommandRetry.sendUnlessTheJobIsGone(
           adapterId,
           "completion",
@@ -213,11 +241,9 @@ public class Camunda8BpmsInitiatedStartHandler implements JobHandler {
           startEventId,
           job.getDeadline(),
           drain::isShuttingDown,
-          () -> Camunda8JobLease
+          () -> Camunda8Trail.call(Camunda8JobLease
               .withToken(client.newCompleteCommand(job.getKey()), Camunda8JobLease.tokenOf(job))
-              .variables(variables)
-              .send()
-              .join());
+              .variables(variables), "CompleteJob {}", job.getKey()));
 
     } catch (final Exception e) {
       // While the module is going down, the failure comes from the shutdown and not from
@@ -240,6 +266,7 @@ public class Camunda8BpmsInitiatedStartHandler implements JobHandler {
           job.getKey(),
           retriesLeft,
           e);
+      Camunda8Trail.handedBackAsFailed(job, e, retriesLeft, null);
       Camunda8CommandRetry.sendUnlessTheJobIsGone(
           adapterId,
           "failure",
@@ -252,18 +279,15 @@ public class Camunda8BpmsInitiatedStartHandler implements JobHandler {
             final var command = client
                 .newFailCommand(job.getKey())
                 .retries(retriesLeft);
-            Camunda8JobLease
+            Camunda8Trail.call(Camunda8JobLease
                 .withToken(
                     command
                         .errorMessage(Camunda8Errors
                             .incidentMessage(e, Camunda8ReportErrorsAsStackTraceResolver
                                 .resolve(reportErrorsAsStackTraceResolver, workflowModuleId, bpmnProcessId, null))),
-                    Camunda8JobLease.tokenOf(job))
-                .send()
-                .join();
+                    Camunda8JobLease.tokenOf(job)),
+                "FailJob {}", job.getKey());
           });
-    } finally {
-      drain.jobFinished(job.getKey());
     }
 
   }
@@ -271,16 +295,13 @@ public class Camunda8BpmsInitiatedStartHandler implements JobHandler {
   private BpmsInitiatedStartContext contextOf(
       final ActivatedJob job) {
 
-    // whatever the model set before the start event completed: an input mapping of
-    // the start event, or the payload a broadcast signal carried
-    //
-    // not Map.copyOf. The cluster holds a variable set to null as a value like any other,
-    // and Map.copyOf throws on it. The native image test ran into exactly that. The start
-    // died with a NullPointerException nobody could read.
-    final Map<String, Object> variables = Collections
-        .unmodifiableMap(new LinkedHashMap<>(job.getVariablesAsMap()));
-
     return new BpmsInitiatedStartContext() {
+
+      /**
+       * Read when somebody asks first. A job whose variables cannot be read has to fail like
+       * any other, and not before anybody handles its failure.
+       */
+      private Map<String, Object> variables;
 
       @Override
       public String getAdapterId() {
@@ -304,12 +325,21 @@ public class Camunda8BpmsInitiatedStartHandler implements JobHandler {
 
       @Override
       public Map<String, Object> getVariables() {
+        if (variables == null) {
+          // whatever the model set before the start event completed: an input mapping of
+          // the start event, or the payload a broadcast signal carried
+          //
+          // not Map.copyOf. The cluster holds a variable set to null as a value like any other,
+          // and Map.copyOf throws on it. The native image test ran into exactly that. The start
+          // died with a NullPointerException nobody could read.
+          variables = Collections.unmodifiableMap(new LinkedHashMap<>(job.getVariablesAsMap()));
+        }
         return variables;
       }
 
       @Override
       public CallingWorkflow getCallingWorkflow() {
-        return Camunda8IdOfTheCaller.of(variables, idVariable, plainProcessId);
+        return Camunda8IdOfTheCaller.of(getVariables(), idVariable, plainProcessId);
       }
 
       @Override

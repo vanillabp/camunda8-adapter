@@ -16,13 +16,18 @@ import io.vanillabp.camunda8.client.Camunda8CommandRetry;
 import io.vanillabp.camunda8.client.Camunda8Drain;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
+import io.vanillabp.camunda8.client.Camunda8Trail;
 import io.vanillabp.camunda8.processservice.Camunda8ProcessService;
 import io.vanillabp.integration.adapter.spi.NameClashAvoidanceSupport;
+import io.vanillabp.integration.adapter.spi.observability.DeliveryLogContext;
 import io.vanillabp.integration.adapter.spi.workflowtask.MultiInstanceValue;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskInvocationContext;
 import io.vanillabp.integration.adapter.spi.workflowtask.TaskKind;
 import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskInvoker;
 import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskOutcome;
+import io.vanillabp.integration.spi.observability.BpmsStep;
+import io.vanillabp.integration.spi.observability.DebugTrail;
+import io.vanillabp.integration.spi.observability.LogContext;
 import lombok.Builder;
 import lombok.extern.slf4j.Slf4j;
 
@@ -303,6 +308,22 @@ public class Camunda8JobHandler implements JobHandler {
     // From here until the finally, the shutdown of this workflow module waits
     // for this handler. It does not pull the client away from under it.
     drain.jobStarted(job.getKey(), KIND, taskDefinition, bpmnProcessId);
+    try (var ignored = DeliveryLogContext.ofTask(workflowModuleId, bpmnProcessId,
+        whatTheLogNames(job, taskDefinition))) {
+      Camunda8Trail.received(KIND, job);
+      handleJobUnlessShuttingDown(client, job, bpmnProcessId, taskDefinition);
+    } finally {
+      drain.jobFinished(job.getKey());
+    }
+
+  }
+
+  private void handleJobUnlessShuttingDown(
+      final JobClient client,
+      final ActivatedJob job,
+      final String bpmnProcessId,
+      final String taskDefinition) {
+
     try {
       handleJob(client, job, bpmnProcessId, taskDefinition);
     } catch (final RuntimeException e) {
@@ -312,10 +333,22 @@ public class Camunda8JobHandler implements JobHandler {
       if (drain.leaveJobToItsLock(job.getKey(), KIND, taskDefinition, e)) {
         return;
       }
+      Camunda8Trail.leftToTheClient(job, e);
       throw e;
-    } finally {
-      drain.jobFinished(job.getKey());
     }
+
+  }
+
+  /**
+   * The delivery as the logging context names it. The id of the workflow aggregate is not read
+   * yet. Reading it can fail, and the lines about that failure have to name the job as well.
+   */
+  private Camunda8TaskInvocationContext whatTheLogNames(
+      final ActivatedJob job,
+      final String taskDefinition) {
+
+    return new Camunda8TaskInvocationContext(
+        adapterId, taskDefinition, null, job, multiInstanceRegistry, false, fetchVariables);
 
   }
 
@@ -346,6 +379,7 @@ public class Camunda8JobHandler implements JobHandler {
                 aggregateIdName,
                 fetchVariables));
       }
+      LogContext.add(LogContext.WORKFLOW_AGGREGATE_ID, String.valueOf(aggregateId));
       context = new Camunda8TaskInvocationContext(adapterId, taskDefinition, String
           .valueOf(aggregateId), job, multiInstanceRegistry, predatesDeployedVersion
               .test(job.getBpmnProcessId(), job.getProcessDefinitionVersion()), fetchVariables);
@@ -388,6 +422,7 @@ public class Camunda8JobHandler implements JobHandler {
             job.getElementId(),
             e);
       }
+      Camunda8Trail.handedBackAsFailed(job, e, retriesLeft, retryBackoff);
       Camunda8CommandRetry.sendUnlessTheJobIsGone(
           adapterId,
           "failure",
@@ -405,7 +440,7 @@ public class Camunda8JobHandler implements JobHandler {
               // cause has a chance to pass.
               command = command.retryBackoff(retryBackoff);
             }
-            Camunda8JobLease
+            Camunda8Trail.call(Camunda8JobLease
                 .withToken(
                     command
                         // the type belongs into the incident as much as the message does.
@@ -414,23 +449,28 @@ public class Camunda8JobHandler implements JobHandler {
                             .incidentMessage(e, Camunda8ReportErrorsAsStackTraceResolver
                                 .resolve(reportErrorsAsStackTraceResolver, workflowModuleId, bpmnProcessId,
                                     taskDefinition))),
-                    Camunda8JobLease.tokenOf(job))
-                .send()
-                .join();
+                    Camunda8JobLease.tokenOf(job)),
+                "FailJob {}", job.getKey());
           });
       return;
     }
 
     switch (outcome.kind()) {
-      case COMPLETED -> completeTolerantly(
-          client,
-          job,
-          taskDefinition,
-          variablesOf(bpmnProcessId, aggregateIdName, aggregateId));
+      case COMPLETED -> {
+        final var variables = variablesOf(bpmnProcessId, aggregateIdName, aggregateId);
+        DebugTrail.step(BpmsStep.HANDED_BACK_TO_BPMS, "job {} is complete", job.getKey());
+        completeTolerantly(client, job, taskDefinition, variables);
+      }
       case BPMN_ERROR -> {
         // read ONCE and not per attempt. A repeated command carries what the handler
         // produced. Reading the aggregate again would cost a transaction per retry.
         final var errorVariables = variablesOf(bpmnProcessId, aggregateIdName, aggregateId);
+        DebugTrail
+            .step(
+                BpmsStep.HANDED_BACK_TO_BPMS,
+                "job {} raises the BPMN error '{}'",
+                job.getKey(),
+                outcome.errorCode());
         Camunda8CommandRetry.sendUnlessTheJobIsGone(
             adapterId,
             "BPMN error",
@@ -438,7 +478,7 @@ public class Camunda8JobHandler implements JobHandler {
             taskDefinition,
             job.getDeadline(),
             drain::isShuttingDown,
-            () -> Camunda8JobLease
+            () -> Camunda8Trail.call(Camunda8JobLease
                 .withToken(
                     client
                         .newThrowErrorCommand(job.getKey())
@@ -458,9 +498,8 @@ public class Camunda8JobHandler implements JobHandler {
                         .errorMessage(String.valueOf(outcome.errorName()))
                         // the outgoing path of the error boundary may branch on the aggregate
                         .variables(errorVariables),
-                    Camunda8JobLease.tokenOf(job))
-                .send()
-                .join());
+                    Camunda8JobLease.tokenOf(job)),
+                "ThrowError for job {}", job.getKey()));
       }
       case COMPLETION_PENDING -> {
         if (outcome
@@ -470,6 +509,12 @@ public class Camunda8JobHandler implements JobHandler {
           failAsOverdue(client, job, taskDefinition, bpmnProcessId, String.valueOf(aggregateId), outcome.openFor());
           return;
         }
+        DebugTrail
+            .step(
+                BpmsStep.HANDED_BACK_TO_BPMS,
+                "job {} stays open until the application completes the task, locked for {} at a time",
+                job.getKey(),
+                asyncTaskLockRenewal);
         renewTheLock(job, taskDefinition);
       }
     }
@@ -515,11 +560,9 @@ public class Camunda8JobHandler implements JobHandler {
           taskDefinition,
           job.getDeadline(),
           drain::isShuttingDown,
-          () -> camundaClient
+          () -> Camunda8Trail.call(camundaClient
               .newUpdateTimeoutCommand(job.getKey())
-              .timeout(asyncTaskLockRenewal)
-              .send()
-              .join());
+              .timeout(asyncTaskLockRenewal), "UpdateJobTimeout of job {}", job.getKey()));
     } catch (final RuntimeException e) {
       if (!Camunda8Errors.jobIsThereButNotActive(e) && !Camunda8Errors.jobAlreadyGone(e)) {
         throw e;
@@ -532,16 +575,7 @@ public class Camunda8JobHandler implements JobHandler {
           job.getKey(),
           taskDefinition,
           e);
-      return;
     }
-    log.debug(
-        "Camunda8[{}]: job '{}' (type '{}') stays open for asynchronous completion - lock "
-            + "renewed for {}",
-        adapterId,
-        job.getKey(),
-        taskDefinition,
-        asyncTaskLockRenewal);
-
   }
 
   /**
@@ -581,6 +615,12 @@ public class Camunda8JobHandler implements JobHandler {
             Camunda8AdapterConfiguration
                 .propertyKey(adapterId, "async-task-max-age-action"));
     log.warn("Camunda8[{}]: {}", adapterId, message);
+    DebugTrail
+        .step(
+            BpmsStep.HANDED_BACK_TO_BPMS,
+            "job {} is open for {}, which is longer than allowed, so the cluster raises an incident",
+            job.getKey(),
+            openFor);
     // no retry backoff. With no retries left, there is no next attempt to delay.
     Camunda8CommandRetry.sendUnlessTheJobIsGone(
         adapterId,
@@ -589,15 +629,14 @@ public class Camunda8JobHandler implements JobHandler {
         taskDefinition,
         job.getDeadline(),
         drain::isShuttingDown,
-        () -> Camunda8JobLease
+        () -> Camunda8Trail.call(Camunda8JobLease
             .withToken(
                 client
                     .newFailCommand(job.getKey())
                     .retries(0)
                     .errorMessage(message),
-                Camunda8JobLease.tokenOf(job))
-            .send()
-            .join());
+                Camunda8JobLease.tokenOf(job)),
+            "FailJob {}", job.getKey()));
 
   }
 
@@ -752,11 +791,9 @@ public class Camunda8JobHandler implements JobHandler {
           taskDefinition,
           job.getDeadline(),
           drain::isShuttingDown,
-          () -> Camunda8JobLease
+          () -> Camunda8Trail.call(Camunda8JobLease
               .withToken(client.newCompleteCommand(job.getKey()), Camunda8JobLease.tokenOf(job))
-              .variables(variables)
-              .send()
-              .join());
+              .variables(variables), "CompleteJob {}", job.getKey()));
     } catch (final Exception e) {
       if (Camunda8Errors.jobAlreadyGone(e)) {
         log.warn(

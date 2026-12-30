@@ -7,6 +7,7 @@ import java.util.OptionalLong;
 import io.vanillabp.camunda8.client.Camunda8ClientFactory;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8Suspension;
+import io.vanillabp.camunda8.client.Camunda8Trail;
 import io.vanillabp.integration.adapter.spi.SuspendedWorkflowReporter;
 import io.vanillabp.integration.extension.spi.runtime.SuspendedWorkflowFound;
 import io.vanillabp.integration.spi.PhaseTwoRetryLater;
@@ -99,12 +100,10 @@ final class Camunda8SuspendedWorkflow {
       return OptionalLong.empty();
     }
     try {
-      final var jobs = clientFactory
+      final var jobs = Camunda8Trail.call(clientFactory
           .getClient()
           .newJobSearchRequest()
-          .filter(filter -> filter.jobKey(jobKey))
-          .send()
-          .join()
+          .filter(filter -> filter.jobKey(jobKey)), "SearchJobs of key {}", jobKey)
           .items();
       if (jobs.isEmpty() || (jobs.getFirst().getProcessInstanceKey() == null)) {
         log.debug(
@@ -145,11 +144,9 @@ final class Camunda8SuspendedWorkflow {
       return OptionalLong.empty();
     }
     try {
-      final var processInstanceKey = clientFactory
+      final var processInstanceKey = Camunda8Trail.call(clientFactory
           .getClient()
-          .newUserTaskGetRequest(userTaskKey)
-          .send()
-          .join()
+          .newUserTaskGetRequest(userTaskKey), "GetUserTask {}", userTaskKey)
           .getProcessInstanceKey();
       return (processInstanceKey != null) && Camunda8Suspension.isSuspended(clientFactory.getClient(),
           processInstanceKey)
@@ -189,7 +186,7 @@ final class Camunda8SuspendedWorkflow {
     final var taskId = call.taskId();
     tellTheExtensions(call, processInstanceKey, SuspendedWorkflowFound.Phase.CALL);
 
-    log.info(
+    log.debug(
         "Camunda8[{}]: the pre-commit check found the workflow of {} '{}' suspended - the cluster refused "
             + "it with {}",
         adapterId,

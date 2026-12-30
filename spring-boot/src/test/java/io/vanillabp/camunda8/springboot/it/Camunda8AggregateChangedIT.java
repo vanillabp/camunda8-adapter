@@ -313,8 +313,7 @@ public class Camunda8AggregateChangedIT extends SpringBootTestOnTheSharedCluster
           () -> output
               .getAll()
               .contains(
-                  "pushed the changed aggregate '%s' into element instance '%s' (task '%s')"
-                      .formatted(aggregateId, processInstanceKey, userTaskKey)),
+                  "BPMS_ANSWERED: SetVariables of element instance %s: accepted".formatted(processInstanceKey)),
           WAIT_AT_MOST, ASK_EVERY,
           "the push to be written while the exporter stands still");
     } finally {

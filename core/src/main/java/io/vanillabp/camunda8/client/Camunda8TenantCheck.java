@@ -48,11 +48,9 @@ public final class Camunda8TenantCheck {
       final String tenantId,
       final CamundaClient client) {
 
-    try {
-      client
-          .newTenantGetRequest(tenantId)
-          .send()
-          .join();
+    try (var ignored = Camunda8LogContext.unlessThereIsOne(adapterId, workflowModuleId, null, null)) {
+      Camunda8Trail.call(client
+          .newTenantGetRequest(tenantId), "GetTenant '{}'", tenantId);
     } catch (final RuntimeException e) {
       final var problem = problemOf(e);
       if (problem == null) {

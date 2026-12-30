@@ -12,6 +12,8 @@ import java.util.stream.Collectors;
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.response.ProcessDefinition;
 import io.camunda.client.api.search.response.SearchResponse;
+import io.vanillabp.camunda8.client.Camunda8LogContext;
+import io.vanillabp.camunda8.client.Camunda8Trail;
 import io.vanillabp.camunda8.processservice.Camunda8SearchPages;
 import io.vanillabp.integration.adapter.spi.NameClashAvoidanceSupport.IdentifierHeldElsewhere;
 import io.vanillabp.integration.adapter.spi.NameClashAvoidanceSupport.ScopedIdentifierKind;
@@ -169,7 +171,7 @@ public final class Camunda8IdentifiersTheClusterHolds {
         adapterId,
         workflowModuleId,
         "process definitions",
-        cursor -> client
+        cursor -> Camunda8Trail.call(client
             .newProcessDefinitionSearchRequest()
             // one filter lambda per request. A second filter(...) call on this client
             // REPLACES the first, so everything the search asks for is set right here
@@ -185,9 +187,7 @@ public final class Camunda8IdentifiersTheClusterHolds {
               if (cursor != null) {
                 page.after(cursor);
               }
-            })
-            .send()
-            .join());
+            }), "SearchProcessDefinitions of the processes {}", scopedIds));
     return whatOfThoseDefinitionsIsNotOurs(definitions, plainIdsByScopedId, ourResourceNames);
 
   }
@@ -256,7 +256,7 @@ public final class Camunda8IdentifiersTheClusterHolds {
           adapterId,
           workflowModuleId,
           "decision definitions of '%s'".formatted(decision.scopedDecisionId()),
-          cursor -> client
+          cursor -> Camunda8Trail.call(client
               .newDecisionDefinitionSearchRequest()
               .filter(filter -> {
                 filter.decisionDefinitionId(decision.scopedDecisionId());
@@ -269,9 +269,7 @@ public final class Camunda8IdentifiersTheClusterHolds {
                 if (cursor != null) {
                   page.after(cursor);
                 }
-              })
-              .send()
-              .join());
+              }), "SearchDecisionDefinitions of decision '{}'", decision.scopedDecisionId()));
       for (final var definition : definitions) {
         if (isOurs(definition.getDmnDecisionRequirementsId(), ourRequirements)) {
           continue;
@@ -333,7 +331,7 @@ public final class Camunda8IdentifiersTheClusterHolds {
       final String what,
       final Function<String, SearchResponse<T>> page) {
 
-    try {
+    try (var ignored = Camunda8LogContext.unlessThereIsOne(adapterId, workflowModuleId, null, null)) {
       final var read = Camunda8SearchPages.everyPage(MAX_PAGES, page);
       if (read.theClusterHadMore()) {
         log

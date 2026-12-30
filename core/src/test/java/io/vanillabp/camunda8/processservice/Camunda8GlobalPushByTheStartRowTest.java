@@ -103,7 +103,7 @@ public class Camunda8GlobalPushByTheStartRowTest {
     assertTrue(
         output
             .getAllOfThisTest()
-            .contains("pushed the changed aggregate '56' into process instance '%s'".formatted(STARTED_INSTANCE)),
+            .contains("BPMS_ANSWERED: SetVariables of process instance %s: accepted".formatted(STARTED_INSTANCE)),
         output.getAllOfThisTest());
 
   }

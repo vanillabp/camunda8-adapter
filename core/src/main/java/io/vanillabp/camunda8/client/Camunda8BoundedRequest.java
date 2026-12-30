@@ -20,18 +20,28 @@ final class Camunda8BoundedRequest {
    *
    * @param request The request, ready to be sent
    * @param limit How long the request and the waiting for it may take
+   * @param what The command, as the trail names it
    * @return The answer of the cluster
    * @throws io.camunda.client.api.command.ClientException If the cluster did not answer in
    *           time, or answered with a failure
    */
   static <T> T answerWithin(
       final FinalCommandStep<T> request,
-      final Duration limit) {
+      final Duration limit,
+      final String what) {
 
-    return request
-        .requestTimeout(limit)
-        .send()
-        .join(limit.toMillis(), TimeUnit.MILLISECONDS);
+    final var called = Camunda8Trail.calling(what);
+    try {
+      final var answer = request
+          .requestTimeout(limit)
+          .send()
+          .join(limit.toMillis(), TimeUnit.MILLISECONDS);
+      Camunda8Trail.answered(called, answer);
+      return answer;
+    } catch (final RuntimeException e) {
+      Camunda8Trail.refused(called, e);
+      throw e;
+    }
 
   }
 

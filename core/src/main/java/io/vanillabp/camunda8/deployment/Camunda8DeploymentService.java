@@ -38,8 +38,10 @@ import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
 import io.vanillabp.camunda8.client.Camunda8ClientFactory;
 import io.vanillabp.camunda8.client.Camunda8Drain;
 import io.vanillabp.camunda8.client.Camunda8InstanceIdentity;
+import io.vanillabp.camunda8.client.Camunda8LogContext;
 import io.vanillabp.camunda8.client.Camunda8SearchableClusterCheck;
 import io.vanillabp.camunda8.client.Camunda8TenantCheck;
+import io.vanillabp.camunda8.client.Camunda8Trail;
 import io.vanillabp.camunda8.client.Camunda8UnservedUserTaskJobs;
 import io.vanillabp.camunda8.client.Camunda8WorkerConnections;
 import io.vanillabp.camunda8.client.Camunda8WorkerKeys;
@@ -1749,7 +1751,7 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
       context.getProcessesWithoutACancelationReport().add(bpmnProcessId);
     }
 
-    log.info(
+    log.debug(
         "Camunda8[{}]: wired {} task(s) and {} user task(s) of BPMN process '{}' (file '{}', workflow module '{}')",
         adapterId,
         tasks.size(),
@@ -3359,7 +3361,7 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
   private Camunda8UnservedUserTaskJobs.Count whatTheIndexHoldsOfTheJobWorkerUserTasks(
       final String scopedBpmnProcessId) {
 
-    try {
+    try (var ignored = Camunda8LogContext.unlessThereIsOne(adapterId, null, scopedBpmnProcessId, null)) {
       return Camunda8UnservedUserTaskJobs.countFor(clientFactory.getClient(), scopedBpmnProcessId);
     } catch (final RuntimeException e) {
       // a diagnostic never fails a deployment. If the cluster cannot answer, the message
@@ -3388,7 +3390,8 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
       final String version) {
 
     final var scopedBpmnProcessId = scopedProcessId(workflowModuleId, bpmnProcessId);
-    try {
+    try (var ignored = Camunda8LogContext
+        .unlessThereIsOne(adapterId, workflowModuleId, bpmnProcessId, null)) {
       final var definitionKey = processVersions.definitionKeyOfVersion(workflowModuleId, bpmnProcessId, version);
       if (definitionKey == null) {
         return null;
@@ -3885,10 +3888,9 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     // the resource it recorded. Both are in the answer of the deploy command
     final var processesDeployed = new ArrayList<Camunda8IdentifiersTheClusterHolds.DeployedProcess>();
     final var decisionsDeployed = new ArrayList<Camunda8IdentifiersTheClusterHolds.DeployedDecision>();
-    try {
-      final var deployment = command
-          .send()
-          .join();
+    try (var ignored = Camunda8LogContext.unlessThereIsOne(adapterId, workflowModuleId, null, null)) {
+      final var deployment = Camunda8Trail.call(command, "DeployResource with {} BPMN and {} DMN resource(s)",
+          bpmsProcessingContext.getResources().size(), bpmsProcessingContext.getDecisions().size());
       // remember what was deployed. The viewer API serves definitions and BPMN XML
       // from these models, not from the eventually consistent query API (see
       // Camunda8DeployedProcesses)
@@ -4981,7 +4983,7 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
       }
       final var worker = openWorker(listenerWorkerBuilder, settings);
       bpmsProcessingContext.getOpenWorkers().add(worker);
-      log.info(
+      log.debug(
           "Camunda8[{}]: opened user-task listener worker for '{}' of workflow module '{}'",
           adapterId,
           listenerJobType,
@@ -5041,7 +5043,7 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
         builder = builder.tenantId(listenerTenantId);
       }
       bpmsProcessingContext.getOpenWorkers().add(openWorker(builder, settings));
-      log.info(
+      log.debug(
           "Camunda8[{}]: opened listener worker for '{}' of workflow module '{}'",
           adapterId,
           jobType,
@@ -5087,7 +5089,7 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
             startWorkerBuilder = startWorkerBuilder.tenantId(startTenantId);
           }
           bpmsProcessingContext.getOpenWorkers().add(openWorker(startWorkerBuilder, settings));
-          log.info(
+          log.debug(
               "Camunda8[{}]: opened start-event worker for '{}' of workflow module '{}'",
               adapterId,
               startEvent.listenerJobType(),
@@ -5129,7 +5131,7 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
             endWorkerBuilder = endWorkerBuilder.tenantId(endTenantId);
           }
           bpmsProcessingContext.getOpenWorkers().add(openWorker(endWorkerBuilder, settings));
-          log.info(
+          log.debug(
               "Camunda8[{}]: opened workflow-end worker for BPMN process '{}' of workflow module '{}'",
               adapterId,
               plainProcessId,
@@ -5177,7 +5179,7 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
       }
       final var worker = openWorker(workerBuilder, settings);
       bpmsProcessingContext.getOpenWorkers().add(worker);
-      log.info(
+      log.debug(
           "Camunda8[{}]: opened job worker for task definition '{}' of workflow module '{}' "
               + "(job timeout {})",
           adapterId,
@@ -5717,7 +5719,7 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
       final Set<String> openedJobTypes) {
 
     if (openedJobTypes.isEmpty() && !taskDefinitions.isEmpty()) {
-      log.info(
+      log.debug(
           "Camunda8[{}]: the workflows of the declared BPMN process '{}' (workflow module '{}') are "
               + "served by the workers of the deployed processes - the task definitions of this module "
               + "do not carry the BPMN process id, so a job of the old id is named like any other",
@@ -5727,7 +5729,7 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
       return;
     }
     if (!openedJobTypes.isEmpty()) {
-      log.info(
+      log.debug(
           "Camunda8[{}]: opened {} worker(s) for the declared BPMN process '{}' of workflow module "
               + "'{}', so the workflows still running under that id keep being served: {}",
           adapterId,
@@ -5792,7 +5794,7 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
           .add(new Camunda8Drain.ClosedWorkers(
               drain, closedWorkers.size(), () -> closedWorkers.stream().allMatch(JobWorker::isClosed)));
     }
-    log.info("Workflow processing stopped for workflow module '{}' (adapter '{}')",
+    log.debug("Workflow processing stopped for workflow module '{}' (adapter '{}')",
         workflowModuleId, adapterId);
 
     // the grace belongs to the APPLICATION, and the platform stops the modules one after
@@ -5849,7 +5851,7 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
     }
     final var grace = shutdownGrace();
     if (closed.size() > 1) {
-      log.info(
+      log.debug(
           "Camunda8[{}]: the workers of {} workflow modules are closed, and this shutdown waits for all of "
               + "them together within one '{}' of {}. The modules are stopped one after another, so a wait "
               + "per module would spend that grace once per module and reach past the shutdown budget of "

@@ -136,7 +136,9 @@ public class Camunda8RestartDeliveryTest {
               "vanillabp.adapters.c8.grpc-address",
               "http://%s:%d".formatted(CAMUNDA.getHost(), CAMUNDA.getMappedPort(26500)),
               // the application runs in a forked JVM. The order of its shutdown can be read
-              // in its log
+              // in its log. A shutdown is normal work, so its lines are at DEBUG
+              "quarkus.log.category.\"io.vanillabp\".level",
+              "DEBUG",
               "quarkus.log.file.enabled",
               "true",
               "quarkus.log.file.path",

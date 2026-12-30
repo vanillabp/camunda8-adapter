@@ -6,6 +6,8 @@ import java.util.concurrent.TimeoutException;
 
 import io.vanillabp.camunda8.client.Camunda8AdapterConfiguration;
 import io.vanillabp.camunda8.client.Camunda8ClientFactory;
+import io.vanillabp.camunda8.client.Camunda8LogContext;
+import io.vanillabp.camunda8.client.Camunda8Trail;
 import io.vanillabp.integration.adapter.spi.health.AdapterHealth;
 
 /**
@@ -81,6 +83,20 @@ public final class Camunda8Health {
                   .build());
     }
 
+    try (var ignored = Camunda8LogContext.unlessThereIsOne(adapterId, null, null, null)) {
+      return askTheCluster(adapterId, clientFactory, address, timeout);
+    }
+
+  }
+
+  private static AdapterHealth askTheCluster(
+      final String adapterId,
+      final Camunda8ClientFactory clientFactory,
+      final String address,
+      final Duration timeout) {
+
+    final var configuration = clientFactory.getConfiguration();
+    final var called = Camunda8Trail.calling("GetTopology for the health check");
     final var request = clientFactory
         .getClient()
         .newTopologyRequest()
@@ -91,6 +107,7 @@ public final class Camunda8Health {
         .send();
     try {
       final var topology = request.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+      Camunda8Trail.answered(called, topology);
       return AdapterHealth
           .up(
               adapterId,
@@ -111,11 +128,13 @@ public final class Camunda8Health {
           .currentThread()
           .interrupt();
       request.cancel(true);
+      Camunda8Trail.refused(called, e);
       return down(adapterId, address, "The health check was interrupted", timeout);
     } catch (final Exception e) {
       // includes the TimeoutException of a cluster which is simply too slow to answer.
       // For a health endpoint, a slow cluster and a failed request mean the same.
       request.cancel(true);
+      Camunda8Trail.refused(called, e);
       return down(adapterId, address, describeFailure(e), timeout);
     }
 

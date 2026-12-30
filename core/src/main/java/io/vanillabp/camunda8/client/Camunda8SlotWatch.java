@@ -260,8 +260,10 @@ public class Camunda8SlotWatch implements AutoCloseable {
   private void reportSlotsAreBackFor(
       final Duration standstill) {
 
+    // the level of the alarm, because this line takes the alarm back. Who only sees the
+    // warnings has to see that it is over
     log
-        .info(
+        .warn(
             "Camunda8[{}]: an execution slot came free after {}. The workers of this adapter id ask "
                 + "the cluster for work again",
             adapterId,

@@ -44,7 +44,7 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * Either the job was found in ANOTHER scope, or the cluster refused the command of the probe
  * because it no longer has the job.
  * <p>
- * Both branches say so at INFO now, and they name the key and the values which decided it.
+ * Both branches say so at DEBUG, and they name the key and the values which decided it.
  * What the probe ANSWERS is unchanged. That is why every test here asserts the answer next to
  * the line.
  */
@@ -254,7 +254,7 @@ public class Camunda8UnknownTaskProbeTest {
   }
 
   /**
-   * The INFO lines the adapter wrote while the given probe ran.
+   * The DEBUG lines the adapter wrote while the given probe ran.
    */
   private static List<String> whatWasLoggedWhile(
       final Runnable probe) {
@@ -270,7 +270,7 @@ public class Camunda8UnknownTaskProbeTest {
     }
     return logWatcher.list
         .stream()
-        .filter(event -> event.getLevel() == Level.INFO)
+        .filter(event -> event.getLevel() == Level.DEBUG)
         .map(ILoggingEvent::getFormattedMessage)
         .toList();
 

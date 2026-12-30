@@ -49,10 +49,8 @@ public final class Camunda8Suspension {
       final CamundaClient client,
       final long processInstanceKey) {
 
-    return client
-        .newProcessInstanceGetRequest(processInstanceKey)
-        .send()
-        .join()
+    return Camunda8Trail.call(client
+        .newProcessInstanceGetRequest(processInstanceKey), "GetProcessInstance {}", processInstanceKey)
         .getState() == ProcessInstanceState.SUSPENDED;
 
   }

@@ -44,11 +44,10 @@ public final class Camunda8InstanceProbe {
       final String reservedElementId,
       final String businessId) {
 
-    client
+    Camunda8Trail.call(client
         .newModifyProcessInstanceCommand(processInstanceKey)
-        .activateElement(reservedElementId)
-        .send()
-        .join();
+        .activateElement(reservedElementId), "ModifyProcessInstance as a probe of process instance {}",
+        processInstanceKey);
 
   }
 

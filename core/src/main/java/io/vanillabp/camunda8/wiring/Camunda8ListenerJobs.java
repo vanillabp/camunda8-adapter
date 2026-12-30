@@ -10,7 +10,11 @@ import io.vanillabp.camunda8.client.Camunda8CommandRetry;
 import io.vanillabp.camunda8.client.Camunda8Drain;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
+import io.vanillabp.camunda8.client.Camunda8LogContext;
+import io.vanillabp.camunda8.client.Camunda8Trail;
 import io.vanillabp.integration.adapter.spi.workflowtask.DeliveryOfAnUnknownWorkflowException;
+import io.vanillabp.integration.spi.observability.BpmsStep;
+import io.vanillabp.integration.spi.observability.DebugTrail;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -225,8 +229,17 @@ public final class Camunda8ListenerJobs {
       final Runnable onceTheClusterHasTheAnswer) {
 
     drain.jobStarted(job.getKey(), kind, name, bpmnProcessId);
-    try {
-      if (!answerTheCluster(adapterId, client, job, drain, kind, name, failure, work)) {
+    try (var ignored = Camunda8LogContext
+        .ofTheJobUnlessThereIsOne(adapterId, drain.getWorkflowModuleId(), bpmnProcessId, name, job)) {
+      Camunda8Trail.received(kind, job);
+      final boolean completed;
+      try {
+        completed = answerTheCluster(adapterId, client, job, drain, kind, name, failure, work);
+      } catch (final RuntimeException e) {
+        Camunda8Trail.leftToTheClient(job, e);
+        throw e;
+      }
+      if (!completed) {
         return;
       }
       if (onceTheClusterHasTheAnswer != null) {
@@ -266,6 +279,7 @@ public final class Camunda8ListenerJobs {
     final var leaseToken = Camunda8JobLease.tokenOf(job);
     try {
       final var variables = work.run();
+      DebugTrail.step(BpmsStep.HANDED_BACK_TO_BPMS, "job {} is complete", job.getKey());
       return Camunda8CommandRetry
           .sendUnlessTheJobIsGone(
               adapterId,
@@ -283,9 +297,7 @@ public final class Camunda8ListenerJobs {
                 if (!variables.isEmpty()) {
                   completion = completion.variables(variables);
                 }
-                completion
-                    .send()
-                    .join();
+                Camunda8Trail.call(completion, "CompleteJob {}", job.getKey());
               });
     } catch (final Exception e) {
       // work cut off by a shutdown is not a defect of the application. The job is left to
@@ -295,6 +307,7 @@ public final class Camunda8ListenerJobs {
       }
       final var howToFail = failure.get();
       reportTheFailure(adapterId, kind, job, howToFail, e);
+      Camunda8Trail.handedBackAsFailed(job, e, howToFail.retriesLeft(), howToFail.retryBackoff());
       Camunda8CommandRetry
           .sendUnlessTheJobIsGone(
               adapterId,
@@ -314,10 +327,9 @@ public final class Camunda8ListenerJobs {
                 if (howToFail.retryBackoff() != null) {
                   command = command.retryBackoff(howToFail.retryBackoff());
                 }
-                command
-                    .errorMessage(Camunda8Errors.incidentMessage(e, howToFail.withStackTrace()))
-                    .send()
-                    .join();
+                Camunda8Trail.call(command
+                    .errorMessage(Camunda8Errors.incidentMessage(e, howToFail.withStackTrace())), "FailJob {}",
+                    job.getKey());
               });
       return false;
     }

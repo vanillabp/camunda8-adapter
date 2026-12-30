@@ -17,6 +17,8 @@ import io.camunda.client.api.search.filter.ProcessDefinitionFilter;
 import io.camunda.client.api.search.response.ProcessDefinition;
 import io.camunda.zeebe.model.bpmn.Bpmn;
 import io.camunda.zeebe.model.bpmn.BpmnModelInstance;
+import io.vanillabp.camunda8.client.Camunda8LogContext;
+import io.vanillabp.camunda8.client.Camunda8Trail;
 import io.vanillabp.camunda8.processservice.Camunda8SearchPages;
 import io.vanillabp.camunda8.processservice.Camunda8Searches;
 import io.vanillabp.integration.adapter.spi.NameClashAvoidanceSupport.ModelIdentifier;
@@ -467,16 +469,16 @@ public class Camunda8ProcessVersions extends CachingProcessVersionCatalog {
     // back would cap every answer at the page size, and "5000 still run on this version"
     // would quietly become the page size. Only one item is fetched, because we want the
     // count, not the instances
-    final var found = client
-        .get()
-        .newProcessInstanceSearchRequest()
-        .filter(filter -> filter
-            .state(ProcessInstanceState.ACTIVE)
-            .processDefinitionKey(definitionKey))
-        .page(page -> page.limit(1))
-        .send()
-        .join();
-    return found.page().totalItems();
+    try (var ignored = Camunda8LogContext.unlessThereIsOne(adapterId, workflowModuleId, bpmnProcessId, null)) {
+      final var found = Camunda8Trail.call(client
+          .get()
+          .newProcessInstanceSearchRequest()
+          .filter(filter -> filter
+              .state(ProcessInstanceState.ACTIVE)
+              .processDefinitionKey(definitionKey))
+          .page(page -> page.limit(1)), "SearchProcessInstances which run on process definition {}", definitionKey);
+      return found.page().totalItems();
+    }
 
   }
 
@@ -490,7 +492,11 @@ public class Camunda8ProcessVersions extends CachingProcessVersionCatalog {
   private BpmnModelInstance readModel(
       final long definitionKey) {
 
-    final var xml = client.get().newProcessDefinitionGetXmlRequest(definitionKey).send().join();
+    final String xml;
+    try (var ignored = Camunda8LogContext.unlessThereIsOne(adapterId, null, null, null)) {
+      xml = Camunda8Trail.call(client.get().newProcessDefinitionGetXmlRequest(definitionKey),
+          "GetProcessDefinitionXml {}", definitionKey);
+    }
     if (xml == null) {
       return null;
     }
@@ -646,24 +652,25 @@ public class Camunda8ProcessVersions extends CachingProcessVersionCatalog {
 
     final var scopedProcessId = scopedProcessIds.apply(workflowModuleId, bpmnProcessId);
     final var tenantId = tenants.apply(workflowModuleId);
-    return client
-        .get()
-        .newProcessDefinitionSearchRequest()
-        .filter(filter -> {
-          onlyDefinitionsWhichStillCount(filter);
-          Camunda8Searches.scopedTo(filter, scopedProcessId, tenantId);
-          filter.version(Integer.valueOf(version));
-        })
-        // one process, one tenant, one version. The cluster holds a single definition
-        // under those three, so one entry is the whole answer
-        .page(page -> page.limit(Integer.valueOf(1)))
-        .send()
-        .join()
-        .items()
-        .stream()
-        .findFirst()
-        .map(definition -> remember(workflowModuleId, bpmnProcessId, definition))
-        .orElse(null);
+    try (var ignored = Camunda8LogContext.unlessThereIsOne(adapterId, workflowModuleId, bpmnProcessId, null)) {
+      return Camunda8Trail.call(client
+          .get()
+          .newProcessDefinitionSearchRequest()
+          .filter(filter -> {
+            onlyDefinitionsWhichStillCount(filter);
+            Camunda8Searches.scopedTo(filter, scopedProcessId, tenantId);
+            filter.version(Integer.valueOf(version));
+          })
+          // one process, one tenant, one version. The cluster holds a single definition
+          // under those three, so one entry is the whole answer
+          .page(page -> page.limit(Integer.valueOf(1))), "SearchProcessDefinitions of process '{}' in version {}",
+          scopedProcessId, version)
+          .items()
+          .stream()
+          .findFirst()
+          .map(definition -> remember(workflowModuleId, bpmnProcessId, definition))
+          .orElse(null);
+    }
 
   }
 
@@ -765,24 +772,25 @@ public class Camunda8ProcessVersions extends CachingProcessVersionCatalog {
     // versions, and the default page holds 100. Newest first, so the limit of the paging
     // can only cut versions nobody asks about any more. The questions put to this list
     // are about the versions around the one just deployed
-    final var read = Camunda8SearchPages
-        .everyPage(
-            cursor -> client
-                .get()
-                .newProcessDefinitionSearchRequest()
-                .filter(filter -> {
-                  onlyDefinitionsWhichStillCount(filter);
-                  Camunda8Searches.scopedTo(filter, scopedProcessId, tenantId);
-                })
-                .sort(sort -> sort.version().desc())
-                .page(page -> {
-                  page.limit(Integer.valueOf(Camunda8SearchPages.PAGE_SIZE));
-                  if (cursor != null) {
-                    page.after(cursor);
-                  }
-                })
-                .send()
-                .join());
+    final Camunda8SearchPages.PagesRead<ProcessDefinition> read;
+    try (var ignored = Camunda8LogContext.unlessThereIsOne(adapterId, workflowModuleId, bpmnProcessId, null)) {
+      read = Camunda8SearchPages
+          .everyPage(
+              cursor -> Camunda8Trail.call(client
+                  .get()
+                  .newProcessDefinitionSearchRequest()
+                  .filter(filter -> {
+                    onlyDefinitionsWhichStillCount(filter);
+                    Camunda8Searches.scopedTo(filter, scopedProcessId, tenantId);
+                  })
+                  .sort(sort -> sort.version().desc())
+                  .page(page -> {
+                    page.limit(Integer.valueOf(Camunda8SearchPages.PAGE_SIZE));
+                    if (cursor != null) {
+                      page.after(cursor);
+                    }
+                  }), "SearchProcessDefinitions of process '{}'", scopedProcessId));
+    }
     final var definitions = read.items();
     if (read.theClusterHadMore()) {
       log

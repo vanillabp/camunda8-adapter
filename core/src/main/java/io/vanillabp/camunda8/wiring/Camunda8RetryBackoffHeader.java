@@ -140,7 +140,7 @@ public class Camunda8RetryBackoffHeader {
         bpmnProcessId,
         job.getElementId(),
         String.valueOf(modelled),
-        () -> log.info(
+        () -> log.debug(
             "Camunda8[{}]: element '{}' of BPMN process '{}' (workflow module '{}') models a retry backoff "
                 + "of {} in its task header '{}', while '{}' configures {}. The configured value applies: "
                 + "it says as much about this one task as the header does, and it can be changed without "

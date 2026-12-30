@@ -73,7 +73,7 @@ public final class Camunda8ClusterIdentity {
             .newDeployResourceCommand()
             .addProcessModel(marker, MARKER_ID
                 + ".bpmn"),
-            timePerRequest)
+            timePerRequest, "DeployResource with the marker which holds the identity of the cluster")
         .getProcesses()
         .getFirst();
     if (deployed.getVersion() == 1) {
@@ -106,7 +106,8 @@ public final class Camunda8ClusterIdentity {
             .filter(filter -> filter
                 .processDefinitionId(MARKER_ID)
                 .version(Integer.valueOf(1)))
-            .page(page -> page.limit(Integer.valueOf(1))), timePerRequest)
+            .page(page -> page.limit(Integer.valueOf(1))), timePerRequest,
+            "SearchProcessDefinitions for the marker which holds the identity of the cluster")
         .items()
         .stream()
         .findFirst()

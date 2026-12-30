@@ -10,8 +10,13 @@ import io.vanillabp.camunda8.client.Camunda8CommandRetry;
 import io.vanillabp.camunda8.client.Camunda8Drain;
 import io.vanillabp.camunda8.client.Camunda8Errors;
 import io.vanillabp.camunda8.client.Camunda8JobLease;
+import io.vanillabp.camunda8.client.Camunda8Trail;
+import io.vanillabp.integration.adapter.spi.observability.DeliveryLogContext;
 import io.vanillabp.integration.adapter.spi.workflowend.WorkflowEndedContext;
 import io.vanillabp.integration.adapter.spi.workflowend.WorkflowEndedInvoker;
+import io.vanillabp.integration.spi.observability.BpmsStep;
+import io.vanillabp.integration.spi.observability.DebugTrail;
+import io.vanillabp.integration.spi.observability.LogContext;
 import io.vanillabp.spi.service.WorkflowEnd;
 import lombok.extern.slf4j.Slf4j;
 
@@ -130,6 +135,27 @@ public class Camunda8WorkflowEndedHandler implements JobHandler {
       final ActivatedJob job) {
 
     drain.jobStarted(job.getKey(), KIND, job.getType(), bpmnProcessId);
+    // neither the aggregate nor the kind of end is read yet. Reading them can fail, and the
+    // lines about that failure have to name the workflow as well
+    try (var ignored = DeliveryLogContext.ofEnd(workflowModuleId, bpmnProcessId, contextOf(job, null, null))) {
+      LogContext.add(LogContext.DELIVERY_ID, String.valueOf(job.getKey()));
+      Camunda8Trail.received(KIND, job);
+      try {
+        reportTheEnd(client, job);
+      } catch (final RuntimeException e) {
+        Camunda8Trail.leftToTheClient(job, e);
+        throw e;
+      }
+    } finally {
+      drain.jobFinished(job.getKey());
+    }
+
+  }
+
+  private void reportTheEnd(
+      final JobClient client,
+      final ActivatedJob job) {
+
     try {
 
       final var kind = whatHappenedToTheInstance(job);
@@ -163,6 +189,7 @@ public class Camunda8WorkflowEndedHandler implements JobHandler {
                 bpmnProcessId,
                 aggregateIdVariable);
       } else {
+        LogContext.add(LogContext.WORKFLOW_AGGREGATE_ID, String.valueOf(aggregateId));
         workflowEndedInvoker
             .workflowEnded(
                 workflowModuleId,
@@ -170,6 +197,7 @@ public class Camunda8WorkflowEndedHandler implements JobHandler {
                 contextOf(job, String.valueOf(aggregateId), kind));
       }
 
+      DebugTrail.step(BpmsStep.HANDED_BACK_TO_BPMS, "job {} is complete", job.getKey());
       Camunda8CommandRetry.sendUnlessTheJobIsGone(
           adapterId,
           "completion",
@@ -177,10 +205,9 @@ public class Camunda8WorkflowEndedHandler implements JobHandler {
           job.getType(),
           job.getDeadline(),
           drain::isShuttingDown,
-          () -> Camunda8JobLease
-              .withToken(client.newCompleteCommand(job.getKey()), Camunda8JobLease.tokenOf(job))
-              .send()
-              .join());
+          () -> Camunda8Trail.call(Camunda8JobLease
+              .withToken(client.newCompleteCommand(job.getKey()), Camunda8JobLease.tokenOf(job)), "CompleteJob {}",
+              job.getKey()));
 
     } catch (final Exception e) {
       // While the module is going down, the failure comes from the shutdown and not from
@@ -203,6 +230,7 @@ public class Camunda8WorkflowEndedHandler implements JobHandler {
           job.getKey(),
           retriesLeft,
           e);
+      Camunda8Trail.handedBackAsFailed(job, e, retriesLeft, null);
       Camunda8CommandRetry.sendUnlessTheJobIsGone(
           adapterId,
           "failure",
@@ -215,18 +243,15 @@ public class Camunda8WorkflowEndedHandler implements JobHandler {
             final var command = client
                 .newFailCommand(job.getKey())
                 .retries(retriesLeft);
-            Camunda8JobLease
+            Camunda8Trail.call(Camunda8JobLease
                 .withToken(
                     command
                         .errorMessage(Camunda8Errors
                             .incidentMessage(e, Camunda8ReportErrorsAsStackTraceResolver
                                 .resolve(reportErrorsAsStackTraceResolver, workflowModuleId, bpmnProcessId, null))),
-                    Camunda8JobLease.tokenOf(job))
-                .send()
-                .join();
+                    Camunda8JobLease.tokenOf(job)),
+                "FailJob {}", job.getKey());
           });
-    } finally {
-      drain.jobFinished(job.getKey());
     }
 
   }

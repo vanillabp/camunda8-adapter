@@ -200,6 +200,22 @@ public final class Camunda8ClusterWait {
       final CamundaClient client,
       final Duration timePerAttempt) {
 
+    final var called = Camunda8Trail.calling("GetTopology");
+    try {
+      final var topology = theTopologyWithin(client, timePerAttempt);
+      Camunda8Trail.answered(called, topology);
+      return topology;
+    } catch (final RuntimeException e) {
+      Camunda8Trail.refused(called, e);
+      throw e;
+    }
+
+  }
+
+  private static Topology theTopologyWithin(
+      final CamundaClient client,
+      final Duration timePerAttempt) {
+
     final var request = client
         .newTopologyRequest()
         .requestTimeout(timePerAttempt)

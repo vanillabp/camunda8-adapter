@@ -48,18 +48,16 @@ public final class Camunda8InstanceProbe {
       // the instance already carries this adapter's business id. So the assignment is
       // refused with 409 and writes nothing at all. Where it is accepted, nothing was there,
       // and the value written is the one this adapter writes anyway
-      client
+      Camunda8Trail.call(client
           .newAssignProcessInstanceBusinessIdCommand(processInstanceKey)
-          .businessId(businessId)
-          .send()
-          .join();
+          .businessId(businessId), "AssignProcessInstanceBusinessId as a probe of process instance {}",
+          processInstanceKey);
       return;
     }
-    client
+    Camunda8Trail.call(client
         .newModifyProcessInstanceCommand(processInstanceKey)
-        .activateElement(reservedElementId)
-        .send()
-        .join();
+        .activateElement(reservedElementId), "ModifyProcessInstance as a probe of process instance {}",
+        processInstanceKey);
 
   }
 

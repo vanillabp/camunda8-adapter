@@ -12,6 +12,11 @@
          of lines from before the first extension callback - Docker detection runs in an
          ExecutionCondition ('@Testcontainers(disabledWithoutDocker = true)'), and the
          image pull and the Ryuk reaper start with it - and no extension reaches those. -->
+    <!-- The adapter and the core write at DEBUG during normal work, and their trail shows every
+         step to the cluster. A green class prints none of it, and a failing class prints it
+         where somebody needs it. -->
+    <logger name="io.vanillabp" level="DEBUG"/>
+
     <root level="INFO">
         <appender-ref ref="CONSOLE"/>
     </root>

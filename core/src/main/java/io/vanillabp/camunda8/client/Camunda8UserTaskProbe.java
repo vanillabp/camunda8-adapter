@@ -81,11 +81,9 @@ public final class Camunda8UserTaskProbe {
 
     // an update which carries ONLY an 'action' (audit metadata) is the smallest valid
     // update. No task attribute changes, and nothing moves on
-    client
+    Camunda8Trail.call(client
         .newUpdateUserTaskCommand(userTaskKey)
-        .action(ACTION)
-        .send()
-        .join();
+        .action(ACTION), "UpdateUserTask as a probe of user task {}", userTaskKey);
 
   }
 
@@ -142,12 +140,10 @@ public final class Camunda8UserTaskProbe {
       final long key) {
 
     try {
-      final var found = client
+      final var found = Camunda8Trail.call(client
           .newJobSearchRequest()
           .filter(filter -> filter.jobKey(Long.valueOf(key)))
-          .page(page -> page.limit(1))
-          .send()
-          .join()
+          .page(page -> page.limit(1)), "SearchJobs of key {}", key)
           .items();
       if (found.isEmpty()) {
         return null;
