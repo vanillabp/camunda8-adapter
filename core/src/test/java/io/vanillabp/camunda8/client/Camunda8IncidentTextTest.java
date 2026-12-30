@@ -337,6 +337,69 @@ public class Camunda8IncidentTextTest {
 
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "in the outermost wrapper", "in several wrappers", "inside a suppressed exception", "as the cause of a suppressed exception"
+  })
+  @DisplayName("The innermost cause keeps its frames although it is suppressed further up as well")
+  public void theInnermostCauseKeepsItsFramesWhenItIsSuppressedToo(
+      final String suppressed) {
+
+    final var innermost = new IOException("the cause somebody looks for");
+    innermost
+        .setStackTrace(
+            IntStream
+                .range(0, 60)
+                .mapToObj(line -> frame("com.example.orders.OrderBook", "write"
+                    + line, line))
+                .toArray(StackTraceElement[]::new));
+    var exception = innermost;
+    for (var level = 0; level < 30; level++) {
+      exception = new IOException("wrapper "
+          + level
+          + " "
+          + "x".repeat(200), exception);
+      exception.setStackTrace(frames(List.of(frame("com.example.orders.Layer"
+          + level, "call", level))));
+      final var outermost = level == 29;
+      switch (suppressed) {
+        case "in the outermost wrapper" -> {
+          if (outermost) {
+            exception.addSuppressed(innermost);
+          }
+        }
+        case "in several wrappers" -> {
+          if ((level % 10) == 9) {
+            exception.addSuppressed(innermost);
+          }
+        }
+        default -> {
+          if (outermost) {
+            final var notClosed = suppressed.startsWith("inside")
+                ? new IOException("not closed")
+                : new IOException("not closed", innermost);
+            notClosed.setStackTrace(frames(List.of(frame("com.example.orders.OrderBook", "close", 7))));
+            if (notClosed.getCause() == null) {
+              notClosed.addSuppressed(innermost);
+            }
+            exception.addSuppressed(notClosed);
+          }
+        }
+      }
+    }
+
+    final var text = Camunda8IncidentText.of(exception, LIMIT);
+
+    assertTrue(bytes(text) <= LIMIT, text);
+    final var trace = text.substring(text.indexOf("\n\n"));
+    assertTrue(trace.contains("com.example.orders.Layer29.call"), text);
+    assertTrue(trace.contains("java.io.IOException: the cause somebody looks for\n"), text);
+    assertTrue(trace.contains("com.example.orders.OrderBook.write0(OrderBook.java:0)"), text);
+    // the causes next to it come before what was only suppressed
+    assertTrue(trace.contains("com.example.orders.Layer0.call"), text);
+
+  }
+
   @Test
   @DisplayName("Characters of several bytes push neither the innermost cause nor its frames out")
   public void theRoomIsCountedInBytes() {

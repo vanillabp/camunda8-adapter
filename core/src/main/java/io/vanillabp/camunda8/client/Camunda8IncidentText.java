@@ -151,8 +151,6 @@ final class Camunda8IncidentText {
    *          <code>null</code>
    * @param caption What Java writes in front of it
    * @param indent The tabs in front of its lines. A suppressed exception is indented
-   * @param mainChain Whether it is the reported exception or one of its causes, and not
-   *          part of a suppressed one
    * @param circular Whether the trace already has it further up
    */
   private record Traced(
@@ -160,7 +158,6 @@ final class Camunda8IncidentText {
                         Traced enclosing,
                         String caption,
                         String indent,
-                        boolean mainChain,
                         boolean circular) {
   }
 
@@ -311,7 +308,7 @@ final class Camunda8IncidentText {
 
     final var traced = new ArrayList<Traced>();
     collect(
-        new Traced(throwable, null, "", "", true, false),
+        new Traced(throwable, null, "", "", false),
         Collections.newSetFromMap(new IdentityHashMap<>()),
         traced);
     return traced;
@@ -329,22 +326,21 @@ final class Camunda8IncidentText {
       if (!seen.add(current.throwable())) {
         traced
             .add(
-                new Traced(current.throwable(), current.enclosing(), current.caption(), current.indent(), current
-                    .mainChain(), true));
+                new Traced(current.throwable(), current.enclosing(), current.caption(), current.indent(), true));
         return;
       }
       traced.add(current);
       for (final var suppressed : current.throwable().getSuppressed()) {
         collect(
             new Traced(suppressed, current, "Suppressed: ", current.indent()
-                + "\t", false, false),
+                + "\t", false),
             seen,
             traced);
       }
       final var cause = current.throwable().getCause();
       current = cause == null
           ? null
-          : new Traced(cause, current, CAUSED_BY, current.indent(), current.mainChain(), false);
+          : new Traced(cause, current, CAUSED_BY, current.indent(), false);
     }
 
   }
@@ -359,16 +355,24 @@ final class Camunda8IncidentText {
       final Detail detail,
       final int room) {
 
-    final var byImportance = new ArrayList<Traced>();
-    byImportance.add(traced.get(0));
-    for (var index = traced.size() - 1; index > 0; index--) {
-      if (traced.get(index).mainChain()) {
-        byImportance.add(traced.get(index));
-      }
-    }
+    // an exception can be a cause and suppressed as well. Its frames are where the trace names
+    // it first, and that can be the place where it is suppressed
+    final var withFrames = new IdentityHashMap<Throwable, Traced>();
     traced
         .stream()
-        .filter(exception -> !exception.mainChain())
+        .filter(exception -> !exception.circular())
+        .forEach(exception -> withFrames.put(exception.throwable(), exception));
+    final var byImportance = new ArrayList<Traced>();
+    var cause = traced.get(0).throwable();
+    while (withFrames.containsKey(cause)) {
+      byImportance.add(withFrames.remove(cause));
+      cause = cause.getCause();
+    }
+    // the outermost one stays in front
+    Collections.reverse(byImportance.subList(1, byImportance.size()));
+    traced
+        .stream()
+        .filter(exception -> exception.circular() || withFrames.containsKey(exception.throwable()))
         .forEach(byImportance::add);
 
     final var shown = noneShown();
