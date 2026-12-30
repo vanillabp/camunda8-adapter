@@ -13,8 +13,10 @@ not change past the copy, so `null` would erase the caller's id. Measured on 202
 `camunda/camunda:8.10.13`, with a call by name, by expression and per item, and with a called process
 which never writes the variable, writes the same value and writes another one.
 
-**The name of the caller.** An input mapping into `vanillabpCaller` holds the process, the name of the
-id variable and the id. The job which reports the start carries it, so
+**The name of the caller.** An input mapping into `vanillabpCaller` holds the workflow module, the
+process, the name of the id variable and the id. The module is named because two modules may each have a
+process of the same id. A caller of another module never shares the aggregate. A model without the module
+still works: the platform then looks the process up in the module of the called one. The job which reports the start carries it, so
 `BpmsInitiatedStartContext#getCallingWorkflow` needs no search. It answers only where the started
 workflow keeps its id in a variable of the same name. Otherwise a number of the application could be
 taken for an inherited id. The mapping comes first, because the cluster evaluates mappings in order.

@@ -3651,7 +3651,7 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
           // the name, and not every persistence can answer it
           final var idVariable = aggregateIdNameOf(workflowModuleId, plainCallerId);
           final var protection = Camunda8IdOfTheCaller
-              .protect(model, process.getId(), call.id(), idVariable, calledProcess);
+              .protect(model, workflowModuleId, process.getId(), call.id(), idVariable, calledProcess);
           if (protection != Camunda8IdOfTheCaller.Protection.PROTECTED) {
             warnThatACallMayOverwriteTheIdOfItsCaller(
                 workflowModuleId, plainCallerId, call.id(), idVariable, protection);
@@ -5068,7 +5068,11 @@ public class Camunda8DeploymentService implements AdapterDeploymentService<BpmnM
               .handler(new Camunda8BpmsInitiatedStartHandler(
                   adapterId, workflowModuleId, plainProcessId, startEvent.startEventId(), startEvent.kind(), startEvent
                       .signalName(), bpmsInitiatedStartInvoker, drain, this::reportErrorsAsStackTraceFor, () -> aggregateIdNameOf(
-                          workflowModuleId, plainProcessId), callerId -> plainProcessId(workflowModuleId, callerId)))
+                          workflowModuleId, plainProcessId), (
+                              callerModuleId,
+                              callerId) -> plainProcessId(callerModuleId == null
+                                  ? workflowModuleId
+                                  : callerModuleId, callerId)))
               .timeout(
                   listenerLockOf(workflowModuleId, served, "start-event", startEvent
                       .listenerJobType()))

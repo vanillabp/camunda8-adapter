@@ -44,6 +44,8 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 @SuppressOutputExtension.SuppressBackgroundOutput
 public class Camunda8IdOfTheCallerIT extends TestOnTheSharedCluster {
 
+  private static final String MODULE = "shop";
+
   private static final Duration ANSWER_WITHIN = Duration.ofSeconds(60);
 
   private static final Duration ASK_EVERY = Duration.ofMillis(100);
@@ -148,7 +150,7 @@ public class Camunda8IdOfTheCallerIT extends TestOnTheSharedCluster {
 
       final var third = jobOf(client, "TheThird");
       assertEquals(5, third.getVariablesAsMap().get("id"));
-      assertEquals(new CallingWorkflow("TheSecond", "5"), callerNamedIn(third));
+      assertEquals(new CallingWorkflow(MODULE, "TheSecond", "5"), callerNamedIn(third));
     }
 
   }
@@ -185,7 +187,7 @@ public class Camunda8IdOfTheCallerIT extends TestOnTheSharedCluster {
       start(client, "InFrontOfTheForeignOne", "ForeignPassingOn");
       final var passedOn = jobOf(client, "BehindTheForeignOne");
       assertEquals(5, passedOn.getVariablesAsMap().get("id"));
-      assertEquals(new CallingWorkflow("InFrontOfTheForeignOne", "5"), callerNamedIn(passedOn));
+      assertEquals(new CallingWorkflow(MODULE, "InFrontOfTheForeignOne", "5"), callerNamedIn(passedOn));
       complete(client, passedOn, Map.of());
 
       // it hands over an id of its own. That differs from the id of the named caller, so the
@@ -195,7 +197,7 @@ public class Camunda8IdOfTheCallerIT extends TestOnTheSharedCluster {
       start(client, "InFrontOfTheForeignOne", "ForeignNaming");
       final var named = jobOf(client, "BehindTheForeignOne");
       assertEquals(7, named.getVariablesAsMap().get("id"));
-      assertEquals(new CallingWorkflow("InFrontOfTheForeignOne", "5"), callerNamedIn(named));
+      assertEquals(new CallingWorkflow(MODULE, "InFrontOfTheForeignOne", "5"), callerNamedIn(named));
     }
 
   }
@@ -221,19 +223,19 @@ public class Camunda8IdOfTheCallerIT extends TestOnTheSharedCluster {
       start(client, "TheOuter", "TheInner");
 
       final var leaf = jobOf(client, "TheLeaf");
-      assertEquals(new CallingWorkflow("TheInner", "5"), callerNamedIn(leaf));
+      assertEquals(new CallingWorkflow(MODULE, "TheInner", "5"), callerNamedIn(leaf));
       complete(client, leaf, Map.of());
 
       // the variable came back past the call activity. Now it names the workflow in whose scope
       // it stands. Nobody reads it there, because the start of that workflow is over
       final var afterTheCall = jobOf(client, "TheInner");
-      assertEquals(new CallingWorkflow("TheInner", "5"), callerNamedIn(afterTheCall));
+      assertEquals(new CallingWorkflow(MODULE, "TheInner", "5"), callerNamedIn(afterTheCall));
       complete(client, afterTheCall, Map.of("id", 900));
 
       // and the next call writes it again
       final var nextLeaf = jobOf(client, "TheNextLeaf");
       assertEquals(5, nextLeaf.getVariablesAsMap().get("id"));
-      assertEquals(new CallingWorkflow("TheOuter", "5"), callerNamedIn(nextLeaf));
+      assertEquals(new CallingWorkflow(MODULE, "TheOuter", "5"), callerNamedIn(nextLeaf));
     }
 
   }
@@ -396,12 +398,12 @@ public class Camunda8IdOfTheCallerIT extends TestOnTheSharedCluster {
 
     try (final var client = client()) {
       deployCalled(client, "CalledWithAnOddName");
-      for (final var idVariable : List.of("process", "variable")) {
+      for (final var idVariable : List.of("module", "process", "variable")) {
         final var caller = "CallerWithAnOddName_"
             + idVariable;
         final var model = caller(caller, BY_NAME.formatted("CalledWithAnOddName"), "", "").clone();
         Camunda8IdOfTheCaller
-            .protect(model, caller, "First", idVariable, CalledProcess.ON_ANOTHER_AGGREGATE);
+            .protect(model, MODULE, caller, "First", idVariable, CalledProcess.ON_ANOTHER_AGGREGATE);
         deploy(client, model);
         client
             .newCreateInstanceCommand()
@@ -413,8 +415,10 @@ public class Camunda8IdOfTheCallerIT extends TestOnTheSharedCluster {
 
         final var called = jobOf(client, "CalledWithAnOddName");
         assertEquals(
-            new CallingWorkflow(caller, "5"),
-            Camunda8IdOfTheCaller.of(called.getVariablesAsMap(), () -> idVariable, process -> process));
+            new CallingWorkflow(MODULE, caller, "5"),
+            Camunda8IdOfTheCaller.of(called.getVariablesAsMap(), () -> idVariable, (
+                module,
+                process) -> process));
         complete(client, called, Map.of(idVariable, 900));
         assertEquals(5, jobOf(client, caller).getVariablesAsMap().get(idVariable));
       }
@@ -485,7 +489,7 @@ public class Camunda8IdOfTheCallerIT extends TestOnTheSharedCluster {
         jobs.add(jobOf(client, called));
       }
       for (final var job : jobs) {
-        assertEquals(new CallingWorkflow(caller, "5"), callerNamedIn(job));
+        assertEquals(new CallingWorkflow(MODULE, caller, "5"), callerNamedIn(job));
         final var written = new HashMap<String, Object>(Map.of("result", "of-the-called-process"));
         switch (calledProcess) {
           case NEVER_WRITES_IT -> {
@@ -506,7 +510,9 @@ public class Camunda8IdOfTheCallerIT extends TestOnTheSharedCluster {
   private static CallingWorkflow callerNamedIn(
       final ActivatedJob job) {
 
-    return Camunda8IdOfTheCaller.of(job.getVariablesAsMap(), () -> "id", process -> process);
+    return Camunda8IdOfTheCaller.of(job.getVariablesAsMap(), () -> "id", (
+        module,
+        process) -> process);
 
   }
 
@@ -532,7 +538,7 @@ public class Camunda8IdOfTheCallerIT extends TestOnTheSharedCluster {
         .getId();
     Camunda8IdOfTheCaller
         .callsOf(copy, process)
-        .forEach(call -> Camunda8IdOfTheCaller.protect(copy, process, call.id(), "id", calledProcess));
+        .forEach(call -> Camunda8IdOfTheCaller.protect(copy, MODULE, process, call.id(), "id", calledProcess));
     return copy;
 
   }

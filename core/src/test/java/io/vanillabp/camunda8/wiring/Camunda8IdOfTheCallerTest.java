@@ -33,7 +33,7 @@ public class Camunda8IdOfTheCallerTest {
 
   private static final String THE_COPY = "id==id";
 
-  private static final String THE_CALLER = "vanillabpCaller=={id: id, process: \"Ordering\", variable: \"id\"}";
+  private static final String THE_CALLER = "vanillabpCaller=={id: id, module: \"shop\", process: \"Ordering\", variable: \"id\"}";
 
   private static final String NOBODY = "vanillabpCaller==null";
 
@@ -97,7 +97,7 @@ public class Camunda8IdOfTheCallerTest {
       final CalledProcess calledProcess,
       final String... inputs) {
 
-    assertEquals(expected, Camunda8IdOfTheCaller.protect(model, "Ordering", "Call", "id", calledProcess));
+    assertEquals(expected, Camunda8IdOfTheCaller.protect(model, "shop", "Ordering", "Call", "id", calledProcess));
     assertEquals(Arrays.asList(inputs), inputsOf(model));
 
   }
@@ -216,7 +216,7 @@ public class Camunda8IdOfTheCallerTest {
         expected
             ? Protection.THE_MODEL_SHADOWS_THE_VARIABLE
             : Protection.PROTECTED,
-        Camunda8IdOfTheCaller.protect(model, "Ordering", "Call", "id", CalledProcess.ON_ANOTHER_AGGREGATE),
+        Camunda8IdOfTheCaller.protect(model, "shop", "Ordering", "Call", "id", CalledProcess.ON_ANOTHER_AGGREGATE),
         around + loopOfTheCall);
     final var written = inputsOf(model);
     assertEquals(expected, written.contains(NOBODY), written::toString);
@@ -285,7 +285,7 @@ public class Camunda8IdOfTheCallerTest {
         Camunda8IdOfTheCaller.callsOf(aCall("", ""), "Ordering"));
     assertEquals(
         Protection.PROTECTED,
-        Camunda8IdOfTheCaller.protect(aCall("", ""), "Ordering", "NoSuchElement", "id", CalledProcess.UNKNOWN));
+        Camunda8IdOfTheCaller.protect(aCall("", ""), "shop", "Ordering", "NoSuchElement", "id", CalledProcess.UNKNOWN));
 
   }
 
@@ -295,7 +295,11 @@ public class Camunda8IdOfTheCallerTest {
     final var variables = new HashMap<String, Object>();
     variables.put("id", 5);
     variables.put(Camunda8IdOfTheCaller.CALLER_VARIABLE, value);
-    return Camunda8IdOfTheCaller.of(variables, () -> "id", process -> process.replace("shop__", ""));
+    return Camunda8IdOfTheCaller.of(variables, () -> "id", (
+        module,
+        process) -> process.replace("%s__".formatted(module == null
+            ? "shop"
+            : module), ""));
 
   }
 
@@ -304,8 +308,32 @@ public class Camunda8IdOfTheCallerTest {
   public void theCallerIsRead() {
 
     assertEquals(
-        new CallingWorkflow("Ordering", "5"),
+        new CallingWorkflow("shop", "Ordering", "5"),
+        callerIn(Map.of("module", "shop", "process", "shop__Ordering", "variable", "id", "id", 5)));
+
+  }
+
+  @Test
+  @DisplayName("A caller of another workflow module is named with its module, and its prefix is taken off")
+  public void aCallerOfAnotherModule() {
+
+    assertEquals(
+        new CallingWorkflow("office", "Ordering", "5"),
+        callerIn(Map.of("module", "office", "process", "office__Ordering", "variable", "id", "id", 5)));
+
+  }
+
+  @Test
+  @DisplayName("A caller on a model which was deployed before has no module, and is named as before")
+  public void aCallerWithoutAModule() {
+
+    assertEquals(
+        new CallingWorkflow(null, "Ordering", "5"),
         callerIn(Map.of("process", "shop__Ordering", "variable", "id", "id", 5)));
+    assertEquals(
+        new CallingWorkflow(null, "Ordering", "5"),
+        callerIn(Map.of("module", 7, "process", "shop__Ordering", "variable", "id", "id", 5)),
+        "an application may write a variable of any shape");
 
   }
 
@@ -321,7 +349,9 @@ public class Camunda8IdOfTheCallerTest {
     assertNull(Camunda8IdOfTheCaller.of(
         Map.of(Camunda8IdOfTheCaller.CALLER_VARIABLE, Map.of("process", "Ordering", "variable", "id", "id", 5)),
         () -> null,
-        process -> process));
+        (
+            module,
+            process) -> process));
 
   }
 

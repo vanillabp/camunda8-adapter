@@ -3,8 +3,8 @@ package io.vanillabp.camunda8.wiring;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.BinaryOperator;
 import java.util.function.Supplier;
-import java.util.function.UnaryOperator;
 
 import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.worker.JobClient;
@@ -85,7 +85,7 @@ public class Camunda8BpmsInitiatedStartHandler implements JobHandler {
    */
   private final Supplier<String> idVariable;
 
-  private final UnaryOperator<String> plainProcessId;
+  private final BinaryOperator<String> plainProcessId;
 
   /**
    * What the workflow module has in flight, and whether it is going down.
@@ -134,8 +134,9 @@ public class Camunda8BpmsInitiatedStartHandler implements JobHandler {
       final Camunda8ReportErrorsAsStackTraceResolver reportErrorsAsStackTraceResolver) {
 
     this(
-        adapterId, workflowModuleId, bpmnProcessId, startEventId, kind, signalName, bpmsInitiatedStartInvoker, drain, reportErrorsAsStackTraceResolver, null, UnaryOperator
-            .identity());
+        adapterId, workflowModuleId, bpmnProcessId, startEventId, kind, signalName, bpmsInitiatedStartInvoker, drain, reportErrorsAsStackTraceResolver, null, (
+            callerWorkflowModuleId,
+            callerBpmnProcessId) -> callerBpmnProcessId);
 
   }
 
@@ -154,7 +155,9 @@ public class Camunda8BpmsInitiatedStartHandler implements JobHandler {
    *          trace, or <code>null</code> for no stack trace
    * @param idVariable Answers which variable holds the id of the started workflow, or
    *          <code>null</code> if a caller shall not be named
-   * @param plainProcessId Turns a process id of the cluster into the one the application wrote
+   * @param plainProcessId Turns a process id of the cluster into the one the application wrote. It
+   *          gets the workflow module of the caller first, or <code>null</code> where the caller
+   *          does not say it
    */
   public Camunda8BpmsInitiatedStartHandler(
       final String adapterId,
@@ -167,7 +170,7 @@ public class Camunda8BpmsInitiatedStartHandler implements JobHandler {
       final Camunda8Drain drain,
       final Camunda8ReportErrorsAsStackTraceResolver reportErrorsAsStackTraceResolver,
       final Supplier<String> idVariable,
-      final UnaryOperator<String> plainProcessId) {
+      final BinaryOperator<String> plainProcessId) {
 
     this.idVariable = idVariable;
     this.plainProcessId = plainProcessId;

@@ -3684,9 +3684,12 @@ the model:
 
 - `=id` into `id`. The call activity then holds a copy of the caller's own id. An id which comes back
   is written into the copy, and the copy goes away with the call activity.
-- `{id, process, variable}` into `vanillabpCaller`. The job which reports the start of the called
-  workflow carries it, so the platform knows which id was inherited, without a search. It stands in
-  front of all other mappings, because the cluster evaluates them in order.
+- `{id, module, process, variable}` into `vanillabpCaller`. The job which reports the start of the
+  called workflow carries it, so the platform knows which id was inherited, without a search. It
+  stands in front of all other mappings, because the cluster evaluates them in order. The workflow
+  module is there because two modules may each have a process of the same id. A caller on a version
+  which was deployed before may name no module. Then the process is looked up in the module of the
+  called one.
 
 The mapping is not `null`, although that looks simpler. The cluster hands a variable which the called
 process did not change past the copy. Measured against `camunda/camunda:8.10.13`: with `null`, a called
