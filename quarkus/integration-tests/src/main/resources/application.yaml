@@ -52,6 +52,7 @@ vanillabp:
           adapters:
             c8:
               retry-backoff: PT5S
+              report-errors-as-stack-trace: true
         ModelledBackoffProcess:
           adapters:
             c8:

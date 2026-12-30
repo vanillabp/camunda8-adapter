@@ -59,7 +59,7 @@ import io.vanillabp.camunda8.wiring.Camunda8RetryBackoffResolver;
  *       {@link #retryBackoff}</li>
  *   <li>{@code .report-errors-as-stack-trace} (optional, default {@code false}, resolvable
  *       per workflow module, workflow and task like {@code job-timeout}) - whether the
- *       incident of a failed job carries the whole stack trace, see
+ *       incident of a failed job carries the stack trace, see
  *       {@link #reportErrorsAsStackTrace}</li>
  *   <li>{@code .allow-connectors} (optional, default {@code false}, resolvable per
  *       workflow module and workflow) - whether an element built from an element template
@@ -666,7 +666,7 @@ public class Camunda8AdapterConfiguration {
   }
 
   /**
-   * Whether the incident of a failed job carries the whole stack trace of what the
+   * Whether the incident of a failed job carries the stack trace of what the
    * application threw. This is the adapter level of the resolution where the most specific
    * value wins, over four levels (task &gt; workflow &gt; workflow-module &gt; adapter), see
    * {@link io.vanillabp.camunda8.wiring.Camunda8ReportErrorsAsStackTraceResolver}.
@@ -676,7 +676,7 @@ public class Camunda8AdapterConfiguration {
   private Boolean reportErrorsAsStackTrace;
 
   /**
-   * Whether the incident of a failed job carries the whole stack trace, read at adapter
+   * Whether the incident of a failed job carries the stack trace, read at adapter
    * level.
    *
    * @return The setting, or <code>null</code> where this level says nothing
@@ -688,7 +688,7 @@ public class Camunda8AdapterConfiguration {
   }
 
   /**
-   * Whether the incident of a failed job carries the whole stack trace, read at adapter
+   * Whether the incident of a failed job carries the stack trace, read at adapter
    * level.
    *
    * @param reportErrorsAsStackTrace The setting, or <code>null</code> where this level says

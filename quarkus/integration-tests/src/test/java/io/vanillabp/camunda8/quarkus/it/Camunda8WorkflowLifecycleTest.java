@@ -728,7 +728,8 @@ public class Camunda8WorkflowLifecycleTest {
   @DisplayName("A technical exception rolls the job back, decrements the retries and honours the backoff")
   public void aTechnicalExceptionRollsBackAndIsRetriedAfterTheBackoff() throws Exception {
 
-    final var aggregateId = aggregateIdOf(startProcess("FailProcess"));
+    final var started = startProcess("FailProcess");
+    final var aggregateId = aggregateIdOf(started);
 
     awaitWithProgress(() -> invocations("alwaysFails", aggregateId) >= 1, Duration.ofMillis(TIMEOUT_MS),
         "the failing job to be delivered", null);
@@ -751,6 +752,15 @@ public class Camunda8WorkflowLifecycleTest {
     assertNull(
         resultsOf(aggregateId),
         "the handler's mutation was rolled back with the job's local transaction");
+
+    // the process asks for 'report-errors-as-stack-trace'. The cluster got the place where the
+    // application failed, and one line instead of the way from the thread pool to there
+    awaitWithProgress(
+        () -> clusterJobsOf(instanceKeyOf(started))
+            .matches(".*C8E2eWorkflowService\\.alwaysFails\\(\\S+ \\.\\.\\. \\d+ frames left out \\(.*"),
+        Duration.ofMillis(QUERY_TIMEOUT_MS),
+        "the failed job to carry the stack trace without its plumbing",
+        () -> clusterJobsOf(instanceKeyOf(started)));
 
   }
 

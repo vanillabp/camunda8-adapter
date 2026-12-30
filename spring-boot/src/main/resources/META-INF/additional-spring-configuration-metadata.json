@@ -205,7 +205,7 @@
     {
       "name": "vanillabp.adapters.camunda8.report-errors-as-stack-trace",
       "type": "java.lang.Boolean",
-      "description": "Whether the incident of a failed job carries the whole stack trace instead of only the type and message of the exception. It is also read per workflow module, per workflow and per task, and the most specific value wins: 'vanillabp.workflow-modules.<module>.workflows.<workflow>.tasks.<task-definition>.adapters.<id>.report-errors-as-stack-trace'.",
+      "description": "Whether the incident of a failed job carries the stack trace instead of only the type and message of the exception. It is also read per workflow module, per workflow and per task, and the most specific value wins: 'vanillabp.workflow-modules.<module>.workflows.<workflow>.tasks.<task-definition>.adapters.<id>.report-errors-as-stack-trace'.",
       "defaultValue": false
     },
     {

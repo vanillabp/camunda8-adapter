@@ -2136,10 +2136,18 @@ operator reads in Operate, and `NullPointerException` used to write just `null` 
 With `report-errors-as-stack-trace: true` the incident carries more than that one line. Its
 default is `false`, as in version 1, and it is resolved over the same four levels as
 `retry-backoff`. The text starts with the chain of causes, one line each and the innermost cause
-last, and the stack trace follows. The adapter cuts the text to the 4000 characters the cluster
-keeps, at the end of the trace, so the cause is never the part that gets lost (decision 81). A job
-the core refuses with `DeliveryOfAnUnknownWorkflowException` keeps its one line. Held by
-`Camunda8ErrorsTest`, `Camunda8ListenerJobsTest`,
+last, and the stack trace follows. `Camunda8IncidentText` leaves the plumbing out of that trace:
+reflection, proxies, interceptors, and the way from the thread pool to the method which serves the
+task. A recursion is there once. One line in the place of the frames says how many are missing and
+from which packages. Only a text which is then still longer than the 4000 characters every cluster
+keeps loses more. The frames of other libraries go first, then the end of long messages, then the
+frames of the application which are far from the failure. The innermost cause and the frame where
+the application failed stay (decision 81 and
+[`DECISIONS.pending/an-incident-without-its-plumbing.md`](./DECISIONS.pending/an-incident-without-its-plumbing.md)).
+The log of the application has the whole trace. A job the core refuses with
+`DeliveryOfAnUnknownWorkflowException` keeps its one line. Held by `Camunda8IncidentTextTest` with
+recorded traces of Spring, Quarkus and the Camunda client, `Camunda8ErrorsTest`,
+`Camunda8ListenerJobsTest`,
 `Camunda8JobTimeoutOverlayTest#reportErrorsAsStackTraceResolvesThroughAllFourLevels`,
 `Camunda8ReportErrorsAsStackTraceOverlayTest` and `Camunda8IncidentMessageLengthCanaryIT`.
 

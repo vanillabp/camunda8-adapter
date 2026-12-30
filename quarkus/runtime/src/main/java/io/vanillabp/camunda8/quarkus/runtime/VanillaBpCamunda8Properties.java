@@ -272,7 +272,7 @@ public interface VanillaBpCamunda8Properties {
   }
 
   /**
-   * Resolves whether the incident of a failed job carries the whole stack trace, in the same
+   * Resolves whether the incident of a failed job carries the stack trace, in the same
    * way: the most specific level wins, both for on and for off. Without a value at a scope
    * level, the adapter level counts.
    *
@@ -868,7 +868,7 @@ public interface VanillaBpCamunda8Properties {
     Optional<String> retryBackoff();
 
     /**
-     * Whether the incident of a failed job carries the whole stack trace. This is the
+     * Whether the incident of a failed job carries the stack trace. This is the
      * adapter level of the resolution where the most specific level wins. Default:
      * <code>false</code>.
      *
@@ -1372,7 +1372,7 @@ public interface VanillaBpCamunda8Properties {
     Optional<String> retryBackoff();
 
     /**
-     * Whether the incident of a failed job carries the whole stack trace, at this level. It
+     * Whether the incident of a failed job carries the stack trace, at this level. It
      * is empty, not <code>false</code>, where nothing is configured. So a more specific level
      * can switch it off again.
      *

@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.SocketTimeoutException;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
@@ -508,7 +507,7 @@ public class Camunda8ErrorsTest {
 
     final var incident = Camunda8Errors.incidentMessage(failure, true);
 
-    assertEquals(Camunda8Errors.INCIDENT_MESSAGE_LIMIT, incident.length());
+    assertTrue(incident.length() <= Camunda8Errors.INCIDENT_MESSAGE_LIMIT, incident);
     assertTrue(incident.endsWith("characters the cluster keeps"), incident);
     final var chain = incident.substring(0, incident.indexOf("\n\n"));
     assertTrue(chain.startsWith("java.io.IOException: wrapper 29 "), chain);
@@ -519,23 +518,19 @@ public class Camunda8ErrorsTest {
   }
 
   @Test
-  @DisplayName("The cut counts bytes, and never splits a character which needs two chars")
-  public void theCutCountsBytesAndKeepsSurrogatePairsWhole() {
+  @DisplayName("A failure below two Spring proxies shows where the application failed, down to the innermost cause")
+  public void aSpringFailureShowsTheApplicationInEveryCause() {
 
-    // an emoji needs two chars and four bytes. A text of them puts a pair on every position
-    // of the cut, and Oracle keeps 4000 bytes, not 4000 characters
-    final var text = "\uD83D\uDE00".repeat(Camunda8Errors.INCIDENT_MESSAGE_LIMIT);
-    final var cut = Camunda8Errors.cutToTheLimit(text);
-    assertTrue(
-        cut.getBytes(StandardCharsets.UTF_8).length <= Camunda8Errors.INCIDENT_MESSAGE_LIMIT,
-        cut);
-    final var beforeTheNote = cut.substring(0, cut.indexOf("\n... cut"));
-    assertFalse(Character.isHighSurrogate(beforeTheNote.charAt(beforeTheNote.length() - 1)), cut);
-    // and a text which fits is left as it is
-    assertEquals("\u00e4".repeat(2000), Camunda8Errors.cutToTheLimit("\u00e4".repeat(2000)));
+    final var incident = Camunda8Errors.incidentMessage(RecordedException.of("spring-transaction.txt"), true);
+
+    assertTrue(incident.length() <= Camunda8Errors.INCIDENT_MESSAGE_LIMIT, incident);
+    assertTrue(incident.contains("com.example.orders.OrderService.placeOrder(OrderService.java:17)"), incident);
+    assertTrue(incident.contains("com.example.orders.OrderBook.write(OrderBook.java:14)"), incident);
+    // the frames of the innermost cause are the last ones Java prints
+    assertTrue(incident.contains("Caused by: org.h2.jdbc.JdbcSQLIntegrityConstraintViolationException"), incident);
+    assertTrue(incident.contains("org.h2.message.DbException.getJdbcSQLException(DbException.java:520)"), incident);
 
   }
-
 
   @Test
   @DisplayName("A cause chain which is a ring ends the incident text and does not run forever")

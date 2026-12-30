@@ -95,7 +95,7 @@ public class Camunda8BpmsInitiatedStartHandler implements JobHandler {
   static final String KIND = "start-event listener";
 
   /**
-   * Whether the incident of a failed job carries the whole stack trace. May be
+   * Whether the incident of a failed job carries the stack trace. May be
    * <code>null</code> (tests). Then
    * {@link Camunda8ReportErrorsAsStackTraceResolver#DEFAULT_REPORT_ERRORS_AS_STACK_TRACE}
    * applies.

@@ -29,10 +29,12 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * A CANARY: it watches the cluster, not this adapter.
  * <p>
  * <code>report-errors-as-stack-trace</code> writes a stack trace into an incident, and a stack
- * trace is long. The adapter cuts the text to {@link Camunda8Errors#INCIDENT_MESSAGE_LIMIT}
- * characters itself, at the end of the trace. So the cause at its start is never lost. That only
+ * trace is long. The adapter shortens the text to {@link Camunda8Errors#INCIDENT_MESSAGE_LIMIT}
+ * characters itself, so it decides what goes and never loses the cause. That only
  * works while the cluster keeps at least that many characters. This test fails a job with a text
- * of exactly that length and reads the incident back. It goes over REST, the transport this
+ * of exactly that length and reads the incident back. It runs on every release line, against the
+ * secondary storage that line is tested with: Elasticsearch on 8.8, a database on the others.
+ * It goes over REST, the transport this
  * adapter prefers. The client hands the text on unchanged over gRPC as well, but this suite's
  * cluster refuses a gRPC command from a client which does not authenticate. A red
  * run here is news about Camunda. The message says what to do with it.
@@ -90,8 +92,8 @@ public class Camunda8IncidentMessageLengthCanaryIT extends TestOnTheSharedCluste
           text,
           kept,
           ("The cluster kept %d of the %d characters of an incident text. That is news about "
-              + "Camunda, not a defect of this repository. The adapter cuts a stack trace to "
-              + "Camunda8Errors.INCIDENT_MESSAGE_LIMIT itself, so the cause at its start stays in the "
+              + "Camunda, not a defect of this repository. The adapter shortens a stack trace to "
+              + "Camunda8Errors.INCIDENT_MESSAGE_LIMIT itself, so the innermost cause stays in the "
               + "incident (see decision 81 in the repository's DECISIONS.md). Measure the new limit "
               + "with the texts this canary writes to target/incident-message-length.txt, and lower "
               + "the constant and decision 81 together.").formatted(kept.length(), text.length()));
@@ -107,7 +109,8 @@ public class Camunda8IncidentMessageLengthCanaryIT extends TestOnTheSharedCluste
     try (final var client = client()) {
       deploy(client);
       for (final var text : new String[]{
-          "x".repeat(10_000), "\u00e4".repeat(10_000), "x".repeat(40_000)
+          // the engine cuts after 10000 characters, before any storage sees the text
+          "x".repeat(10_000), "\u00e4".repeat(10_000), "x".repeat(10_001), "x".repeat(40_000)
       }) {
         final var kept = whatTheIncidentKeeps(client, text);
         report

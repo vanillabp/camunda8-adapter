@@ -120,6 +120,9 @@ public class Camunda8InboundIdempotencyIT extends SpringBootTestOnTheSharedClust
     // from there
     final var coreLogger = (ch.qos.logback.classic.Logger) LoggerFactory
         .getLogger(DeliveryRecords.class);
+    // a skipped redelivery is normal work, so the core may write it at DEBUG
+    final var levelBefore = coreLogger.getLevel();
+    coreLogger.setLevel(ch.qos.logback.classic.Level.DEBUG);
     coreLogger.addAppender(skippedDeliveries);
 
     try {
@@ -182,6 +185,7 @@ public class Camunda8InboundIdempotencyIT extends SpringBootTestOnTheSharedClust
 
     } finally {
       coreLogger.detachAppender(skippedDeliveries);
+      coreLogger.setLevel(levelBefore);
       skippedDeliveries.stop();
     }
 

@@ -70,7 +70,9 @@ Four classes share the way back, so the rules live in one place and not in four 
   permanent only there: a job which is gone. That case is `notFound`, read for what it means
   to a job command. So the way both transports say it is recognised in one place.
   `incidentMessage` builds the text an operator reads in Operate, with the type of the
-  exception in front of its message.
+  exception in front of its message. Where the application asked for the stack trace,
+  `Camunda8IncidentText` builds the text. It uses nothing but the JDK, so version 1 can carry a
+  copy of it.
 - `Camunda8CommandRetry` repeats a rejected command. Three things limit it: the remaining
   lock of the job (`ActivatedJob#getDeadline()`), five attempts, and the shutdown. Between
   attempts it waits as long as the client's own activation backoff. On REST the client adds
@@ -98,6 +100,7 @@ Four classes share the way back, so the rules live in one place and not in four 
   next application.
 
 The rules have their tests: `Camunda8ErrorsTest` for the classification,
+`Camunda8IncidentTextTest` for the stack trace in an incident,
 `Camunda8CommandRetryTest` for the limits and the waits, `Camunda8OutcomeCommandRetryTest` for
 the four kinds of worker sending through it, `Camunda8RetryBackoffHeaderTest` for the tie-break
 between the header and the task level, and `Camunda8DrainTest` with
