@@ -15,13 +15,17 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
  * What an incident with a stack trace shows, and what it leaves out. The recorded traces are
  * from real applications, see {@link RecordedException}.
  */
+@ExtendWith(SuppressOutputExtension.class)
 public class Camunda8IncidentTextTest {
 
   private static final int LIMIT = Camunda8Errors.INCIDENT_MESSAGE_LIMIT;
